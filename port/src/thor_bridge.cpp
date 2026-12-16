@@ -14,14 +14,15 @@
 #include "dng_main.hpp"
 #include "funcpoint.hpp"
 #include "gamedata.hpp"
+#include "inventmn.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
-#include "mglib.hpp"
 #include "map.hpp"
 #include "mapload.hpp"
 #include "mapparts.hpp"
 #include "menumain.hpp"
 #include "menusys.hpp"
+#include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
@@ -813,6 +814,80 @@ TownModel ModelFromMap(const MapSnapshot &map) {
     }
     model.valid = !model.tris.empty();
     return model;
+}
+
+std::vector<Idea> ReadIdeas() {
+    static CScene                                  *built_scene = nullptr;
+    static std::vector<const CMap *>                built_maps;
+    static std::vector<int>                         built_parts;
+    static std::vector<std::pair<int, std::string>> found;
+    CScene                                         *scene = GetNowLoopNo() == LOOP_DUNGEON ? DngMainScene : GetMainScene();
+    if (scene == nullptr || (GetNowLoopNo() != LOOP_DUNGEON && GetNowLoopNo() != LOOP_EDIT)) {
+        return {};
+    }
+    std::vector<const CMap *> maps;
+    std::vector<int>          parts_count;
+    for (int i = 0; i < scene->map_num && i < 4; i++) {
+        if (CMap *map = PeekMap(scene, i)) {
+            maps.push_back(map);
+            parts_count.push_back(map->place_parts_num);
+        }
+    }
+    if (scene != built_scene || maps != built_maps || parts_count != built_parts) {
+        built_scene = scene;
+        built_maps = maps;
+        built_parts = parts_count;
+        found.clear();
+        auto Add = [&](CFuncPoint *point) {
+            const int id = point->invent.neta_no;
+            if (id <= 0 || id == 30001) {
+                return;
+            }
+            for (const auto &entry : found) {
+                if (entry.first == id) {
+                    return;
+                }
+            }
+            char name[64] = {};
+            GetPhotoNameStr(id, std::span<char>(name, sizeof name));
+            found.emplace_back(id, name);
+        };
+        for (int i = 0; i < scene->map_num && i < 4; i++) {
+            CMap *map = PeekMap(scene, i);
+            if (map == nullptr) {
+                continue;
+            }
+            map->func_point.GetStart(FUNC_POINT_INVENT);
+            while (CFuncPoint *point = map->func_point.Get()) {
+                Add(point);
+            }
+            for (int p = 0; p < map->place_parts_max; p++) {
+                CFuncPointMngr *manager = &map->place_parts[p].func_point_mngr;
+                if (map->place_parts[p].name[0] == 0) {
+                    continue;
+                }
+                manager->GetStart(FUNC_POINT_INVENT);
+                while (CFuncPoint *point = manager->Get()) {
+                    Add(point);
+                }
+            }
+        }
+        CT_LOG_INFO(Menu, "thor: {} ideas in this room", found.size());
+    }
+    std::vector<Idea> ideas;
+    CInventUserData  *book = GetInventUserDataPtr();
+    for (const auto &entry : found) {
+        Idea idea;
+        idea.id = entry.first;
+        idea.name = entry.second;
+        if (book != nullptr && book->CheckNetaFlag(idea.id) >= 0) {
+            idea.state = Idea::State::Learned;
+        } else if (book != nullptr && book->CheckNetaFlagHavePhoto(idea.id) >= 0) {
+            idea.state = Idea::State::Photo;
+        }
+        ideas.push_back(std::move(idea));
+    }
+    return ideas;
 }
 
 std::string AreaName() {

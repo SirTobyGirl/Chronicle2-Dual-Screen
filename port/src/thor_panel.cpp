@@ -44,7 +44,7 @@ constexpr Box   kSlot[3] = {
 };
 constexpr int         kTabs = 6;
 constexpr const char *kTabName[kTabs] = {"ITEMS", "MAP", "WEAPONS", "PARTY", "RIDEPOD", "INVENT"};
-constexpr bool        kTabUsable[kTabs] = {true, true, true, true, false, false}; // the last two wait for the game to reach them
+constexpr bool        kTabUsable[kTabs] = {true, true, true, true, false, true}; // the Ridepod tab waits for the game to reach it
 
 constexpr Box TabBox(int i) { return {16.0f + 118.0f * static_cast<float>(i), 940, 112, 130}; }
 
@@ -52,6 +52,7 @@ constexpr int kPageItems = 0;
 constexpr int kPageMap = 1;
 constexpr int kPageWeapons = 2;
 constexpr int kPageParty = 3;
+constexpr int kPageInvent = 5;
 
 // The items page: the bag grid, scrolled by rows with the two buttons beside it, the help text and the trash.
 constexpr int   kColumns = 6; // the game's own item board: six across
@@ -65,6 +66,27 @@ constexpr Box   kGridPanel{30, 218, 1070, 582};
 constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
 constexpr Box   kHelp{40, 812, 940, 100};
 constexpr Box   kTrash{1000, 812, 200, 100};
+// The inventions page: two columns of ideas, scrolled by rows with a bar at the right edge.
+constexpr int   kIdeaRows = 12;
+constexpr float kIdeaRowH = 66.0f;
+constexpr Box   kIdeaSlider{1160, 140, 50, kIdeaRows * kIdeaRowH - 8};
+int             g_idea_scroll = 0; // rows scrolled
+int             g_idea_total = 0;  // rows the list has, set when it is drawn
+
+int IdeaMaxScroll() { return std::max(0, g_idea_total - kIdeaRows); }
+
+float IdeaThumbLength() {
+    return std::max(70.0f, kIdeaSlider.h * static_cast<float>(kIdeaRows) / static_cast<float>(std::max(kIdeaRows, g_idea_total)));
+}
+
+void SetIdeaScroll(float y) {
+    const float span = kIdeaSlider.h - IdeaThumbLength();
+    if (span <= 0.0f || IdeaMaxScroll() <= 0) {
+        return;
+    }
+    const float share = std::clamp((y - kIdeaSlider.y - IdeaThumbLength() / 2.0f) / span, 0.0f, 1.0f);
+    g_idea_scroll = static_cast<int>(std::lround(share * static_cast<float>(IdeaMaxScroll())));
+}
 // What the lower screen shows: the top screen's picture carried on below it, with the bar and its pages over it, or nothing
 // (a movie). A change waits until it has held for a moment, as the renderer remakes its raster for it.
 enum class Mode {
@@ -987,6 +1009,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
             } else if (g_page == kPageItems && kSlider.Contains(x, y)) {
                 g_hit = Hit::Slider;
                 SetScrollFromSlider(y);
+            } else if (g_page == kPageInvent && kIdeaSlider.Contains(x, y)) {
+                g_hit = Hit::Slider;
+                SetIdeaScroll(y);
             } else if (items_live && PlaceAt(x, y, place)) {
                 g_hit = Hit::Place;
                 g_src = place;
@@ -995,7 +1020,11 @@ void HandleTouches(const Snapshot &now, bool items_live) {
             }
         } else if (event.action == 2) {
             if (g_hit == Hit::Slider) {
-                SetScrollFromSlider(y);
+                if (g_page == kPageInvent) {
+                    SetIdeaScroll(y);
+                } else {
+                    SetScrollFromSlider(y);
+                }
             }
             if (g_hit == Hit::Place && !g_dragging && Filled(now, g_src) &&
                 std::hypot(x - g_down_x, y - g_down_y) > kDragStart) {
@@ -2222,6 +2251,70 @@ void DrawDialog(bool live) {
 }
 
 // A page that is not built yet: its name and what it will hold.
+// The inventions page: the ideas a photograph of something in this room can give, each ticked once the idea book holds it.
+void DrawInventPage() {
+    const std::vector<Idea> ideas = ReadIdeas();
+    char                    line[96];
+    int                     learned = 0;
+    for (const Idea &idea : ideas) {
+        learned += idea.state == Idea::State::Learned ? 1 : 0;
+    }
+    Plate({40, 30, 1160, 96});
+    Text("IDEAS IN THIS ROOM", 64, 44, 4);
+    std::snprintf(line, sizeof line, "%d OF %d IN YOUR IDEA BOOK", learned, static_cast<int>(ideas.size()));
+    Text(line, 64, 88, 2);
+    if (ideas.empty()) {
+        Text("NOTHING HERE TO TAKE A PHOTO OF.", 64, 160, 3);
+        return;
+    }
+    g_idea_total = (static_cast<int>(ideas.size()) + 1) / 2;
+    g_idea_scroll = std::clamp(g_idea_scroll, 0, IdeaMaxScroll());
+    for (int i = 0; i < static_cast<int>(ideas.size()); i++) {
+        const int row_no = i / 2 - g_idea_scroll;
+        if (row_no < 0 || row_no >= kIdeaRows) {
+            continue;
+        }
+        const Idea &idea = ideas[static_cast<size_t>(i)];
+        const Box   row{40.0f + 560.0f * static_cast<float>(i % 2), 140.0f + kIdeaRowH * static_cast<float>(row_no), 550, kIdeaRowH - 8};
+        Plate(row);
+        const bool learned_now = idea.state == Idea::State::Learned;
+        // The tick box.
+        const Box check{row.x + 14, row.y + 11, 36, 36};
+        Rect(check, 0x10, 0x0A, 0x04);
+        Frame(check, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+        if (learned_now) {
+            const float path[3][2] = {
+                {0.16f, 0.52f},
+                {0.40f, 0.78f},
+                {0.86f, 0.20f}
+            };
+            for (int leg = 0; leg < 2; leg++) {
+                for (int step = 0; step <= 8; step++) {
+                    const float t = static_cast<float>(step) / 8.0f;
+                    const float px = check.x + check.w * (path[leg][0] + (path[leg + 1][0] - path[leg][0]) * t);
+                    const float py = check.y + check.h * (path[leg][1] + (path[leg + 1][1] - path[leg][1]) * t);
+                    Rect({px - 3.5f, py - 3.5f, 7, 7}, 0x6C, 0xE0, 0x6C);
+                }
+            }
+        }
+        // A photo that the idea book does not hold yet: the name shortens to leave room for the note.
+        const bool photo = idea.state == Idea::State::Photo;
+        std::snprintf(line, sizeof line, photo ? "%.15s" : "%.26s", idea.name.empty() ? "?" : idea.name.c_str());
+        Text(line, row.x + 66, row.y + 14, 3);
+        if (photo) {
+            Text("PHOTO TAKEN", row.x + row.w - 150, row.y + 20, 2);
+        }
+    }
+    Rect(kIdeaSlider, kPlate.r, kPlate.g, kPlate.b, 170);
+    Frame(kIdeaSlider, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    if (IdeaMaxScroll() > 0) {
+        const float length = IdeaThumbLength();
+        const float along = (kIdeaSlider.h - length) * static_cast<float>(g_idea_scroll) / static_cast<float>(IdeaMaxScroll());
+        Rect({kIdeaSlider.x + 6, kIdeaSlider.y + along + 4, kIdeaSlider.w - 12, length - 8}, kGoldBright.r, kGoldBright.g, kGoldBright.b,
+             g_hit == Hit::Slider ? 255 : 200);
+    }
+}
+
 void DrawComingPage(const char *title, const char *line_one, const char *line_two) {
     Plate({40, 40, 1160, 140});
     Text(title, 70, 70, 5);
@@ -2313,6 +2406,9 @@ void DrawPanel() {
                 break;
             case kPageParty:
                 DrawComingPage("PARTY", "MAX AND MONICA, AND SWITCHING BETWEEN THEM.", "NOT BUILT YET.");
+                break;
+            case kPageInvent:
+                DrawInventPage();
                 break;
             default:
                 break;

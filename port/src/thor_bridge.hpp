@@ -146,6 +146,21 @@ const TownModel &ReadTown();
 // The town's own name for where the player is, for the map page outside a dungeon; empty if there is none.
 std::string AreaName();
 
+// The inventions page: the ideas ("netas") a photograph of something in this room can give, and whether the idea book
+// already holds each. Empty outside a dungeon or town.
+struct Idea {
+    enum class State {
+        Missing,
+        Photo,
+        Learned
+    };
+    int         id = 0;
+    std::string name;
+    State       state = State::Missing; // Photo: a carried photo shows it but the idea book does not hold it yet
+};
+
+std::vector<Idea> ReadIdeas();
+
 // A place an item can sit: a bag cell or one of the active-item slots.
 struct Place {
     bool active = false; // true: an active slot (0 to 2); false: a bag cell

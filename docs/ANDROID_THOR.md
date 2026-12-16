@@ -449,3 +449,22 @@ them from an atlas texture with the same depth-binned painter, with the turning 
   that height is left out; walls stay. Checked on the Thor in the house interior `a01ia` (bed, rug and lanterns show) and under
   the Channel Entrance plateau.
 - Not yet: dungeon floors (kit parts placed from the live floor), friendly area names.
+
+## Inventions tab: ideas in this room
+
+The INVENT tab lists the ideas a photograph of something in the current room can give, with a tick once the idea book holds
+each one. `thor::ReadIdeas()` (thor_bridge.cpp) walks the `FUNC_POINT_INVENT` points of the active map(s) and of every placed
+part, keeps each `invent.neta_no` once (30001 is an NPC marker, skipped), and names it with the game's own
+`GetPhotoNameStr` (the picture-name table `neta2.lst` is already loaded at start-up, so names follow the game language).
+State per idea: **learned** = `CInventUserData::CheckNetaFlag(id) >= 0` (ticked); **photo taken** =
+`CheckNetaFlagHavePhoto(id) >= 0` but not yet in the book (the game adds a photo's idea to the book when the photos are
+reviewed in the invention menu); otherwise empty. The list is cached per map/part count and the state re-read each frame.
+The page has a scroll bar for rooms with more than 24 ideas (Palm Brinks has 31).
+
+Also fixed on the way: the scene accessors `CScene::GetMap/GetCharacter` clear a slot whose resources are momentarily retired,
+so the panel now uses read-only peeks (`PeekMap`, `PeekCharacter`); a pause-menu crash (null character in `MenuManualDraw`)
+came from the panel clearing the player slot. `CheckInventItem`'s `teigi_buffer` needed `alignas(16)` (arm64 abort in
+`stSetBuffer`; upstream bug).
+
+Not verified on the Thor: the tick itself (the test save's idea book is empty); dungeon rooms (the dungeon scene is read
+through `DngMainScene`, untested).
