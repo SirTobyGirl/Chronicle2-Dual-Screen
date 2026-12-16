@@ -330,6 +330,13 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "video.render_scale") {
         return ReadNumber(value, config.render_scale, [](float scale) { return scale == 0.0f || (scale >= 0.5f && scale <= 4.0f); });
     }
+    if (name == "video.gpu_driver") {
+        if (!value.is_string()) {
+            return false;
+        }
+        config.gpu_driver = value.get<std::string>();
+        return true;
+    }
     if (name == "input.camera_distance") {
         return ReadNumber(value, config.camera_distance, [](float scale) { return scale >= 0.4f && scale <= 2.5f; });
     }
@@ -591,6 +598,7 @@ std::string ConfigSerialize(const Config &config) {
     root["video"]["ui_scale"] = Shortest(config.ui_scale);
     root["video"]["fov"] = Shortest(config.fov);
     root["video"]["render_scale"] = Shortest(config.render_scale);
+    root["video"]["gpu_driver"] = config.gpu_driver;
     root["input"]["camera_distance"] = Shortest(config.camera_distance);
     root["video"]["text_font"] = config.font_sharp ? "sharp" : "original";
     root["video"]["show_fps"] = s.show_fps;

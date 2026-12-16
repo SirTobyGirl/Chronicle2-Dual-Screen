@@ -1,0 +1,88 @@
+plugins {
+    id 'com.android.application'
+}
+
+def sdlNativeLibs = layout.buildDirectory.dir('generated/sdlJniLibs')
+def extractSdlNativeLibs = tasks.register('extractSdlNativeLibs', Sync) {
+    from(zipTree(file('libs/SDL3-3.4.16.aar'))) {
+        include 'prefab/modules/SDL3-shared/libs/android.*/libSDL3.so'
+        eachFile {
+            path = path.replaceFirst('prefab/modules/SDL3-shared/libs/android\\.', '')
+        }
+        includeEmptyDirs = false
+    }
+    into sdlNativeLibs
+}
+
+android {
+    namespace 'org.themoonpeople.chronicletwo'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.themoonpeople.chronicletwo'
+        minSdk 33  // the NDK only exports Vulkan 1.3 entry points (vkCmdWriteTimestamp2 ...) from API 33; the Thor ships Android 13
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-dual'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DPLATFORM=ANDROID', "-DCT_ANDROID_ASSET_DIR=${layout.buildDirectory.get().asFile}/generated/gameAssets/chronicletwo", '-DANDROID_STL=c++_shared', '-DCT_BUILD_TESTS=OFF', "-DADRENOTOOLS_DIR=${providers.gradleProperty('adrenotoolsDir').getOrElse('')}",
+                    "-DGLSLANG_VALIDATOR=${providers.gradleProperty('glslangPath').getOrElse("${projectDir.parentFile}/host-tools/glslang.exe")}"
+                cppFlags '-std=c++26'
+            }
+        }
+    }
+
+    buildFeatures {
+        prefab true
+    }
+
+    buildTypes {
+        profile {
+            initWith debug
+            matchingFallbacks = ['debug']
+            externalNativeBuild {
+                cmake {
+                    arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+                }
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../../CMakeLists.txt'
+            version '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets', "${layout.buildDirectory.get().asFile}/generated/gameAssets"]
+            jniLibs.srcDir sdlNativeLibs
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn extractSdlNativeLibs
+}
+
+dependencies {
+    implementation files('libs/SDL3-3.4.16.aar')
+    implementation 'androidx.core:core:1.13.1'
+}
+
+// The scripts, glyphs and fonts CMake stages as assets must exist before the assets are merged.
+afterEvaluate {
+    ['Debug': 'Debug', 'Profile': 'RelWithDebInfo'].each { variant, cmakeType ->
+        tasks.matching { it.name == "merge${variant}Assets" }.configureEach { task ->
+            task.dependsOn(tasks.matching { it.name.startsWith("buildCMake${cmakeType}") || it.name.startsWith("buildCMake${variant}") })
+        }
+    }
+}

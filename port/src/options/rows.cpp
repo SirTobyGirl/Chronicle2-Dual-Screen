@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "platform/gpu_driver.hpp"
 #include "platform/input.hpp"
 
 namespace options {
@@ -114,6 +115,26 @@ Row RenderScale() {
     row.step = [](Config &c, int direction) { StepPreset<&Config::render_scale>(c, direction, kRenderScalePresets); };
     return row;
 }
+
+#ifdef __ANDROID__
+// The GPU driver the next start uses: the device's, or one the user put in drivers/.
+Row GpuDriver() {
+    Row row{.key = "video.gpu_driver", .label = "GPU driver", .help = "A Turnip driver from the drivers folder instead of the\ndevice's. Applies the next time the game starts."};
+    row.value = [](const Config &c) { return c.gpu_driver.empty() ? std::string("System") : c.gpu_driver; };
+    row.step = [](Config &c, int direction) {
+        std::vector<std::string> names{""};
+        for (std::string &name : gpu_driver::List()) {
+            names.push_back(std::move(name));
+        }
+        const auto it = std::ranges::find(names, c.gpu_driver);
+        const int  n = static_cast<int>(names.size());
+        // A name no longer in the folder starts the cycle from the device's.
+        const int index = it == names.end() ? 0 : static_cast<int>(it - names.begin());
+        c.gpu_driver = names[(index + direction + n) % n];
+    };
+    return row;
+}
+#endif
 
 Row Resolution() {
     Row row{.key = "video.width", .label = "Resolution", .help = "Window size. Fullscreen uses the desktop.\nCommand-line --window overrides this setting."};
@@ -369,6 +390,9 @@ std::vector<Page> MakePages() {
                                 Choice<&Config::show_fps>("video.show_fps", "Show FPS", "Shows the display and tick rates in a window.", {"Off", "On"}),
                                 FieldOfView(),
                                 RenderScale(),
+#ifdef __ANDROID__
+                                GpuDriver(),
+#endif
                             }  },
         {.name = "Audio",    .rows = {
                               Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", {0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1}, 100, "%"),

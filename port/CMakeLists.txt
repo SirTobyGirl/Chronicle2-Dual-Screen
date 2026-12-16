@@ -47,6 +47,21 @@ string(REGEX REPLACE "(..)" "0x\\1," icon_bytes "${icon_hex}")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/include/icon/chronicletwo.hpp
     CONTENT "#pragma once\n#include <cstdint>\ninline constexpr int kIconSize = 128;\ninline constexpr std::uint8_t kIconRgba[] = {${icon_bytes}};\n")
 
+if(ANDROID)
+    # NDK 27's libc++ keeps std::jthread and std::stop_token behind -fexperimental-library; Kazarov's renderer uses them.
+    add_compile_options(-fexperimental-library)
+    add_link_options(-fexperimental-library)
+    # The PS2's char is signed, as on x86-64, Apple arm64 and the Switch; arm64 Android's is unsigned, which breaks
+    # text and table code that tests bytes for a sign. Everything, Kazarov included, builds with the retail meaning.
+    add_compile_options(-fsigned-char)
+    # libadrenotools opens a GPU driver the user chose (platform/gpu_driver.cpp); build-android.sh fetches it. Its hook
+    # libraries are built with it and ship in the APK, where the loader finds them beside libmain.so.
+    if(NOT ADRENOTOOLS_DIR OR NOT EXISTS ${ADRENOTOOLS_DIR}/CMakeLists.txt)
+        message(FATAL_ERROR "ADRENOTOOLS_DIR is not set: build the Android port with port/android/build-android.sh")
+    endif()
+    add_subdirectory(${ADRENOTOOLS_DIR} ${CMAKE_BINARY_DIR}/adrenotools EXCLUDE_FROM_ALL)
+    include_directories(${ADRENOTOOLS_DIR}/include)
+endif()
 include(${KZ_ROOT}/cmake/KazarovPort.cmake)
 if(NINTENDO_SWITCH)
     set(KZ_SWITCH_APPLICATION_NAME "Dark Chronicle")
@@ -437,8 +452,20 @@ function(ct_link_game target)
     endif()
 endfunction()
 
-add_executable(darkchronicle ${PORT_DIR}/main.cpp)
-set_target_properties(darkchronicle PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+if(ANDROID)
+    # SDLActivity loads libmain.so and calls its SDL_main (SDL_main.h renames main for it).
+    add_library(darkchronicle SHARED ${PORT_DIR}/main.cpp)
+    set_target_properties(darkchronicle PROPERTIES OUTPUT_NAME main LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    target_link_libraries(darkchronicle PRIVATE log android z adrenotools)
+    # EXCLUDE_FROM_ALL keeps libadrenotools' own targets out of the way; the hooks must still be built and packaged.
+    add_dependencies(darkchronicle main_hook file_redirect_hook gsl_alloc_hook hook_impl)
+    # FFmpeg's arm64 assembly addresses its own tables with ADRP, which a shared object only allows for symbols that
+    # cannot be preempted.
+    target_link_options(darkchronicle PRIVATE -Wl,-Bsymbolic)
+else()
+    add_executable(darkchronicle ${PORT_DIR}/main.cpp)
+    set_target_properties(darkchronicle PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+endif()
 ct_link_game(darkchronicle)
 if(NINTENDO_SWITCH)
     kz_switch_nro(darkchronicle NAME "Dark Chronicle" AUTHOR "ChronicleTwo contributors" VERSION "0.1.0"
@@ -519,6 +546,18 @@ foreach(f IN LISTS ct_stream_cmake)
     endif()
     include(${f})
 endforeach()
+
+# Android: scripts, glyphs and fonts go into the APK's assets, which ChronicleTwoActivity unpacks beside the game data.
+if(ANDROID AND CT_ANDROID_ASSET_DIR)
+    add_custom_target(ct_android_assets
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${CT_ANDROID_ASSET_DIR}
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/scripts ${CT_ANDROID_ASSET_DIR}/scripts
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/glyphs ${CT_ANDROID_ASSET_DIR}/glyphs
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/fonts ${CT_ANDROID_ASSET_DIR}/fonts
+        COMMENT "Staging scripts, glyphs and fonts as APK assets")
+    add_dependencies(ct_android_assets ct_luau_scripts ct_glyphs ct_fonts)
+    add_dependencies(darkchronicle ct_android_assets)
+endif()
 
 # Third-party projects build without warnings, and their headers are system headers to the port's sources.
 function(ct_quiet_dependency_directory directory)

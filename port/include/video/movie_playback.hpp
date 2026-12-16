@@ -12,6 +12,11 @@ namespace dc2::video {
 std::filesystem::path MoviePath(std::string_view name);
 } // namespace dc2::video
 
+/**
+ * Whether a movie is open (playing or about to): the lower screen leaves the extended picture for these.
+ */
+bool MoviePortOpen();
+
 /** Mixer port reserved for movie audio outside the game's sound-effect ports. */
 inline constexpr int kMoviePortAudioPort = 5;
 

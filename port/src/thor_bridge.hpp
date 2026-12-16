@@ -1,0 +1,82 @@
+// The AYN Thor lower screen's view of the game. Reads (and, later, queued writes) of the live game state go through
+// here, so the panel never touches the decompiled structures directly (CLAUDE.md, "Live Game-State Safety Rules").
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace thor {
+
+// What the lower screen's debug HUD shows. Read on the game thread, at the point the panel is drawn.
+struct Snapshot {
+    bool        valid = false; // false outside a dungeon, where there is no character state to show
+    int         loop = 0;      // GetNowLoopNo()
+    int         dungeon = -1;
+    int         floor = -1;
+    int         character = -1; // 0 Max, 1 Monica
+    int         hp = 0;
+    int         max_hp = 0;
+    const char *loop_name = "";
+
+    // The character's three active-item places (the ones retail's status bar shows) and the one retail has selected.
+    struct ActiveSlot {
+        bool        filled = false;
+        int         item_no = 0;
+        int         count = 0;
+        std::string name;
+    };
+
+    ActiveSlot active[3];
+
+    // The character's two weapons (Max: wrench and gun; Monica: sword and armlet) with the gauges retail's status bar shows.
+    struct Weapon {
+        bool        filled = false;
+        int         item_no = 0;
+        std::string name;
+        int         whp = 0, whp_max = 0;
+        int         abs = 0, abs_max = 0;
+    };
+
+    Weapon weapon[2];
+    int    selected = 0;
+    // The bag (retail's item board), one entry per place; unfilled places have filled == false.
+    std::vector<ActiveSlot> bag;
+};
+
+// A place an item can sit: a bag cell or one of the active-item slots.
+struct Place {
+    bool active = false; // true: an active slot (0 to 2); false: a bag cell
+    int  index = 0;
+};
+
+Snapshot ReadSnapshot();
+
+// True when a lower-screen action may change the game now: on the free-roaming floor, with the player in control (not
+// an event, menu, pause or fade). Every action below checks it.
+bool CanAct();
+
+// Uses the active item in a slot (0 to 2) on the character being played, through retail's own item code, which also
+// consumes it. Throwing items need the character's action state and are refused for now. Call only at the game tick's
+// hook (ProcessTick), never from drawing. False when refused.
+bool UseActiveItem(int slot);
+
+// Moves the item in one place to another: swaps them, or merges stacks of the same item, with retail's rules (only
+// items marked as active items that the character can use go into a slot). Same gate and call point as UseActiveItem.
+bool MoveItem(Place from, Place to);
+
+// Whether retail's item menu would offer "throw away" for the item in a place (it can be thrown away, and a weapon is
+// not the last of its kind), and the throwing away of the whole stack. Same gate and call point as UseActiveItem.
+bool CanDiscard(Place place);
+
+// Whether the dungeon is in play (the lower screen shows the panel): a free-roaming floor, no eye view, no pause. Unlike
+// CanAct() this stays true while the character is mid-action (attacking, being hit), so the panel does not flicker.
+bool InPlay();
+
+// Whether the game is in its dungeon loop at all (the panel's home); elsewhere the lower screen extends the picture.
+bool InDungeon();
+
+// The item's help text (what retail's help window shows), as plain text with line breaks; empty when there is none.
+std::string ItemHelp(int item_no);
+bool        DiscardItem(Place place);
+
+} // namespace thor

@@ -75,6 +75,9 @@ struct Config : HostSettings {
     float fov = 0.0f;
     // video.render_scale: pixels per PS2 line of the 3D render targets; 0 picks the display's height over 480.
     float render_scale = 0.0f;
+    // video.gpu_driver: Android; the name of a driver in drivers/ (platform/gpu_driver.hpp) the next start opens Vulkan with;
+    // empty for the device's own.
+    std::string gpu_driver;
     // input.camera_distance: the walking camera's distance as a multiple of the area's own.
     float camera_distance = 1.0f;
     // audio.dualsense_speaker: the Ridepod's lines, the treasure chests' opening and the menus' effects

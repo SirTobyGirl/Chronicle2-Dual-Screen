@@ -1,0 +1,144 @@
+package org.themoonpeople.chronicletwo;
+
+import android.app.Activity;
+import android.app.Presentation;
+import android.content.Context;
+import android.graphics.Color;
+import android.hardware.display.DisplayManager;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.Display;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+
+/**
+ * The second display of a dual-screen handheld (the AYN Thor's lower screen). While the activity is in the
+ * foreground a Presentation with one SurfaceView sits on it and its surface goes to the renderer, which draws there
+ * beside the game's own window. Displays that come and go are followed. Ported from Chronicle-Dual-Screen.
+ */
+final class ChronicleTwoSecondScreen implements DisplayManager.DisplayListener, SurfaceHolder.Callback {
+    private static final String TAG = "ChronicleTwoScreen2";
+
+    private final Activity activity;
+    private final DisplayManager displays;
+    private Presentation presentation;
+    private int displayId = -1;
+    private boolean running;
+
+    ChronicleTwoSecondScreen(Activity activity) {
+        this.activity = activity;
+        this.displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
+    }
+
+    /** Foreground: watch the displays and put the presentation on the second one if there is one. */
+    void start() {
+        if (running) return;
+        running = true;
+        displays.registerDisplayListener(this, null);
+        refresh();
+    }
+
+    /** Background: take the presentation down (which tells the renderer to let go of the surface). */
+    void stop() {
+        if (!running) return;
+        running = false;
+        displays.unregisterDisplayListener(this);
+        dismiss();
+    }
+
+    private Display pick() {
+        int own = activity.getDisplay() != null ? activity.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
+        for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
+            if (display.getDisplayId() != own && display.getDisplayId() != Display.DEFAULT_DISPLAY) return display;
+        }
+        for (Display display : displays.getDisplays()) {
+            if (display.getDisplayId() != own && display.getDisplayId() != Display.DEFAULT_DISPLAY
+                    && display.getState() != Display.STATE_OFF) return display;
+        }
+        return null;
+    }
+
+    private void refresh() {
+        activity.runOnUiThread(() -> {
+            if (!running) return;
+            Display display = pick();
+            if (display == null) {
+                dismiss();
+            } else if (presentation == null || displayId != display.getDisplayId()) {
+                dismiss();
+                show(display);
+            }
+        });
+    }
+
+    private void show(Display display) {
+        Log.i(TAG, "second display " + display.getDisplayId() + " " + display.getName() + " "
+                + display.getMode().getPhysicalWidth() + "x" + display.getMode().getPhysicalHeight());
+        try {
+            presentation = new Presentation(activity, display) {
+                @Override
+                protected void onCreate(Bundle state) {
+                    super.onCreate(state);
+                    // Never take key focus: a focusable window here would take the controller away from the game's
+                    // own window whenever the lower screen is touched (CLAUDE.md constraint 5).
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                    SurfaceView view = new SurfaceView(getContext());
+                    view.setOnTouchListener((v, event) -> {
+                        // One finger drives the panel. The window is not focusable, so this never moves the game's input.
+                        int action = event.getActionMasked();
+                        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP
+                                || action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_CANCEL) {
+                            ChronicleTwoActivity.nativeSecondTouch(action, event.getX(), event.getY(), v.getWidth(), v.getHeight());
+                        }
+                        return true;
+                    });
+                    view.getHolder().addCallback(ChronicleTwoSecondScreen.this);
+                    FrameLayout root = new FrameLayout(getContext());
+                    root.setBackgroundColor(Color.BLACK);
+                    root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                    setContentView(root, new ViewGroup.LayoutParams(-1, -1));
+                }
+            };
+            displayId = display.getDisplayId();
+            presentation.show();
+        } catch (RuntimeException failed) {
+            // A display that refuses a presentation (it went away, or is not one): carry on with one screen.
+            Log.w(TAG, "no presentation on display " + display.getDisplayId(), failed);
+            presentation = null;
+            displayId = -1;
+        }
+    }
+
+    private void dismiss() {
+        if (presentation != null) {
+            presentation.dismiss(); // the surface's destroy callback tells the renderer
+            presentation = null;
+            displayId = -1;
+        }
+    }
+
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+        ChronicleTwoActivity.nativeSecondSurface(holder.getSurface());
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        Log.i(TAG, "surface " + width + "x" + height);
+        ChronicleTwoActivity.nativeSecondSurface(holder.getSurface());
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        ChronicleTwoActivity.nativeSecondSurface(null);
+    }
+
+    @Override public void onDisplayAdded(int id) { refresh(); }
+    @Override public void onDisplayRemoved(int id) { refresh(); }
+    @Override public void onDisplayChanged(int id) { if (id == displayId) refresh(); }
+}

@@ -1,0 +1,282 @@
+#include "thor_bridge.hpp"
+
+#include <map>
+
+#include "actionchara.hpp"
+#include "dng_main.hpp"
+#include "gamedata.hpp"
+#include "log/log.hpp"
+#include "mainloop.hpp"
+#include "menumain.hpp"
+#include "menusys.hpp"
+#include "nd_meswin.hpp"
+#include "savedatadungeon.hpp"
+#include "scenesnd.hpp"
+#include "sysmes.hpp"
+#include "userdata.hpp"
+
+namespace thor {
+
+namespace {
+
+Snapshot::ActiveSlot Describe(CGameDataUsed *item) {
+    Snapshot::ActiveSlot slot;
+    if (item == nullptr || item->item_no <= 0) {
+        return slot;
+    }
+    slot.filled = true;
+    slot.item_no = item->item_no;
+    slot.count = item->GetNum();
+    if (const char *name = item->GetName(ITEM_NAME_TYPE_PLAIN)) {
+        slot.name = name; // the game's own text; plain ASCII in the English game
+    }
+    return slot;
+}
+
+CGameDataUsed *PlaceItem(Place place) {
+    if (place.active) {
+        CBattleCharaInfo *chara = GetBattleCharaInfo();
+        return place.index >= 0 && place.index < 3 && chara != nullptr ? chara->GetActiveItemInfo(place.index) : nullptr;
+    }
+    CUserDataManager *user = GetUserDataMan();
+    if (user == nullptr || place.index < 0 || place.index >= GetNowBagMax(ITEM_BOARD_MAIN)) {
+        return nullptr;
+    }
+    return user->GetUsedDataPtr(place.index);
+}
+
+const char *LoopName(int loop) {
+    switch (loop) {
+        case LOOP_DUNGEON:
+            return "DUNGEON";
+        default:
+            return "TOWN / OTHER";
+    }
+}
+
+} // namespace
+
+Snapshot ReadSnapshot() {
+    Snapshot snapshot;
+    snapshot.loop = GetNowLoopNo();
+    snapshot.loop_name = LoopName(snapshot.loop);
+    if (snapshot.loop != LOOP_DUNGEON) {
+        return snapshot;
+    }
+    snapshot.dungeon = DngStatus.dungeon_no;
+    if (DngSaveDataDungeon != nullptr && snapshot.dungeon >= 0 && snapshot.dungeon < SAVE_DUNGEON_NUM) {
+        snapshot.floor = DngSaveDataDungeon->floor_id[snapshot.dungeon];
+    }
+    if (CUserDataManager *user = GetUserDataMan()) {
+        snapshot.character = user->GetActiveChrNo();
+    }
+    if (CBattleCharaInfo *chara = GetBattleCharaInfo()) {
+        snapshot.hp = chara->GetNowHp_i();
+        snapshot.max_hp = chara->GetMaxHp_i();
+        for (int i = 0; i < 2; i++) {
+            const Snapshot::ActiveSlot held = Describe(chara->GetEquipTablePtr(i));
+            Snapshot::Weapon          &weapon = snapshot.weapon[i];
+            weapon.filled = held.filled;
+            weapon.item_no = held.item_no;
+            weapon.name = held.name;
+            if (held.filled) {
+                int whp[2] = {0, 0};
+                int abs[2] = {0, 0};
+                chara->GetNowWhp(i, whp);
+                chara->GetNowAbs(i, abs);
+                weapon.whp = whp[0];
+                weapon.whp_max = whp[1];
+                weapon.abs = abs[0];
+                weapon.abs_max = abs[1];
+            }
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        snapshot.active[i] = Describe(PlaceItem({true, i}));
+    }
+    const int bag_size = GetNowBagMax(ITEM_BOARD_MAIN);
+    snapshot.bag.reserve(bag_size > 0 ? bag_size : 0);
+    for (int i = 0; i < bag_size; i++) {
+        snapshot.bag.push_back(Describe(PlaceItem({false, i})));
+    }
+    snapshot.selected = DngStatus.active_item;
+    snapshot.valid = true;
+    return snapshot;
+}
+
+bool InDungeon() { return GetNowLoopNo() == LOOP_DUNGEON; }
+
+bool InPlay() {
+    if (GetNowLoopNo() != LOOP_DUNGEON || DngStatus.mode != DNG_STATUS_FIELD || DngStatus.eye_view != 0) {
+        return false;
+    }
+    return BattleAreaScene != nullptr && (BattleAreaScene->pause_flag & DNG_PAUSE_PLAYER_CONTROL) == 0 && MainChara__2 != nullptr;
+}
+
+bool CanAct() {
+    // Also not while the character is held in an action: an attack, a hit, an event (CheckRunEvent).
+    return InPlay() && MainChara__2->CheckRunEvent() != 0;
+}
+
+bool UseActiveItem(int slot) {
+    if (slot < 0 || slot > 2 || !CanAct()) {
+        return false;
+    }
+    CBattleCharaInfo *chara = GetBattleCharaInfo();
+    CGameDataUsed    *item = chara != nullptr ? chara->GetActiveItemInfo(slot) : nullptr;
+    if (item == nullptr || item->item_no == 0) {
+        return false;
+    }
+    USEITEM_EFFECT effect{};
+    if (GetUsedItemAfterEffect(item->item_no, &effect) == 0) {
+        return false; // not a drink-or-apply item: throwing items run through the character's action state
+    }
+    // Retail's check applies the item to the character and takes one from the stack, as the dungeon's own use does.
+    const int  item_no = item->item_no;
+    const bool used = chara->UseActiveItem(item) != 0;
+    CT_LOG_INFO(Menu, "thor: use slot {} item {} -> {}", slot, item_no, used ? "used" : "refused");
+    return used;
+}
+
+} // namespace thor
+
+namespace thor {
+
+namespace {
+
+// Whether an item may sit in one of the character's active slots (retail's item menu offers "set as active item" only for
+// these): marked as an active item and usable by the character.
+bool FitsActiveSlot(CGameDataUsed *item) {
+    if (item == nullptr || item->item_no <= 0) {
+        return true; // emptying a slot is always fine
+    }
+    CDataCommon *common = GetCommonItemData(item->item_no);
+    const int    chara = GetUserDataMan() != nullptr ? GetUserDataMan()->GetActiveChrNo() : -1;
+    return common != nullptr && common->active_set != 0 && (chara == USER_CHARA_MAX || chara == USER_CHARA_MONICA) &&
+           CheckItemEquip(chara, item->item_no) != 0;
+}
+
+} // namespace
+
+bool MoveItem(Place from, Place to) {
+    if (!CanAct() || (from.active == to.active && from.index == to.index)) {
+        return false;
+    }
+    CGameDataUsed *source = PlaceItem(from);
+    CGameDataUsed *destination = PlaceItem(to);
+    if (source == nullptr || destination == nullptr || source->item_no <= 0) {
+        return false;
+    }
+    if ((to.active && !FitsActiveSlot(source)) || (from.active && !FitsActiveSlot(destination))) {
+        CT_LOG_INFO(Menu, "thor: move item {} refused (not an active item)", source->item_no);
+        return false;
+    }
+    // The same stackable item: pour as much as the stack holds, as the item menu does.
+    if (destination->item_no == source->item_no && source->CheckTypeEnableStack() != 0) {
+        CDataCommon *common = GetCommonItemData(source->item_no);
+        if (common != nullptr) {
+            int add = source->GetNum();
+            while (add > 0 && common->stack_num < add + destination->GetNum()) {
+                add--;
+            }
+            if (add > 0) {
+                destination->AddNum(add, 1);
+                source->AddNum(-add, 1);
+                return true;
+            }
+        }
+    }
+    GameDataSwap(destination, source, 1);
+    CheckEnableHaveItemNum();
+    CT_LOG_INFO(Menu, "thor: moved {}{} to {}{}", from.active ? "slot " : "bag ", from.index, to.active ? "slot " : "bag ", to.index);
+    return true;
+}
+
+bool CanDiscard(Place place) {
+    CGameDataUsed *item = PlaceItem(place);
+    if (item == nullptr || item->item_no <= 0 || item->IsTrush() == 0) {
+        return false;
+    }
+    if (CheckFishingWeapon(item) == 1) {
+        return false; // the weapon remembered for after fishing has its own rule in the item menu; not offered here
+    }
+    return IsDispTrushCommand(item) != 0;
+}
+
+bool DiscardItem(Place place) {
+    if (!CanAct() || !CanDiscard(place)) {
+        CGameDataUsed *held = PlaceItem(place);
+        CT_LOG_INFO(Menu, "thor: discard refused (can act {}, item {}, throwable {})", CanAct(), held != nullptr ? held->item_no : -1,
+                    held != nullptr ? held->IsTrush() : -1);
+        return false;
+    }
+    CGameDataUsed *item = PlaceItem(place);
+    const int      item_no = item->item_no;
+    const int      count = item->GetNum();
+    item->DeleteNum(count > 0 ? count : 1); // retail's throw-away offers the whole stack first
+    CheckEnableHaveItemNum();
+    CT_LOG_INFO(Menu, "thor: discarded {} x{}", item_no, count);
+    return true;
+}
+
+} // namespace thor
+
+namespace thor {
+
+namespace {
+
+// The message tables' glyph codes for the English game: a space is 0, then ASCII follows up to "Z" at code - 0x20 and, past a
+// few punctuation marks the font lacks, lower case at code - 0x21. Anything else is shown as '?'.
+char GlyphToAscii(u16 code) {
+    if (code < 0x3B) {
+        return static_cast<char>(code + 0x20);
+    }
+    if (code >= 0x40 && code <= 0x5A) {
+        return static_cast<char>(code + 0x21);
+    }
+    return '?';
+}
+
+} // namespace
+
+std::string ItemHelp(int item_no) {
+    static std::map<int, std::string> cache;
+    if (item_no <= 0) {
+        return {};
+    }
+    if (const auto found = cache.find(item_no); found != cache.end()) {
+        return found->second;
+    }
+    // The menu's message file holds each item's description (the system file only its name); the dungeon keeps the menu pack
+    // loaded, so it can be read here.
+    static dc2::text::MessageTable menu_messages;
+    if (menu_messages == nullptr) {
+        menu_messages = GetMenuMainMessageBuffer();
+    }
+    const int number = GetItemMessageNo(item_no, 1);
+    if (menu_messages == nullptr || number < 0) {
+        return {};
+    }
+    std::string text;
+    for (const u16 code : menu_messages.Line(number)) {
+        if (code == MES_CODE_END) {
+            break;
+        }
+        if (code == MES_CODE_NEWLINE || code == MES_CODE_PAGE) {
+            if (!text.empty() && text.back() != ' ') {
+                text += ' '; // retail breaks lines for its own window's width; the panel wraps to its own
+            }
+        } else if (code == MES_CODE_SPACE) {
+            text += ' ';
+        } else if (code < 0xF000) {
+            text += GlyphToAscii(code);
+        } // colours, waits, inserted names and external characters are left out
+    }
+    while (!text.empty() && text.back() == ' ') {
+        text.pop_back();
+    }
+    CT_LOG_DEBUG(Menu, "thor: help for item {}: {}", item_no, text);
+    return cache.emplace(item_no, text).first->second;
+}
+
+} // namespace thor

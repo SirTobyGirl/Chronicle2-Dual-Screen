@@ -1,0 +1,991 @@
+diff --git a/include/gfx/context.hpp b/include/gfx/context.hpp
+index 8f4919c..faf16dc 100644
+--- a/include/gfx/context.hpp
++++ b/include/gfx/context.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <array>
++#include <atomic>
+ #include <cstdint>
+ #include <functional>
+ #include <map>
+@@ -181,6 +182,12 @@ void              Check(VkResult result, const char *call);
+ #ifdef __ANDROID__
+ // Resolves the Vulkan 1.3 commands Android's loader does not export (vulkan_android.cpp).
+ void LoadCoreDeviceCommands(VkDevice device);
++// The renderer's Vulkan commands are jumps through a table (vulkan_dispatch_android.cpp): filled from libvulkan before the
++// instance exists, and from the instance's own once it does.
++void     LoadVulkanCommands();
++void     ResolveVulkanInstanceCommands(VkInstance instance);
++VkResult CreateWindowSurface(SDL_Window *window, VkInstance instance, VkSurfaceKHR *surface);
++void     DestroyWindowSurface(VkInstance instance, VkSurfaceKHR surface);
+ #endif
+ 
+ // ---- Memory ----------------------------------------------------------------------------------
+@@ -1156,6 +1163,8 @@ struct Context {
+     float                              interp_teleport_distance = INFINITY;
+     bool                               interp_blend_vertices = false;
+     Image                              display_color;
++    // Rows of the main raster below the output (SetCanvasExtension), as the raster was last made; 0 without an extension.
++    uint32_t canvas_extra_raster = 0;
+     Image                              display_depth;
+     // The newest main_color image is a canonical render no immediate frame has followed.
+     bool canonical_newest = false;
+@@ -1236,6 +1245,14 @@ void StartRenderThread(RenderThreadMode mode);
+ void StopRenderThread();
+ // Fatal unless DeviceThreadAllowed(). Compiled to nothing unless KZ_GFX_THREAD_CHECKS.
+ void AssertDeviceThread(const char *what);
++// secondary_screen.cpp: draws and presents the second display, once per presented frame; and lets go of it.
++// The extension's request (output pixels below the top screen) and the share of the raster's width the second display
++// shows of it, set by SetCanvasExtension.
++extern std::atomic<uint32_t> g_canvas_extra_request;
++extern std::atomic<float>    g_canvas_shown_width;
++extern std::atomic<uint32_t> g_canvas_height_limit;
++void PresentSecondary(Image &main_color);
++void ShutdownSecondary();
+ 
+ // renderer.cpp
+ // Frames of RenderList: a canonical one draws into main_color and harvests depth queries, a
+diff --git a/include/gfx/gfx.hpp b/include/gfx/gfx.hpp
+index 1968a73..f2fb503 100644
+--- a/include/gfx/gfx.hpp
++++ b/include/gfx/gfx.hpp
+@@ -172,6 +172,15 @@ void SetRenderIdleHook(RenderIdleHook hook, void *user);
+ void WakeRenderThread();
+ // The window's pixel size changed; the swapchain and main target follow at the next BeginFrame.
+ void RendererResize();
++// A second display's native window (an ANativeWindow* on Android, whose reference this call takes over), or null
++// when it goes away; callable from any thread. The renderer presents to it beside the main window and never
++// waits for it. A null call returns once the renderer has let go of the old window, or after a short wait.
++// Other platforms ignore it.
++void SetSecondaryWindow(void *native_window);
++// Android: the dlopen handle of the libvulkan the renderer should use instead of the device's own (the one
++// adrenotools_open_libvulkan returns for a custom GPU driver). Call before RendererInit; null keeps the device's.
++// Other platforms ignore it.
++void SetVulkanLibrary(void *handle);
+ // For an app sent to the background, where iOS refuses GPU work and ends an app that submits it: on the thread
+ // that pumps the window's events, parks the render thread and waits for the GPU to finish everything submitted.
+ // Until RendererResume, called on the same thread, nothing else may record or present. Resuming recreates the
+@@ -862,6 +871,17 @@ struct LogicalMapping {
+ 
+ void          SetRenderTarget(TextureHandle target);
+ TextureHandle CurrentRenderTarget();
++// The render target the second display (SetSecondaryWindow) shows, letterboxed and scaled to fit; kNullTexture
++// shows black. Callable from any thread; the target must stay alive while it is set.
++void SetSecondarySource(TextureHandle target);
++// Extends the picture below the output for the second display: the main raster gets rows output-pixels more rows under
++// the output's, the 3D and the 2D that fills the frame draw into them (the logical frame stays where it is, at the top),
++// the swapchain shows the raster's upper part as before, and the second display shows the lower part, shown_width
++// (0..1) of the raster's width wide and centred. 0 rows takes the extension away. Anchored UI stays on the output. The
++// raster is remade (contents lost) at the next frame, so call it when the scene changes, not every frame. A nonzero
++// height_limit caps the output-sized part of the raster to that many rows (as MainHeightLimit does, and over it) while the
++// call stands, for a scene the GPU cannot draw at full size; the pictures are scaled up on presentation.
++void SetCanvasExtension(uint32_t rows, float shown_width, uint32_t height_limit = 0);
+ // Where the target's logical space lands: meshes, clears, copies, depth reads, and 2D that tests
+ // depth or samples an image of the frame.
+ LogicalMapping GetLogicalMapping(TextureHandle target);
+diff --git a/src/cpp/gfx/draw.cpp b/src/cpp/gfx/draw.cpp
+index 08fe176..a2495f7 100644
+--- a/src/cpp/gfx/draw.cpp
++++ b/src/cpp/gfx/draw.cpp
+@@ -468,6 +468,10 @@ VkRect2D ClearArea(const LogicalRect *rect, const Target &target) {
+ // edge of what the main target shows, narrowed to the side's maximum aspect.
+ void UiSideShift(UiSide side, const LogicalMapping &logical, const LogicalMapping &ui, float &dx, float &dy) {
+     LogicalRect visible = VisibleLogicalRect(kMainTarget);
++    if (g.canvas_extra_raster != 0 && logical.scale_y > 0.0f) {
++        // Anchored UI keeps to the output's edges, not the extension's.
++        visible.h -= static_cast<float>(g.canvas_extra_raster) / logical.scale_y;
++    }
+     if (side.max_aspect > 0.0f && g.config.display_aspect > 0.0f) {
+         const float widest = g.config.logical_width * side.max_aspect / g.config.display_aspect;
+         if (visible.w > widest) {
+@@ -1782,6 +1786,13 @@ void EndMeshAlphaDiagnosticCanonicalReplay() {
+ LogicalMapping MainMapping(uint32_t width, uint32_t height) {
+     float       w = static_cast<float>(width);
+     float       h = static_cast<float>(height);
++    // A raster with a canvas extension: the frame is placed in its upper part, which is what the output shows, and the
++    // rows below are the extension, drawn into the same logical space past the frame's bottom.
++    const bool extended = g.canvas_extra_raster != 0 && g.main_color[0].image != VK_NULL_HANDLE &&
++                          width == g.main_color[0].width && height == g.main_color[0].height;
++    if (extended) {
++        h -= static_cast<float>(g.canvas_extra_raster);
++    }
+     const float logical_w = g.config.logical_width;
+     const float logical_h = g.config.logical_height;
+     const float aspect = g.config.display_aspect;
+diff --git a/src/cpp/gfx/renderer.cpp b/src/cpp/gfx/renderer.cpp
+index 5f4fe00..a732f82 100644
+--- a/src/cpp/gfx/renderer.cpp
++++ b/src/cpp/gfx/renderer.cpp
+@@ -154,6 +154,7 @@ namespace {
+ std::atomic<uint32_t> g_validation_messages{0};
+ // The swapchain or surface must be made again before the next frame.
+ std::atomic<bool> g_resize_pending{false};
++
+ // KZ_BINDLESS=1: the bindless array even on a portability-subset device (see PickPhysicalDevice).
+ bool g_bindless_forced = false;
+ // Set by a game frame's OpenFrame, not by the idle hook's frames.
+@@ -2195,7 +2196,28 @@ bool InstanceHasExtension(const char *name) {
+     });
+ }
+ 
++// On Android the surface is made through the renderer's own Vulkan commands: SDL's would call the device's
++// libvulkan, which is not the library a chosen GPU driver is loaded in.
++bool SurfaceCreate(SDL_Window *window, VkInstance instance, VkSurfaceKHR *surface) {
++#ifdef __ANDROID__
++    return CreateWindowSurface(window, instance, surface) == VK_SUCCESS;
++#else
++    return SDL_Vulkan_CreateSurface(window, instance, nullptr, surface);
++#endif
++}
++
++void SurfaceDestroy(VkInstance instance, VkSurfaceKHR surface) {
++#ifdef __ANDROID__
++    DestroyWindowSurface(instance, surface);
++#else
++    SDL_Vulkan_DestroySurface(instance, surface, nullptr);
++#endif
++}
++
+ void CreateInstance() {
++#ifdef __ANDROID__
++    LoadVulkanCommands();
++#endif
+     uint32_t loader_version = VK_API_VERSION_1_0;
+     vkEnumerateInstanceVersion(&loader_version);
+     if (loader_version < VK_API_VERSION_1_3) {
+@@ -2264,6 +2286,9 @@ void CreateInstance() {
+     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+     info.ppEnabledExtensionNames = extensions.data();
+     Check(vkCreateInstance(&info, nullptr, &g.instance), "vkCreateInstance");
++#ifdef __ANDROID__
++    ResolveVulkanInstanceCommands(g.instance);
++#endif
+ 
+     if (validation) {
+         auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+@@ -2600,15 +2625,15 @@ void DropSurface() {
+         g.swapchain.handle = VK_NULL_HANDLE;
+     }
+     if (g.surface != VK_NULL_HANDLE) {
+-        SDL_Vulkan_DestroySurface(g.instance, g.surface, nullptr);
++        SurfaceDestroy(g.instance, g.surface);
+         g.surface = VK_NULL_HANDLE;
+     }
+     g_resize_pending.store(true);
+ }
+ 
+ bool EnsureSurface() {
+-    if (g.surface == VK_NULL_HANDLE && !SDL_Vulkan_CreateSurface(g.window, g.instance, nullptr, &g.surface)) {
+-        Error("SDL_Vulkan_CreateSurface: %s", SDL_GetError());
++    if (g.surface == VK_NULL_HANDLE && !SurfaceCreate(g.window, g.instance, &g.surface)) {
++        Error("creating the window surface: %s", SDL_GetError());
+         g.surface = VK_NULL_HANDLE;
+         g_resize_pending.store(true);
+         return false;
+@@ -3910,11 +3935,30 @@ void RunOneShot(const std::function<void(VkCommandBuffer)> &record) {
+     vkFreeCommandBuffers(g.device, g_oneshot_pool, 1, &cmd);
+ }
+ 
++std::atomic<uint32_t> g_canvas_extra_request{0};
++std::atomic<float>    g_canvas_shown_width{1.0f};
++std::atomic<uint32_t> g_canvas_height_limit{0};
++
+ Image &CurrentMainColor() { return g.main_color[g.main_current]; }
+ 
+ Image &PreviousMainColor() { return g.main_color[g.main_current ^ 1]; }
+ 
++VkExtent2D DesiredMainExtentBase(VkExtent2D output, uint32_t height_limit);
++
++// The raster the swapchain's picture is drawn into, with the canvas extension's rows (scaled like the picture) below.
+ VkExtent2D DesiredMainExtent(VkExtent2D output, uint32_t height_limit) {
++    VkExtent2D base = DesiredMainExtentBase(output, height_limit);
++    const uint32_t request = g_canvas_extra_request.load();
++    if (request != 0 && output.height != 0) {
++        base.height += static_cast<uint32_t>((static_cast<uint64_t>(request) * base.height + output.height / 2) / output.height);
++    }
++    return base;
++}
++
++VkExtent2D DesiredMainExtentBase(VkExtent2D output, uint32_t height_limit) {
++    if (const uint32_t cap = g_canvas_height_limit.load(); cap != 0) {
++        height_limit = cap; // the canvas extension's own cap, for a scene too heavy at full size
++    }
+     if (output.width == 0 || output.height == 0 || height_limit == 0 || height_limit >= output.height) {
+         return output;
+     }
+@@ -3938,6 +3982,7 @@ void CreateMainTargets() {
+     const VkExtent2D extent = DesiredMainExtent(g.swapchain.extent, g.config.main_height_limit);
+     const uint32_t   width = extent.width;
+     const uint32_t   height = extent.height;
++    g.canvas_extra_raster = height - DesiredMainExtentBase(g.swapchain.extent, g.config.main_height_limit).height;
+     ++g.canonical_target_generation;
+     g.canonical_newest = false;
+     kz::Logf(kz::LogLevel::Info, "gfx", "main raster {}x{}, output {}x{}", width, height,
+@@ -4059,6 +4104,9 @@ void RendererInit(SDL_Window *window, const RendererConfig &config) {
+     }
+     static uint64_t instances = 0;
+     g_validation_messages.store(0);
++    if (const char *extra = std::getenv("KZ_CANVAS_EXTRA")) { // a test aid: the extension without a second display
++        g_canvas_extra_request.store(static_cast<uint32_t>(std::max(0, std::atoi(extra))));
++    }
+     g_resize_pending.store(false);
+     g_game_frame_open.store(false);
+     g = {};
+@@ -4115,8 +4163,8 @@ void RendererInit(SDL_Window *window, const RendererConfig &config) {
+     g.offscreen = config.offscreen;
+     g.layout = config.layout;
+     CreateInstance();
+-    if (!g.offscreen && !SDL_Vulkan_CreateSurface(window, g.instance, nullptr, &g.surface)) {
+-        Fatal("SDL_Vulkan_CreateSurface: %s", SDL_GetError());
++    if (!g.offscreen && !SurfaceCreate(window, g.instance, &g.surface)) {
++        Fatal("creating the window surface: %s", SDL_GetError());
+     }
+     PickPhysicalDevice();
+     CreateDevice();
+@@ -4238,6 +4286,7 @@ void RendererShutdown() {
+     }
+     g.timestamps_checked = false;
+     detail::FsrDestroy();
++    detail::ShutdownSecondary();
+     DestroyMainTargets();
+     DestroySwapchainResources();
+     if (g.swapchain.handle != VK_NULL_HANDLE) {
+@@ -4254,7 +4303,7 @@ void RendererShutdown() {
+     ShutdownMemory();
+     vkDestroyDevice(g.device, nullptr);
+     if (g.surface != VK_NULL_HANDLE) {
+-        SDL_Vulkan_DestroySurface(g.instance, g.surface, nullptr);
++        SurfaceDestroy(g.instance, g.surface);
+     }
+     if (g.messenger != VK_NULL_HANDLE) {
+         auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+@@ -4803,8 +4852,11 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+     }
+     VkImage swapchain = g.swapchain.images[g.image_index];
+     // A main raster capped below the output (video.render_scale) is scaled up by FSR where it is on, else smoothly.
+-    const bool smaller = source.width != g.swapchain.extent.width || source.height != g.swapchain.extent.height;
+-    Image     &shown = smaller && FsrReady(source.format) ? FsrUpscale(cmd, source) : source;
++    // With a canvas extension the swapchain shows only the raster's upper part (the lower goes to the second display).
++    const uint32_t extra = g.canvas_extra_raster;
++    const uint32_t top_rows = source.height > extra ? source.height - extra : source.height;
++    const bool     smaller = source.width != g.swapchain.extent.width || top_rows != g.swapchain.extent.height;
++    Image         &shown = smaller && extra == 0 && FsrReady(source.format) ? FsrUpscale(cmd, source) : source;
+     Transition(cmd, shown, TransferSrc());
+     // Chained to the acquire semaphore, which the submit waits on at the transfer stage.
+     SwapchainBarrier(cmd, swapchain, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+@@ -4812,7 +4864,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+                      VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+     VkImageBlit region = {};
+     region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+-    region.srcOffsets[1] = {static_cast<int32_t>(shown.width), static_cast<int32_t>(shown.height), 1};
++    region.srcOffsets[1] = {static_cast<int32_t>(shown.width), static_cast<int32_t>(&shown == &source ? top_rows : shown.height), 1};
+     region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+     region.dstOffsets[1] = {static_cast<int32_t>(g.swapchain.extent.width),
+                             static_cast<int32_t>(g.swapchain.extent.height), 1};
+@@ -4820,7 +4872,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+         vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, g.timestamp_pool,
+                              g.frame_slot * kFrameTimestampQueryCount + 3);
+     }
+-    const bool upscaled = shown.width != g.swapchain.extent.width || shown.height != g.swapchain.extent.height;
++    const bool upscaled = extra != 0 || shown.width != g.swapchain.extent.width || shown.height != g.swapchain.extent.height;
+     if (upscaled) {
+         KZ_PROFILE_GPU_ZONE(cmd, "Kazarov swapchain upscale");
+         vkCmdBlitImage(cmd, shown.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, swapchain,
+@@ -4899,6 +4951,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+     } else {
+         Check(result, "vkQueuePresentKHR");
+     }
++    detail::PresentSecondary(source);
+ }
+ 
+ void PlotFrameCounters() {
+@@ -5528,4 +5581,12 @@ void SetMainHeightLimit(uint32_t limit) {
+ 
+ uint32_t MainHeightLimit() { return g.config.main_height_limit; }
+ 
++void SetCanvasExtension(uint32_t rows, float shown_width, uint32_t height_limit) {
++    detail::g_canvas_height_limit.store(height_limit);
++    detail::g_canvas_shown_width.store(std::clamp(shown_width, 0.05f, 1.0f));
++    // The next frame's preparation sees the raster differs from DesiredMainExtent and remakes it (like SetMainHeightLimit's
++    // SyncMainTargets, but from there, as this is called while a frame is being recorded).
++    detail::g_canvas_extra_request.store(rows);
++}
++
+ } // namespace gfx
+diff --git a/src/cpp/gfx/secondary_screen.cpp b/src/cpp/gfx/secondary_screen.cpp
+new file mode 100644
+index 0000000..c92360f
+--- /dev/null
++++ b/src/cpp/gfx/secondary_screen.cpp
+@@ -0,0 +1,429 @@
++// A second display (the AYN Thor's lower screen) the renderer presents to beside the main window.
++//
++// The host hands in the display's native window (Android only) from any thread; the device thread
++// takes it up at its next present, makes a surface and swapchain for it and, once per game frame,
++// draws it and presents. The frame never waits for this screen: an image that is not ready is
++// skipped. Until the game sets a render target to show (SetSecondarySource) the screen is black.
++#include "gfx/context.hpp"
++
++#ifdef __ANDROID__
++#include <android/native_window.h>
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <atomic>
++#include <condition_variable>
++#include <mutex>
++#include <vector>
++
++#include "kazarov/log.hpp"
++
++namespace {
++
++// vulkan_android.h is only declared under VK_USE_PLATFORM_ANDROID_KHR, which this build does not set;
++// the structure and command are the same ones (VK_KHR_android_surface), loaded by name.
++struct AndroidSurfaceInfo {
++    VkStructureType sType;
++    const void     *pNext;
++    VkFlags         flags;
++    ANativeWindow  *window;
++};
++using CreateAndroidSurface = VkResult (*)(VkInstance, const AndroidSurfaceInfo *, const VkAllocationCallbacks *,
++                                          VkSurfaceKHR *);
++
++std::atomic<gfx::TextureHandle> g_source{gfx::kNullTexture};
++
++struct Secondary {
++    std::mutex              lock;
++    std::condition_variable taken;
++    // Handed in by the host (guarded by lock).
++    ANativeWindow *handed = nullptr;
++    bool           handed_pending = false;
++    // The device thread's.
++    ANativeWindow           *window = nullptr;
++    VkSurfaceKHR             surface = VK_NULL_HANDLE;
++    VkSwapchainKHR           swapchain = VK_NULL_HANDLE;
++    VkExtent2D               extent = {};
++    std::vector<VkImage>     images;
++    std::vector<VkSemaphore> done;
++    VkSemaphore              acquired = VK_NULL_HANDLE;
++    VkCommandPool            pool = VK_NULL_HANDLE;
++    VkCommandBuffer          cmd = VK_NULL_HANDLE;
++    VkFence                  fence = VK_NULL_HANDLE;
++    uint64_t                 frames = 0;
++    uint64_t                 retry_at = 0;
++} s;
++
++void DropSwapchain() {
++    for (VkSemaphore semaphore : s.done) {
++        vkDestroySemaphore(gfx::detail::g.device, semaphore, nullptr);
++    }
++    s.done.clear();
++    s.images.clear();
++    if (s.swapchain != VK_NULL_HANDLE) {
++        vkDestroySwapchainKHR(gfx::detail::g.device, s.swapchain, nullptr);
++        s.swapchain = VK_NULL_HANDLE;
++    }
++}
++
++void DropAll() {
++    vkDeviceWaitIdle(gfx::detail::g.device);
++    DropSwapchain();
++    if (s.surface != VK_NULL_HANDLE) {
++        vkDestroySurfaceKHR(gfx::detail::g.instance, s.surface, nullptr);
++        s.surface = VK_NULL_HANDLE;
++    }
++    if (s.window != nullptr) {
++        ANativeWindow_release(s.window);
++        s.window = nullptr;
++    }
++}
++
++// Takes up a window the host handed in (or its removal). True when there is a window to draw to.
++bool TakeHandedWindow() {
++    std::lock_guard guard(s.lock);
++    if (s.handed_pending) {
++        DropAll();
++        s.window = s.handed;
++        s.handed = nullptr;
++        s.handed_pending = false;
++        s.retry_at = 0;
++        s.taken.notify_all();
++    }
++    return s.window != nullptr;
++}
++
++bool MakeSurface() {
++    using namespace gfx::detail;
++    auto create = reinterpret_cast<CreateAndroidSurface>(vkGetInstanceProcAddr(g.instance, "vkCreateAndroidSurfaceKHR"));
++    if (create == nullptr) {
++        kz::Logf(kz::LogLevel::Warning, "gfx", "second screen: VK_KHR_android_surface is not enabled");
++        return false;
++    }
++    AndroidSurfaceInfo info = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, s.window};
++    if (create(g.instance, &info, nullptr, &s.surface) != VK_SUCCESS) {
++        s.surface = VK_NULL_HANDLE;
++        return false;
++    }
++    VkBool32 supported = VK_FALSE;
++    vkGetPhysicalDeviceSurfaceSupportKHR(g.physical_device, g.queue_family, s.surface, &supported);
++    if (!supported) {
++        kz::Logf(kz::LogLevel::Warning, "gfx", "second screen: the queue cannot present to it");
++        return false;
++    }
++    return true;
++}
++
++bool MakeSwapchain() {
++    using namespace gfx::detail;
++    VkSurfaceCapabilitiesKHR caps;
++    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.physical_device, s.surface, &caps) != VK_SUCCESS ||
++        !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
++        return false;
++    }
++    VkExtent2D extent = caps.currentExtent;
++    if (extent.width == UINT32_MAX) {
++        extent = {640, 480};
++    }
++    if (extent.width == 0 || extent.height == 0) {
++        return false;
++    }
++    uint32_t count = 0;
++    vkGetPhysicalDeviceSurfaceFormatsKHR(g.physical_device, s.surface, &count, nullptr);
++    std::vector<VkSurfaceFormatKHR> formats(count);
++    vkGetPhysicalDeviceSurfaceFormatsKHR(g.physical_device, s.surface, &count, formats.data());
++    if (formats.empty()) {
++        return false;
++    }
++    VkSurfaceFormatKHR format = formats[0];
++    for (const VkSurfaceFormatKHR &candidate : formats) {
++        if (candidate.format == VK_FORMAT_R8G8B8A8_UNORM || candidate.format == VK_FORMAT_B8G8R8A8_UNORM) {
++            format = candidate;
++            break;
++        }
++    }
++    VkSwapchainCreateInfoKHR info = {};
++    info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
++    info.surface = s.surface;
++    info.minImageCount = std::min(caps.minImageCount + 1, caps.maxImageCount != 0 ? caps.maxImageCount : 8u);
++    info.imageFormat = format.format;
++    info.imageColorSpace = format.colorSpace;
++    info.imageExtent = extent;
++    info.imageArrayLayers = 1;
++    info.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++    info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
++    info.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0
++                            ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
++                            : caps.currentTransform;
++    info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
++    info.presentMode = VK_PRESENT_MODE_FIFO_KHR; // always offered; the frame never waits on it
++    info.clipped = VK_TRUE;
++    if (vkCreateSwapchainKHR(g.device, &info, nullptr, &s.swapchain) != VK_SUCCESS) {
++        s.swapchain = VK_NULL_HANDLE;
++        return false;
++    }
++    s.extent = extent;
++    vkGetSwapchainImagesKHR(g.device, s.swapchain, &count, nullptr);
++    s.images.resize(count);
++    vkGetSwapchainImagesKHR(g.device, s.swapchain, &count, s.images.data());
++    VkSemaphoreCreateInfo semaphore = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
++    s.done.resize(count);
++    for (VkSemaphore &done : s.done) {
++        vkCreateSemaphore(g.device, &semaphore, nullptr, &done);
++    }
++    if (s.acquired == VK_NULL_HANDLE) {
++        vkCreateSemaphore(g.device, &semaphore, nullptr, &s.acquired);
++        VkCommandPoolCreateInfo pool = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
++        pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
++        pool.queueFamilyIndex = g.queue_family;
++        vkCreateCommandPool(g.device, &pool, nullptr, &s.pool);
++        VkCommandBufferAllocateInfo alloc = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
++        alloc.commandPool = s.pool;
++        alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
++        alloc.commandBufferCount = 1;
++        vkAllocateCommandBuffers(g.device, &alloc, &s.cmd);
++        VkFenceCreateInfo fence = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
++        fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
++        vkCreateFence(g.device, &fence, nullptr, &s.fence);
++    }
++    kz::Logf(kz::LogLevel::Info, "gfx", "second screen swapchain {}x{}, {} images", extent.width, extent.height, count);
++    return true;
++}
++
++void Barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 stage,
++             VkAccessFlags2 access) {
++    VkImageMemoryBarrier2 barrier = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
++    barrier.srcStageMask = from == VK_IMAGE_LAYOUT_UNDEFINED ? VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT : stage;
++    barrier.srcAccessMask = from == VK_IMAGE_LAYOUT_UNDEFINED ? VK_ACCESS_2_NONE : access;
++    barrier.dstStageMask = to == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT : stage;
++    barrier.dstAccessMask = to == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ? VK_ACCESS_2_NONE : access;
++    barrier.oldLayout = from;
++    barrier.newLayout = to;
++    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    barrier.image = image;
++    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
++    VkDependencyInfo dependency = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
++    dependency.imageMemoryBarrierCount = 1;
++    dependency.pImageMemoryBarriers = &barrier;
++    vkCmdPipelineBarrier2(cmd, &dependency);
++}
++
++} // namespace
++
++namespace gfx {
++
++void SetSecondarySource(TextureHandle target) { g_source.store(target); }
++
++void SetSecondaryWindow(void *native_window) {
++    auto *window = static_cast<ANativeWindow *>(native_window);
++    std::unique_lock guard(s.lock);
++    if (window != nullptr && window == (s.handed_pending ? s.handed : s.window)) {
++        ANativeWindow_release(window); // the same window again (a size change): the swapchain follows it
++        return;
++    }
++    if (s.handed_pending && s.handed != nullptr) {
++        ANativeWindow_release(s.handed);
++    }
++    s.handed = window;
++    s.handed_pending = true;
++    if (window == nullptr) {
++        // The host may not use the surface after this returns: give the device thread a moment to let go.
++        if (detail::g.device == VK_NULL_HANDLE) {
++            s.handed_pending = false;
++            if (s.window != nullptr) {
++                ANativeWindow_release(s.window);
++                s.window = nullptr;
++            }
++            return;
++        }
++        s.taken.wait_for(guard, std::chrono::milliseconds(300), [] { return !s.handed_pending; });
++    }
++}
++
++} // namespace gfx
++
++namespace gfx::detail {
++
++void PresentSecondary(Image &main_color) {
++    AssertDeviceThread(__func__);
++    if (!TakeHandedWindow()) {
++        return;
++    }
++    s.frames++;
++    if (s.frames < s.retry_at) {
++        return;
++    }
++    if (s.surface == VK_NULL_HANDLE && !MakeSurface()) {
++        s.retry_at = s.frames + 300;
++        if (s.surface != VK_NULL_HANDLE) {
++            vkDestroySurfaceKHR(g.instance, s.surface, nullptr);
++            s.surface = VK_NULL_HANDLE;
++        }
++        return;
++    }
++    if (s.swapchain == VK_NULL_HANDLE && !MakeSwapchain()) {
++        s.retry_at = s.frames + 300;
++        return;
++    }
++    // The last frame's work on this screen must be done before its command buffer is recorded again.
++    vkWaitForFences(g.device, 1, &s.fence, VK_TRUE, UINT64_MAX);
++    uint32_t index = 0;
++    VkResult result = vkAcquireNextImageKHR(g.device, s.swapchain, 0, s.acquired, VK_NULL_HANDLE, &index);
++    if (result == VK_NOT_READY || result == VK_TIMEOUT) {
++        return;
++    }
++    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
++        vkDeviceWaitIdle(g.device);
++        DropSwapchain(); // made again, at the surface's new size, on the next frame
++        if (result == VK_ERROR_SURFACE_LOST_KHR && s.surface != VK_NULL_HANDLE) {
++            vkDestroySurfaceKHR(g.instance, s.surface, nullptr);
++            s.surface = VK_NULL_HANDLE;
++        }
++        return;
++    }
++    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
++        return;
++    }
++
++    vkResetCommandBuffer(s.cmd, 0);
++    VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
++    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++    vkBeginCommandBuffer(s.cmd, &begin);
++    VkImage image = s.images[index];
++    Barrier(s.cmd, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
++    VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
++    Texture *source = LookupTexture(g_source.load());
++    const uint32_t extra = g.canvas_extra_raster;
++    if (extra != 0 && main_color.image != VK_NULL_HANDLE && main_color.height > extra) {
++        // The canvas extension: the part of the raster below the output, centred, as wide as the share the screen is
++        // given and as tall as this screen's proportions make it (never more than the rows there are).
++        Transition(s.cmd, main_color, TransferSrc());
++        const float aspect = static_cast<float>(s.extent.width) / static_cast<float>(s.extent.height);
++        float       width = static_cast<float>(main_color.width) * g_canvas_shown_width.load();
++        float       height = width / aspect;
++        if (height > static_cast<float>(extra)) {
++            height = static_cast<float>(extra);
++            width = height * aspect;
++        }
++        const int32_t left = static_cast<int32_t>((static_cast<float>(main_color.width) - width) * 0.5f);
++        const int32_t top = static_cast<int32_t>(main_color.height - extra);
++        VkImageBlit   region = {};
++        region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++        region.srcOffsets[0] = {left, top, 0};
++        region.srcOffsets[1] = {left + static_cast<int32_t>(width), top + static_cast<int32_t>(height), 1};
++        region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++        region.dstOffsets[1] = {static_cast<int32_t>(s.extent.width), static_cast<int32_t>(s.extent.height), 1};
++        vkCmdBlitImage(s.cmd, main_color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
++                       &region, VK_FILTER_LINEAR);
++        ToRest(s.cmd, main_color);
++    } else if (source != nullptr && source->render_target && source->image.image != VK_NULL_HANDLE) {
++        // The game's panel: black round it, the panel as large as fits at its own proportions.
++        Image &panel = source->image;
++        VkClearColorValue black = {};
++        vkCmdClearColorImage(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
++        Barrier(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
++        Transition(s.cmd, panel, TransferSrc());
++        const float fit = std::min(static_cast<float>(s.extent.width) / static_cast<float>(panel.width),
++                                   static_cast<float>(s.extent.height) / static_cast<float>(panel.height));
++        const int32_t width = static_cast<int32_t>(static_cast<float>(panel.width) * fit);
++        const int32_t height = static_cast<int32_t>(static_cast<float>(panel.height) * fit);
++        const int32_t left = (static_cast<int32_t>(s.extent.width) - width) / 2;
++        const int32_t top = (static_cast<int32_t>(s.extent.height) - height) / 2;
++        VkImageBlit region = {};
++        region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++        region.srcOffsets[1] = {static_cast<int32_t>(panel.width), static_cast<int32_t>(panel.height), 1};
++        region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++        region.dstOffsets[0] = {left, top, 0};
++        region.dstOffsets[1] = {left + width, top + height, 1};
++        vkCmdBlitImage(s.cmd, panel.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image,
++                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_LINEAR);
++        ToRest(s.cmd, panel);
++    } else {
++        // Nothing to show yet (the game has not drawn the panel): black, which an AMOLED screen leaves off.
++        VkClearColorValue colour = {};
++        colour.float32[3] = 1.0f;
++        vkCmdClearColorImage(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &range);
++    }
++    Barrier(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
++            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
++    vkEndCommandBuffer(s.cmd);
++
++    VkCommandBufferSubmitInfo command = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
++    command.commandBuffer = s.cmd;
++    VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
++    wait.semaphore = s.acquired;
++    wait.stageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
++    VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
++    signal.semaphore = s.done[index];
++    signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
++    VkSubmitInfo2 submit = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
++    submit.waitSemaphoreInfoCount = 1;
++    submit.pWaitSemaphoreInfos = &wait;
++    submit.commandBufferInfoCount = 1;
++    submit.pCommandBufferInfos = &command;
++    submit.signalSemaphoreInfoCount = 1;
++    submit.pSignalSemaphoreInfos = &signal;
++    vkResetFences(g.device, 1, &s.fence); // only now: a submit that follows always signals it again
++    if (vkQueueSubmit2(g.queue, 1, &submit, s.fence) != VK_SUCCESS) {
++        return;
++    }
++    VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
++    present.waitSemaphoreCount = 1;
++    present.pWaitSemaphores = &s.done[index];
++    present.swapchainCount = 1;
++    present.pSwapchains = &s.swapchain;
++    present.pImageIndices = &index;
++    result = vkQueuePresentKHR(g.queue, &present);
++    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
++        vkDeviceWaitIdle(g.device);
++        DropSwapchain();
++    }
++}
++
++void ShutdownSecondary() {
++    if (g.device == VK_NULL_HANDLE) {
++        return;
++    }
++    {
++        std::lock_guard guard(s.lock);
++        if (s.handed_pending && s.handed != nullptr) {
++            ANativeWindow_release(s.handed);
++        }
++        s.handed = nullptr;
++        s.handed_pending = false;
++    }
++    DropAll();
++    if (s.fence != VK_NULL_HANDLE) {
++        vkDestroyFence(g.device, s.fence, nullptr);
++        s.fence = VK_NULL_HANDLE;
++    }
++    if (s.pool != VK_NULL_HANDLE) {
++        vkDestroyCommandPool(g.device, s.pool, nullptr);
++        s.pool = VK_NULL_HANDLE;
++    }
++    if (s.acquired != VK_NULL_HANDLE) {
++        vkDestroySemaphore(g.device, s.acquired, nullptr);
++        s.acquired = VK_NULL_HANDLE;
++    }
++}
++
++} // namespace gfx::detail
++
++#else // not Android: there is no second display to present to
++
++namespace gfx {
++void SetSecondarySource(TextureHandle) {}
++void SetSecondaryWindow(void *) {}
++void SetVulkanLibrary(void *) {}
++} // namespace gfx
++
++namespace gfx::detail {
++void PresentSecondary(Image &) {}
++void ShutdownSecondary() {}
++} // namespace gfx::detail
++
++#endif
+diff --git a/src/cpp/gfx/vulkan_dispatch_android.cpp b/src/cpp/gfx/vulkan_dispatch_android.cpp
+new file mode 100644
+index 0000000..7592b0e
+--- /dev/null
++++ b/src/cpp/gfx/vulkan_dispatch_android.cpp
+@@ -0,0 +1,108 @@
++// See vulkan_commands_android.hpp. The table is filled from a libvulkan handle: the device's own, or the one
++// libadrenotools opened over a driver the user picked (gfx::SetVulkanLibrary).
++#ifdef __ANDROID__
++
++#include <dlfcn.h>
++
++#include <android/native_window.h>
++#include <SDL3/SDL.h>
++
++#include "gfx/context.hpp"
++#include "vulkan_commands_android.hpp"
++
++// One slot per command, named so the trampolines below can address it.
++extern "C" {
++#define X(name) __attribute__((visibility("hidden"))) void *kz_slot_##name = nullptr;
++KZ_VULKAN_COMMANDS(X)
++#undef X
++}
++
++// A command is its trampoline: load the slot, jump. Its arguments are still in the registers they came in.
++#define X(name)                                                                                                        \
++    asm(".text\n"                                                                                                      \
++        ".globl " #name "\n"                                                                                           \
++        ".type " #name ",%function\n"                                                                                  \
++        ".p2align 2\n" #name ":\n"                                                                                     \
++        "adrp x16, kz_slot_" #name "\n"                                                                                \
++        "ldr x16, [x16, :lo12:kz_slot_" #name "]\n"                                                                    \
++        "br x16\n");
++KZ_VULKAN_COMMANDS(X)
++#undef X
++
++namespace {
++
++struct Slot {
++    const char *name;
++    void      **slot;
++};
++
++const Slot kSlots[] = {
++#define X(name) {#name, &kz_slot_##name},
++    KZ_VULKAN_COMMANDS(X)
++#undef X
++};
++
++void *g_library_override = nullptr;
++void *g_library = nullptr;
++
++} // namespace
++
++namespace gfx {
++
++void SetVulkanLibrary(void *handle) { g_library_override = handle; }
++
++} // namespace gfx
++
++namespace gfx::detail {
++
++void LoadVulkanCommands() {
++    g_library = g_library_override != nullptr ? g_library_override : dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
++    if (g_library == nullptr) {
++        Fatal("cannot open libvulkan.so: %s", dlerror());
++    }
++    for (const Slot &slot : kSlots) {
++        *slot.slot = dlsym(g_library, slot.name);
++    }
++    if (kz_slot_vkGetInstanceProcAddr == nullptr || kz_slot_vkCreateInstance == nullptr) {
++        Fatal("the Vulkan library has no vkGetInstanceProcAddr or vkCreateInstance");
++    }
++}
++
++void ResolveVulkanInstanceCommands(VkInstance instance) {
++    auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(kz_slot_vkGetInstanceProcAddr);
++    for (const Slot &slot : kSlots) {
++        if (PFN_vkVoidFunction function = get(instance, slot.name)) {
++            *slot.slot = reinterpret_cast<void *>(function);
++        }
++    }
++}
++
++VkResult CreateWindowSurface(SDL_Window *window, VkInstance instance, VkSurfaceKHR *surface) {
++    // SDL's own would look the command up through the device's libvulkan, which is not the instance's.
++    auto *native = static_cast<ANativeWindow *>(
++        SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
++    if (native == nullptr) {
++        return VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
++    }
++    // The platform headers are not included (the extension's types are not declared), so the structure is spelled out.
++    struct AndroidSurfaceInfo {
++        VkStructureType sType;
++        const void     *pNext;
++        VkFlags         flags;
++        ANativeWindow  *window;
++    };
++    using CreateAndroidSurface = VkResult(VKAPI_PTR *)(VkInstance, const AndroidSurfaceInfo *,
++                                                       const VkAllocationCallbacks *, VkSurfaceKHR *);
++    auto create = reinterpret_cast<CreateAndroidSurface>(vkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
++    if (create == nullptr) {
++        return VK_ERROR_EXTENSION_NOT_PRESENT;
++    }
++    const AndroidSurfaceInfo info = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, native};
++    return create(instance, &info, nullptr, surface);
++}
++
++void DestroyWindowSurface(VkInstance instance, VkSurfaceKHR surface) { vkDestroySurfaceKHR(instance, surface, nullptr); }
++
++} // namespace gfx::detail
++
++#endif
+diff --git a/src/cpp/gfx/vulkan_commands_android.hpp b/src/cpp/gfx/vulkan_commands_android.hpp
+new file mode 100644
+index 0000000..6c5b3fd
+--- /dev/null
++++ b/src/cpp/gfx/vulkan_commands_android.hpp
+@@ -0,0 +1,120 @@
++// Android's Vulkan: the renderer's calls go through a table, so they can reach the device's own libvulkan or a driver
++// the user chose (libadrenotools) without the renderer being linked to either.
++//
++// Each command below is defined here as a three-instruction jump through its table slot. A command that
++// vulkan_android.cpp defines (the Vulkan 1.3 ones) is not listed.
++#pragma once
++#ifdef __ANDROID__
++
++#define KZ_VULKAN_COMMANDS(X) \
++    X(vkAcquireNextImageKHR) \
++    X(vkAllocateCommandBuffers) \
++    X(vkAllocateDescriptorSets) \
++    X(vkAllocateMemory) \
++    X(vkBeginCommandBuffer) \
++    X(vkBindBufferMemory) \
++    X(vkBindImageMemory) \
++    X(vkCmdBeginQuery) \
++    X(vkCmdBindDescriptorSets) \
++    X(vkCmdBindIndexBuffer) \
++    X(vkCmdBindPipeline) \
++    X(vkCmdBindVertexBuffers) \
++    X(vkCmdBlitImage) \
++    X(vkCmdClearAttachments) \
++    X(vkCmdClearColorImage) \
++    X(vkCmdCopyBuffer) \
++    X(vkCmdCopyBufferToImage) \
++    X(vkCmdCopyImage) \
++    X(vkCmdCopyImageToBuffer) \
++    X(vkCmdDraw) \
++    X(vkCmdDrawIndexed) \
++    X(vkCmdEndQuery) \
++    X(vkCmdPushConstants) \
++    X(vkCmdResetQueryPool) \
++    X(vkCmdSetBlendConstants) \
++    X(vkCmdSetDepthBounds) \
++    X(vkCmdSetScissor) \
++    X(vkCmdSetStencilCompareMask) \
++    X(vkCmdSetStencilReference) \
++    X(vkCmdSetStencilWriteMask) \
++    X(vkCmdSetViewport) \
++    X(vkCmdWriteTimestamp) \
++    X(vkCmdWriteTimestamp2) \
++    X(vkCreateAndroidSurfaceKHR) \
++    X(vkCreateBuffer) \
++    X(vkCreateCommandPool) \
++    X(vkCreateDescriptorPool) \
++    X(vkCreateDescriptorSetLayout) \
++    X(vkCreateDevice) \
++    X(vkCreateFence) \
++    X(vkCreateGraphicsPipelines) \
++    X(vkCreateImage) \
++    X(vkCreateImageView) \
++    X(vkCreateInstance) \
++    X(vkCreatePipelineCache) \
++    X(vkCreatePipelineLayout) \
++    X(vkCreateQueryPool) \
++    X(vkCreateSampler) \
++    X(vkCreateSemaphore) \
++    X(vkCreateShaderModule) \
++    X(vkCreateSwapchainKHR) \
++    X(vkDestroyBuffer) \
++    X(vkDestroyCommandPool) \
++    X(vkDestroyDescriptorPool) \
++    X(vkDestroyDescriptorSetLayout) \
++    X(vkDestroyDevice) \
++    X(vkDestroyFence) \
++    X(vkDestroyImage) \
++    X(vkDestroyImageView) \
++    X(vkDestroyInstance) \
++    X(vkDestroyPipeline) \
++    X(vkDestroyPipelineCache) \
++    X(vkDestroyPipelineLayout) \
++    X(vkDestroyQueryPool) \
++    X(vkDestroySampler) \
++    X(vkDestroySemaphore) \
++    X(vkDestroyShaderModule) \
++    X(vkDestroySurfaceKHR) \
++    X(vkDestroySwapchainKHR) \
++    X(vkDeviceWaitIdle) \
++    X(vkEndCommandBuffer) \
++    X(vkEnumerateDeviceExtensionProperties) \
++    X(vkEnumerateInstanceExtensionProperties) \
++    X(vkEnumerateInstanceLayerProperties) \
++    X(vkEnumerateInstanceVersion) \
++    X(vkEnumeratePhysicalDevices) \
++    X(vkFreeCommandBuffers) \
++    X(vkFreeDescriptorSets) \
++    X(vkFreeMemory) \
++    X(vkGetBufferMemoryRequirements) \
++    X(vkGetDeviceProcAddr) \
++    X(vkGetDeviceQueue) \
++    X(vkGetFenceStatus) \
++    X(vkGetImageMemoryRequirements2) \
++    X(vkGetInstanceProcAddr) \
++    X(vkGetPhysicalDeviceFeatures) \
++    X(vkGetPhysicalDeviceFeatures2) \
++    X(vkGetPhysicalDeviceFormatProperties) \
++    X(vkGetPhysicalDeviceMemoryProperties) \
++    X(vkGetPhysicalDeviceProperties) \
++    X(vkGetPhysicalDeviceProperties2) \
++    X(vkGetPhysicalDeviceQueueFamilyProperties) \
++    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
++    X(vkGetPhysicalDeviceSurfaceFormatsKHR) \
++    X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
++    X(vkGetPhysicalDeviceSurfaceSupportKHR) \
++    X(vkGetPipelineCacheData) \
++    X(vkGetQueryPoolResults) \
++    X(vkGetSwapchainImagesKHR) \
++    X(vkMapMemory) \
++    X(vkQueuePresentKHR) \
++    X(vkQueueSubmit) \
++    X(vkQueueWaitIdle) \
++    X(vkResetCommandBuffer) \
++    X(vkResetCommandPool) \
++    X(vkResetFences) \
++    X(vkResetQueryPool) \
++    X(vkUpdateDescriptorSets) \
++    X(vkWaitForFences)
++
++#endif

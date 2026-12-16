@@ -262,6 +262,8 @@ int CMovie::IsStarted() {
     return g_movie.started ? 1 : 0;
 }
 
+bool MoviePortOpen() { return g_movie.opened; }
+
 int64_t MoviePortClock() {
     return g_movie.elapsed;
 }

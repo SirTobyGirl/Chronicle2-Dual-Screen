@@ -1239,7 +1239,14 @@ lua_State *EnsureState() {
 #if defined(__SWITCH__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
     codegen = false;
 #else
+#ifdef __ANDROID__
+    // A Lua error raised from native code cannot unwind on Android: the code generator's unwind info is not found by the
+    // NDK's unwinder, so the exception ends the process ("uncaught exception lua_exception", e.g. skipping a cutscene).
+    // The interpreter is used instead.
+    codegen = false;
+#else
     codegen = luau_codegen_supported() != 0;
+#endif
 #endif
 #ifndef __SWITCH__
     if (codegen) {

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "thor_panel.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -983,6 +984,7 @@ int LoopDungeonMain() {
 
     switch (mode = DngStatus.mode) {
         case DNG_STATUS_FIELD:
+            thor::ProcessTick();
             key = DngMainKey();
 
             if (DngStatus.mode != DNG_STATUS_MENU) {

@@ -3,11 +3,11 @@ project(chronicletwo NONE)
 
 # PLATFORM picks what is built: PS2 builds and verifies the retail executable
 # (ps2/CMakeLists.txt), PC builds the x64 port (port/CMakeLists.txt).
-set(PLATFORM PS2 CACHE STRING "Platform to build: PS2, PC or SWITCH")
-set_property(CACHE PLATFORM PROPERTY STRINGS PS2 PC SWITCH)
+set(PLATFORM PS2 CACHE STRING "Platform to build: PS2, PC, SWITCH or ANDROID")
+set_property(CACHE PLATFORM PROPERTY STRINGS PS2 PC SWITCH ANDROID)
 if(PLATFORM STREQUAL "PS2")
     add_subdirectory(ps2)
-elseif(PLATFORM STREQUAL "PC" OR PLATFORM STREQUAL "SWITCH")
+elseif(PLATFORM STREQUAL "PC" OR PLATFORM STREQUAL "SWITCH" OR PLATFORM STREQUAL "ANDROID")
     if(PLATFORM STREQUAL "SWITCH")
         # The Switch wrapper configures before every build; avoid a second full script-directory scan.
         set(CMAKE_SUPPRESS_REGENERATION ON)
@@ -16,5 +16,5 @@ elseif(PLATFORM STREQUAL "PC" OR PLATFORM STREQUAL "SWITCH")
     enable_testing()
     add_subdirectory(port)
 else()
-    message(FATAL_ERROR "PLATFORM must be PS2, PC or SWITCH, not ${PLATFORM}")
+    message(FATAL_ERROR "PLATFORM must be PS2, PC, SWITCH or ANDROID, not ${PLATFORM}")
 endif()

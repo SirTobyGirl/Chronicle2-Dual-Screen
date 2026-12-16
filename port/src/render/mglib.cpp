@@ -1,4 +1,5 @@
 #define MGLIB_IMPLICIT_TEX0_ASSIGNMENT
+#include "thor_panel.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -2098,6 +2099,7 @@ void mgEndFrame(mgCDrawManager *manager) {
         }
 
         if (gfx_open) {
+            thor::DrawPanel();
             gfx::SetRenderTarget(gfx::kMainTarget);
             const bool clear_bars = letterbox_clears >= 0;
             if (clear_bars) {

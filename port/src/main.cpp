@@ -13,6 +13,10 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+#ifdef __ANDROID__
+// SDLActivity calls SDL_main in libmain.so: SDL_main.h renames main to it.
+#include <SDL3/SDL_main.h>
+#endif
 #ifdef SDL_PLATFORM_IOS
 // main stays this file's own entry point (and the of the game's), so SDL must not rename it.
 #define SDL_MAIN_HANDLED
@@ -45,6 +49,7 @@
 #include "ios/bridge.hpp"
 #endif
 #include "audio/sound_runtime.hpp"
+#include "platform/gpu_driver.hpp"
 #include "platform/paths.hpp"
 #include "platform/settings.hpp"
 #include "platform/window.hpp"
@@ -495,6 +500,9 @@ int Run(int argc, const char **argv) {
 #ifdef __SWITCH__
     window.manual_background_lifecycle = !offscreen && !window.headless;
 #endif
+    if (!offscreen) {
+        gpu_driver::Open(ConfigGet().gpu_driver);
+    }
     WindowInit(window);
     host_window_initialized = true;
     std::atexit(ShutdownWindow);
@@ -635,6 +643,13 @@ static int IosMain(int argc, char **argv) {
 }
 #endif
 
+#ifdef __ANDROID__
+// SDL_main.h renames this to the C function SDL_main(int, char **) that SDLActivity looks up; any other parameter
+// type would be a C++ overload with a mangled name.
+int main(int argc, char **argv) {
+    return Run(argc, const_cast<const char **>(argv));
+}
+#else
 int main(int argc, const char **argv) {
 #ifdef SDL_PLATFORM_IOS
     return SDL_RunApp(argc, const_cast<char **>(argv), IosMain, nullptr);
@@ -644,6 +659,7 @@ int main(int argc, const char **argv) {
     return Run(argc, argv);
 #endif
 }
+#endif
 
 #ifdef _WIN32
 int wmain(int argc, wchar_t **wide_argv) {
