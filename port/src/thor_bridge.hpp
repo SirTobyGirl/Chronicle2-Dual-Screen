@@ -91,6 +91,39 @@ MapSnapshot ReadMap();
 // the symbol (the drawer then draws nothing).
 bool CaptureSymbol(const float *position, int symbol);
 
+// The shape of the map the player is in outside a dungeon (a town), built once per map from the collision triangles the
+// game walks on, with the doors and other event points and the player.
+struct TownModel {
+    struct Tri {
+        float   v[9];  // three corners, x y z each (the game's world units; y is up)
+        uint8_t shade; // 0..255, from how much the surface faces up
+        bool    wall;  // a steep surface
+    };
+
+    struct Mark {
+        enum Kind : uint8_t {
+            Door,
+            Ladder,
+            Event
+        };
+
+        Kind        kind = Event;
+        float       x = 0, y = 0, z = 0;
+        std::string target; // where a door leads, when the point names it
+    };
+
+    bool              valid = false;
+    std::string       name;
+    float             min[3] = {}, max[3] = {};
+    std::vector<Tri>  tris;
+    std::vector<Mark> marks;
+    float             player[3] = {};
+    float             heading = 0; // radians about y
+};
+
+// Rebuilds when the map changes; the player is refreshed at every call. Draw-time only (not at ProcessTick).
+const TownModel &ReadTown();
+
 // The town's own name for where the player is, for the map page outside a dungeon; empty if there is none.
 std::string AreaName();
 

@@ -681,6 +681,65 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
     return true;
 }
 
+// ---- The town view --------------------------------------------------------------------------------------------------
+// Outside a dungeon the map page shows the shape of the town the player is in: the game's own floor and wall triangles seen
+// from above at a tilt, the doors marked and the player at the middle. Drag to turn and tilt it; the buttons zoom.
+constexpr Box kTownView{20, 96, 1200, 810};
+constexpr Box kZoomIn{1030, 110, 80, 70};
+constexpr Box kZoomOut{1120, 110, 80, 70};
+constexpr Box kViewReset{1030, 190, 170, 56};
+
+float g_view_yaw = 0.0f;
+float g_view_pitch = 1.0f; // from the horizontal; pi/2 looks straight down
+float g_view_zoom = 2.0f;
+bool  g_view_live = false; // the town view was drawn this frame, so it takes touches
+bool  g_view_active = false;
+bool  g_view_drag = false;
+float g_view_x = 0, g_view_y = 0, g_view_down_x = 0, g_view_down_y = 0;
+
+bool TownTouch(int action, float x, float y) {
+    if (action == 0) {
+        if (!g_view_live || TabAt(x, y) >= 0 || y >= kBar.y) {
+            return false;
+        }
+        g_view_active = true;
+        g_view_drag = false;
+        g_view_x = g_view_down_x = x;
+        g_view_y = g_view_down_y = y;
+        return true;
+    }
+    if (!g_view_active) {
+        return false;
+    }
+    if (action == 2) {
+        if (std::hypot(x - g_view_down_x, y - g_view_down_y) > kDragStart) {
+            g_view_drag = true;
+        }
+        if (g_view_drag && !kZoomIn.Contains(g_view_down_x, g_view_down_y) && !kZoomOut.Contains(g_view_down_x, g_view_down_y) &&
+            !kViewReset.Contains(g_view_down_x, g_view_down_y)) {
+            g_view_yaw -= (x - g_view_x) * 0.006f;
+            g_view_pitch = std::clamp(g_view_pitch + (y - g_view_y) * 0.004f, 0.35f, 1.5f);
+        }
+        g_view_x = x;
+        g_view_y = y;
+        return true;
+    }
+    if (action == 1 && !g_view_drag) {
+        if (kZoomIn.Contains(x, y)) {
+            g_view_zoom = std::min(12.0f, g_view_zoom * 1.4f);
+        } else if (kZoomOut.Contains(x, y)) {
+            g_view_zoom = std::max(0.7f, g_view_zoom / 1.4f);
+        } else if (kViewReset.Contains(x, y)) {
+            g_view_yaw = 0.0f;
+            g_view_pitch = 1.0f;
+            g_view_zoom = 2.0f;
+        }
+    }
+    g_view_active = false;
+    g_view_drag = false;
+    return true;
+}
+
 // The queued touches, turned into the bar's and the pages' own state at once (they change nothing in the game), and into
 // actions for the game for ProcessTick. Called from the draw, so the tabs answer in a town or a menu too. items_live: the
 // character is in play, so the items can be used and moved.
@@ -697,6 +756,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         float x = 0, y = 0;
         ToDesign(event, x, y);
         if (g_page == kPageWeapons && WeaponsTouch(event.action, x, y, items_live)) {
+            continue;
+        }
+        if (g_page == kPageMap && TownTouch(event.action, x, y)) {
             continue;
         }
         g_x = x;
@@ -1057,10 +1119,207 @@ void DrawItemsPage(const Snapshot &now) {
     Text("TRASH", kTrash.x + 28, kTrash.y + 60, 3);
 }
 
+// Draws the town model into kTownView. All in design units, then through the same mapping as the rectangles.
+void DrawTownView(const TownModel &town) {
+    const float               sx = g_scale_x.load();
+    const float               sy = g_scale_y.load();
+    const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
+    auto                      Logical = [&](float x, float y, uint8_t r, uint8_t g, uint8_t b) {
+        return gfx::Vertex2D{
+            (x * sx - m.offset_x) / m.scale_x,
+            (y * sy - m.offset_y) / m.scale_y,
+            0.0f,
+            0.0f,
+            0.0f,
+            {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), 0x80}
+        };
+    };
+
+    Rect(kTownView, 0x10, 0x14, 0x18);
+
+    // The camera: yaw about the vertical, a pitch from the horizontal, centred on the player.
+    const float yaw = g_view_yaw;
+    const float pitch = g_view_pitch;
+    const float cy = std::cos(yaw), sny = std::sin(yaw);
+    const float cp = std::cos(pitch), sp = std::sin(pitch);
+    const float extent = std::max(1.0f, std::max(town.max[0] - town.min[0], town.max[2] - town.min[2]));
+    const float scale = std::min(kTownView.w, kTownView.h) / extent * g_view_zoom;
+    const float ox = kTownView.x + kTownView.w / 2;
+    const float oy = kTownView.y + kTownView.h / 2;
+
+    struct P {
+        float x, y, depth;
+    };
+
+    auto Project = [&](float wx, float wy, float wz) {
+        const float dx = wx - town.player[0];
+        const float dz = wz - town.player[2];
+        const float rx = dx * cy - dz * sny;
+        const float rz = dx * sny + dz * cy;
+        const float dy = wy - town.player[1];
+        return P{ox + scale * rx, oy + scale * (rz * sp - dy * cp), rz * cp + dy * sp};
+    };
+
+    // Depth range, for sorting the triangles far to near in a few hundred bins.
+    float dmin = 1e30f, dmax = -1e30f;
+    for (int c = 0; c < 8; c++) {
+        const P p = Project((c & 1) ? town.max[0] : town.min[0], (c & 2) ? town.max[1] : town.min[1], (c & 4) ? town.max[2] : town.min[2]);
+        dmin = std::min(dmin, p.depth);
+        dmax = std::max(dmax, p.depth);
+    }
+    constexpr int kBins = 384;
+
+    struct Item {
+        uint32_t tri;
+        P        a, b, c;
+    };
+
+    static std::vector<std::vector<Item>> bins(kBins);
+    for (auto &bin : bins) {
+        bin.clear();
+    }
+    const float x0 = kTownView.x, x1 = kTownView.x + kTownView.w, y0 = kTownView.y, y1 = kTownView.y + kTownView.h;
+    for (uint32_t i = 0; i < town.tris.size(); i++) {
+        const TownModel::Tri &t = town.tris[i];
+        const P               a = Project(t.v[0], t.v[1], t.v[2]);
+        const P               b = Project(t.v[3], t.v[4], t.v[5]);
+        const P               c = Project(t.v[6], t.v[7], t.v[8]);
+        if ((a.x < x0 && b.x < x0 && c.x < x0) || (a.x > x1 && b.x > x1 && c.x > x1) || (a.y < y0 && b.y < y0 && c.y < y0) ||
+            (a.y > y1 && b.y > y1 && c.y > y1)) {
+            continue;
+        }
+        const float depth = (a.depth + b.depth + c.depth) / 3.0f;
+        const int   bin = std::clamp(static_cast<int>((depth - dmin) / std::max(1.0f, dmax - dmin) * (kBins - 1)), 0, kBins - 1);
+        bins[bin].push_back({i, a, b, c});
+    }
+
+    // Clip a polygon to the view (Sutherland-Hodgman) and fan it into triangles.
+    std::vector<gfx::Vertex2D> out;
+    auto                       Flush = [&]() {
+        if (!out.empty()) {
+            gfx::DrawState state;
+            gfx::Draw2D(gfx::Primitive::Triangles, out, {}, state);
+            out.clear();
+        }
+    };
+    auto ClipEdge = [](std::vector<P> &poly, int edge, float limit) {
+        std::vector<P> result;
+        const size_t   n = poly.size();
+        for (size_t i = 0; i < n; i++) {
+            const P   &cur = poly[i];
+            const P   &prev = poly[(i + n - 1) % n];
+            auto       Value = [&](const P &p) { return edge < 2 ? p.x : p.y; };
+            const bool cur_in = (edge % 2 == 0) ? Value(cur) >= limit : Value(cur) <= limit;
+            const bool prev_in = (edge % 2 == 0) ? Value(prev) >= limit : Value(prev) <= limit;
+            if (cur_in != prev_in) {
+                const float k = (limit - Value(prev)) / (Value(cur) - Value(prev));
+                result.push_back({prev.x + (cur.x - prev.x) * k, prev.y + (cur.y - prev.y) * k, 0});
+            }
+            if (cur_in) {
+                result.push_back(cur);
+            }
+        }
+        poly = std::move(result);
+    };
+    std::vector<P> poly;
+    float          low = 1e30f, high = -1e30f;
+    for (const TownModel::Tri &t : town.tris) {
+        low = std::min(low, std::min(t.v[1], std::min(t.v[4], t.v[7])));
+        high = std::max(high, std::max(t.v[1], std::max(t.v[4], t.v[7])));
+    }
+    for (const auto &bin : bins) {
+        for (const Item &item : bin) {
+            const TownModel::Tri &t = town.tris[item.tri];
+            poly.assign({item.a, item.b, item.c});
+            ClipEdge(poly, 0, x0);
+            ClipEdge(poly, 1, x1);
+            ClipEdge(poly, 2, y0);
+            ClipEdge(poly, 3, y1);
+            if (poly.size() < 3) {
+                continue;
+            }
+            const float height = high > low ? (std::min(t.v[1], std::min(t.v[4], t.v[7])) - low) / (high - low) : 0.0f;
+            const float k = t.shade / 255.0f;
+            const float lift = 0.75f + 0.5f * height; // higher ground a little lighter
+            uint8_t     r, g, b;
+            if (t.wall) {
+                r = static_cast<uint8_t>(std::min(255.0f, 150.0f * k * lift));
+                g = static_cast<uint8_t>(std::min(255.0f, 120.0f * k * lift));
+                b = static_cast<uint8_t>(std::min(255.0f, 92.0f * k * lift));
+            } else {
+                r = static_cast<uint8_t>(std::min(255.0f, 74.0f * k * lift));
+                g = static_cast<uint8_t>(std::min(255.0f, 142.0f * k * lift));
+                b = static_cast<uint8_t>(std::min(255.0f, 116.0f * k * lift));
+            }
+            for (size_t i = 1; i + 1 < poly.size(); i++) {
+                out.push_back(Logical(poly[0].x, poly[0].y, r, g, b));
+                out.push_back(Logical(poly[i].x, poly[i].y, r, g, b));
+                out.push_back(Logical(poly[i + 1].x, poly[i + 1].y, r, g, b));
+            }
+            if (out.size() > 30000) {
+                Flush();
+            }
+        }
+    }
+    Flush();
+
+    // The doors and ladders, with a pole so they stand out over the roofs.
+    static int blink = 0;
+    blink = (blink + 1) % 50;
+    for (const TownModel::Mark &mark : town.marks) {
+        if (mark.kind == TownModel::Mark::Event) {
+            continue;
+        }
+        const P     foot = Project(mark.x, mark.y, mark.z);
+        const P     top = Project(mark.x, mark.y + 200.0f, mark.z);
+        const float size = 22.0f;
+        if (!kTownView.Contains(foot.x, foot.y)) {
+            continue;
+        }
+        const Rgb colour = mark.kind == TownModel::Mark::Door ? Rgb{0xFF, 0x9A, 0x20} : Rgb{0x58, 0xA8, 0xFF};
+        Rect({foot.x - 2, std::min(foot.y, top.y), 4, std::fabs(top.y - foot.y)}, colour.r, colour.g, colour.b);
+        const Box diamond{top.x - size / 2, top.y - size / 2, size, size};
+        Rect(diamond, colour.r, colour.g, colour.b, blink < 35 ? 255 : 170);
+        Frame(diamond, 3, 0, 0, 0);
+        if (mark.kind == TownModel::Mark::Door) {
+            std::string label = "DOOR";
+            Text(label.c_str(), top.x - 24, top.y - 40, 2);
+        }
+    }
+
+    // The player: an arrow along the way they face.
+    const float fx = std::sin(town.heading), fz = std::cos(town.heading);
+    const P     tip = Project(town.player[0] + fx * 100.0f, town.player[1], town.player[2] + fz * 100.0f);
+    float       dx = tip.x - ox, dy = tip.y - oy;
+    const float len = std::max(0.001f, std::hypot(dx, dy));
+    dx /= len;
+    dy /= len;
+    const float                size = 30.0f;
+    std::vector<gfx::Vertex2D> arrow = {Logical(ox + dx * size, oy + dy * size, 255, 255, 255),
+                                        Logical(ox - dx * size * 0.6f - dy * size * 0.6f, oy - dy * size * 0.6f + dx * size * 0.6f, 255, 255, 255),
+                                        Logical(ox - dx * size * 0.6f + dy * size * 0.6f, oy - dy * size * 0.6f - dx * size * 0.6f, 255, 255, 255)};
+    gfx::DrawState             arrow_state;
+    gfx::Draw2D(gfx::Primitive::Triangles, arrow, {}, arrow_state);
+
+    Frame(kTownView, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    // Controls.
+    for (const auto &entry : {
+             std::pair<Box, const char *>{kZoomIn,    "+"    },
+                {kZoomOut,   "-"    },
+                {kViewReset, "RESET"}
+    }) {
+        Rect(entry.first, kPlate.r, kPlate.g, kPlate.b, 220);
+        Frame(entry.first, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b);
+        Text(entry.second, entry.first.x + entry.first.w / 2 - 9.0f * static_cast<float>(std::strlen(entry.second)), entry.first.y + entry.first.h / 2 - 10, 3);
+    }
+    Text("DRAG TO TURN", kTownView.x + 14, kTownView.y + kTownView.h - 34, 2);
+}
+
 // The floor map, drawn from the automap grid: the cells the game's mini map has revealed, with their walls, the healing
 // point, the ways in and out, and the player. Outside a dungeon, the area's name.
 void DrawMapPage(const Snapshot &now) {
     char line[96];
+    g_view_live = false;
     if (now.valid) {
         std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
         Text(line, 40, 24, 4);
@@ -1070,10 +1329,14 @@ void DrawMapPage(const Snapshot &now) {
         if (now.valid) {
             Text("NO FLOOR MAP HERE", 40, 90, 3);
         } else {
-            const std::string area = AreaName();
+            const TownModel &town = ReadTown();
+            std::snprintf(line, sizeof line, "%.40s", town.name.empty() ? "UNKNOWN" : town.name.c_str());
             Text("AREA", 40, 24, 4);
-            std::snprintf(line, sizeof line, "%.40s", area.empty() ? "UNKNOWN" : area.c_str());
-            Text(line, 40, 90, 5);
+            Text(line, 260, 24, 4);
+            g_view_live = town.valid;
+            if (town.valid) {
+                DrawTownView(town);
+            }
         }
         return;
     }

@@ -1,15 +1,23 @@
 #include "thor_bridge.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <map>
 
 #include "actionchara.hpp"
 #include "automap.hpp"
+#include "character.hpp"
+#include "collision.hpp"
 #include "dng_event.hpp"
 #include "dng_main.hpp"
+#include "funcpoint.hpp"
 #include "gamedata.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "map.hpp"
+#include "mapload.hpp"
+#include "mapparts.hpp"
 #include "menumain.hpp"
 #include "menusys.hpp"
 #include "nd_meswin.hpp"
@@ -390,6 +398,119 @@ bool Spectrumize(int bag, int count) {
     CheckEnableHaveItemNum();
     CT_LOG_INFO(Menu, "thor: spectrumized {} x{} into bag place {}", item_no, count, target);
     return true;
+}
+
+const TownModel &ReadTown() {
+    static TownModel model;
+    static CMap     *built_for = nullptr;
+    static int       built_parts = -1;
+    CScene          *scene = GetMainScene();
+    if (GetNowLoopNo() != LOOP_EDIT || scene == nullptr || scene->active_map < 0) {
+        model.valid = false;
+        return model;
+    }
+    CMap *map = scene->GetMap(scene->active_map);
+    if (map == nullptr) {
+        model.valid = false;
+        return model;
+    }
+    if (map != built_for || map->place_parts_num != built_parts) {
+        built_for = map;
+        built_parts = map->place_parts_num;
+        model.tris.clear();
+        model.marks.clear();
+        model.valid = false;
+        if (const char *name = scene->GetMapName(scene->active_map)) {
+            model.name = name;
+        }
+        const float big = 1.0e6f;
+        mgVu0FBOX   box;
+        box.min[0] = box.min[1] = box.min[2] = -big;
+        box.max[0] = box.max[1] = box.max[2] = big;
+        box.min[3] = box.max[3] = 1.0f;
+        constexpr int       kChunk = 20000;
+        std::vector<CCPoly> polys(kChunk);
+        float               lo[3] = {big, big, big};
+        float               hi[3] = {-big, -big, -big};
+        for (int p = 0; p < map->place_parts_max; p++) {
+            CMapParts *parts = &map->place_parts[p];
+            if (parts->name[0] == 0 || parts->GetShow() == 0) {
+                continue;
+            }
+            const int count = std::min(kChunk, std::max(0, parts->GetPoly(1, polys.data(), box, kChunk)));
+            for (int i = 0; i < count; i++) {
+                const CCPoly  &poly = polys[i];
+                TownModel::Tri tri;
+                for (int k = 0; k < 3; k++) {
+                    for (int a = 0; a < 3; a++) {
+                        tri.v[k * 3 + a] = poly.vertex[k][a];
+                        lo[a] = std::min(lo[a], poly.vertex[k][a]);
+                        hi[a] = std::max(hi[a], poly.vertex[k][a]);
+                    }
+                }
+                const float up = std::fabs(poly.normal[1]);
+                tri.wall = up < 0.5f;
+                tri.shade = static_cast<uint8_t>(std::clamp(90.0f + 165.0f * up, 0.0f, 255.0f));
+                model.tris.push_back(tri);
+            }
+        }
+        for (int a = 0; a < 3; a++) {
+            model.min[a] = lo[a] < hi[a] ? lo[a] : 0.0f;
+            model.max[a] = lo[a] < hi[a] ? hi[a] : 0.0f;
+        }
+        // The event points: doors, ladders, and the rest.
+        auto Add = [&](CFuncPoint *point) {
+            if (point == nullptr) {
+                return;
+            }
+            float matrix[4][4];
+            point->frame.GetLWMatrix(matrix);
+            TownModel::Mark mark;
+            mark.x = matrix[3][0];
+            mark.y = matrix[3][1];
+            mark.z = matrix[3][2];
+            const uint32_t flag = point->event.flag;
+            if (flag & (FUNC_EVENT_DOOR | FUNC_EVENT_ED_DOOR | FUNC_EVENT_CLOSE_DOOR)) {
+                mark.kind = TownModel::Mark::Door;
+            } else if (flag & (FUNC_EVENT_LADDER_BOTTOM | FUNC_EVENT_LADDER_TOP)) {
+                mark.kind = TownModel::Mark::Ladder;
+            } else if (flag & (FUNC_EVENT_TREASURE_BOX | FUNC_EVENT_BOOK) || point->event.event_no <= 0) {
+                return;
+            }
+            mark.target = std::string(point->event.target, strnlen(point->event.target, sizeof point->event.target));
+            model.marks.push_back(mark);
+        };
+        map->func_point.GetStart(FUNC_POINT_EVENT);
+        while (CFuncPoint *point = map->func_point.Get()) {
+            Add(point);
+        }
+        for (int p = 0; p < map->place_parts_max; p++) {
+            CMapParts      *parts = &map->place_parts[p];
+            CFuncPointMngr *manager = &parts->func_point_mngr;
+            if (parts->name[0] == 0 || !(manager->flag & FUNC_POINT_MNGR_EVENT)) {
+                continue;
+            }
+            manager->GetStart(FUNC_POINT_EVENT);
+            while (CFuncPoint *point = manager->Get()) {
+                point->frame.SetReference(&parts->frame);
+                Add(point);
+                point->frame.DeleteReference();
+            }
+        }
+        model.valid = !model.tris.empty();
+        CT_LOG_INFO(Menu, "thor: town model of {}: {} triangles, {} marks", model.name, model.tris.size(), model.marks.size());
+    }
+    if (CCharacter2 *chara = scene->GetCharacter(scene->player_chara)) {
+        float position[4];
+        float rotation[4];
+        chara->GetPosition(position);
+        chara->GetRotation(rotation);
+        for (int a = 0; a < 3; a++) {
+            model.player[a] = position[a];
+        }
+        model.heading = rotation[1];
+    }
+    return model;
 }
 
 std::string AreaName() {

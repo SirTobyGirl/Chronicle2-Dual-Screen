@@ -364,3 +364,16 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   Allowed when `IsSpectolTrans() && IsTrush() && IsDispTrushCommand() && CheckFishingWeapon() != 1`.
 - Both actions run only at the dungeon safe point (`CanAct()`); the confirm buttons are dimmed and ignored otherwise.
 - Verified: both builds compile. Not yet exercised on the Thor.
+
+## Town view on the Map tab (2026-12-16, first try: Palm Brinks)
+
+- Outside a dungeon (`LOOP_EDIT`) the Map page draws the shape of the map the player is in. `thor::ReadTown()` builds a
+  `TownModel` once per map (re-built when `CMap*` or `place_parts_num` changes): every shown placed part's collision
+  triangles (`CMapParts::GetPoly(1, ...)`, world space), a shade from the normal's `y`, steep ones as walls; and the event
+  points (`func_point` of the map and of each placed part, world position from `frame.GetLWMatrix`), doors being
+  `FUNC_EVENT_DOOR|ED_DOOR|CLOSE_DOOR`, ladders likewise; plain events are kept but not drawn.
+- Drawing (`DrawTownView`): CPU projection (yaw, tilt, zoom, centred on the player), triangles binned by depth far to near
+  and clipped to the view, drawn flat-shaded as one `Draw2D` triangle batch; orange poles with diamonds for doors, blue for
+  ladders, a white arrow for the player along its heading. Drag turns/tilts; +, -, RESET buttons.
+- Unverified: look, performance, whether heading is the right way round, whether every door is flagged as a door.
+  The log line `thor: town model of <map>: N triangles, M marks` says what was found.
