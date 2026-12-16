@@ -33,29 +33,41 @@ struct Box {
     bool Contains(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
 
-// The three active-item buttons, across the panel below the status lines.
-constexpr Box kSlot[3] = {
-    {40,  220, 360, 130},
-    {440, 220, 360, 130},
-    {840, 220, 360, 130},
+// The bar along the foot of the lower screen, always there in play: the tabs on the left, the three active-item buttons
+// on the right. A tab opens its page over the rest of the screen.
+constexpr Box   kBar{0, 930, 1240, 150};
+constexpr float kBarShare = 150.0f / 1080.0f;
+constexpr Box   kSlot[3] = {
+    {776,  940, 144, 130},
+    {928,  940, 144, 130},
+    {1080, 940, 144, 130},
 };
+constexpr int         kTabs = 6;
+constexpr const char *kTabName[kTabs] = {"ITEMS", "MAP", "WEAPONS", "PARTY", "RIDEPOD", "INVENT"};
+constexpr bool        kTabUsable[kTabs] = {true, true, true, true, false, false}; // the last two wait for the game to reach them
 
-// The bag grid: columns x visible rows of cells, scrolled by rows with the two buttons beside it.
+constexpr Box TabBox(int i) { return {16.0f + 118.0f * static_cast<float>(i), 940, 112, 130}; }
+
+constexpr int kPageItems = 0;
+constexpr int kPageMap = 1;
+constexpr int kPageWeapons = 2;
+constexpr int kPageParty = 3;
+
+// The items page: the bag grid, scrolled by rows with the two buttons beside it, the help text and the trash.
 constexpr int   kColumns = 5;
 constexpr int   kRows = 4;
 constexpr float kCellW = 210.0f;
 constexpr float kCellH = 120.0f;
 constexpr float kGap = 12.0f;
 constexpr float kGridX = 40.0f;
-constexpr float kGridY = 380.0f;
+constexpr float kGridY = 230.0f;
 constexpr Box   kScrollUp{1150, kGridY, 70, 252};
 constexpr Box   kScrollDown{1150, kGridY + 264, 70, 252};
-constexpr Box   kHelp{40, 920, 960, 130};
-constexpr Box   kTrash{1020, 920, 180, 130};
-// What the lower screen shows: the panel (a dungeon in free play), the top screen's picture carried on below it, or nothing
+constexpr Box   kHelp{40, 770, 960, 140};
+constexpr Box   kTrash{1020, 770, 180, 140};
+// What the lower screen shows: the top screen's picture carried on below it, with the bar and its pages over it, or nothing
 // (a movie). A change waits until it has held for a moment, as the renderer remakes its raster for it.
 enum class Mode {
-    Panel,
     Extended,
     Movie
 };
@@ -79,20 +91,24 @@ struct TouchEvent {
     int   w, h;
 };
 
-gfx::TextureHandle      g_panel = gfx::kNullTexture;
-std::atomic<float>      g_scale_x{1.0f}; // target pixels per design unit, as last drawn
-std::atomic<float>      g_scale_y{1.0f};
-std::atomic<bool>       g_active{false}; // a second display is up (set from the Android UI thread)
-std::mutex              g_touch_lock;
-std::vector<TouchEvent> g_touches;
+gfx::TextureHandle g_panel = gfx::kNullTexture;
+std::atomic<float> g_scale_x{1.0f}; // target pixels per design unit, as last drawn
+std::atomic<float> g_scale_y{1.0f};
+std::atomic<bool>  g_active{false}; // a second display is up (set from the Android UI thread)
+// Never destroyed: the Android UI thread can still deliver a touch while the process is exiting.
+std::mutex              &g_touch_lock = *new std::mutex;
+std::vector<TouchEvent> &g_touches = *new std::vector<TouchEvent>;
 
 // Touch state (the game thread's, from ProcessTick and DrawPanel).
 enum class Hit {
     None,
+    Tab,
     Place,
     ScrollUp,
     ScrollDown
 };
+int   g_page = -1;       // the open page (a tab index), or -1 for none
+int   g_tab_src = -1;    // for Hit::Tab
 Hit   g_hit = Hit::None; // what the finger went down on
 Place g_src;             // for Hit::Place
 bool  g_dragging = false;
@@ -123,7 +139,7 @@ bool PlaceAt(float x, float y, Place &out) {
             return true;
         }
     }
-    for (int i = 0; i < g_bag_size; i++) {
+    for (int i = 0; g_page == kPageItems && i < g_bag_size; i++) {
         if (CellVisible(i) && CellBox(i).Contains(x, y)) {
             out = {false, i};
             return true;
@@ -346,16 +362,40 @@ void PanelTouch(int action, float x, float y, int view_width, int view_height) {
     }
 }
 
-void ProcessTick() {
+namespace {
+
+// What a touch decided, for ProcessTick to do at the tick's safe point.
+struct Action {
+    enum class Kind {
+        Use,
+        Move,
+        Discard
+    };
+    Kind  kind;
+    Place from;
+    Place to;
+};
+
+std::vector<Action> g_actions;
+
+int TabAt(float x, float y) {
+    for (int i = 0; i < kTabs; i++) {
+        if (TabBox(i).Contains(x, y)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The queued touches, turned into the bar's and the pages' own state at once (they change nothing in the game), and into
+// actions for the game for ProcessTick. Called from the draw, so the tabs answer in a town or a menu too. items_live: the
+// character is in play, so the items can be used and moved.
+void HandleTouches(const Snapshot &now, bool items_live) {
     std::vector<TouchEvent> events;
     {
         std::lock_guard guard(g_touch_lock);
         events.swap(g_touches);
     }
-    if (events.empty()) {
-        return;
-    }
-    const Snapshot now = ReadSnapshot();
     for (const TouchEvent &event : events) {
         if (event.w <= 0 || event.h <= 0) {
             continue;
@@ -366,12 +406,16 @@ void ProcessTick() {
         g_y = y;
         if (event.action == 0) {
             Reset();
-            Place place;
-            if (kScrollUp.Contains(x, y)) {
+            Place     place;
+            const int tab = TabAt(x, y);
+            if (tab >= 0) {
+                g_hit = Hit::Tab;
+                g_tab_src = tab;
+            } else if (g_page == kPageItems && kScrollUp.Contains(x, y)) {
                 g_hit = Hit::ScrollUp;
-            } else if (kScrollDown.Contains(x, y)) {
+            } else if (g_page == kPageItems && kScrollDown.Contains(x, y)) {
                 g_hit = Hit::ScrollDown;
-            } else if (PlaceAt(x, y, place)) {
+            } else if (items_live && PlaceAt(x, y, place)) {
                 g_hit = Hit::Place;
                 g_src = place;
                 g_down_x = x;
@@ -383,20 +427,26 @@ void ProcessTick() {
                 g_dragging = true;
             }
         } else if (event.action == 1) {
-            if (g_hit == Hit::ScrollUp && kScrollUp.Contains(x, y)) {
+            if (g_hit == Hit::Tab) {
+                if (TabBox(g_tab_src).Contains(x, y) && kTabUsable[g_tab_src]) {
+                    g_page = g_page == g_tab_src ? -1 : g_tab_src; // the open page's tab closes it
+                    CT_LOG_INFO(Menu, "thor: page {}", g_page < 0 ? "closed" : kTabName[g_page]);
+                    g_selected = {false, -1};
+                }
+            } else if (g_hit == Hit::ScrollUp && kScrollUp.Contains(x, y)) {
                 g_scroll = std::max(0, g_scroll - 1);
             } else if (g_hit == Hit::ScrollDown && kScrollDown.Contains(x, y)) {
                 g_scroll = std::min(MaxScroll(), g_scroll + 1);
             } else if (g_hit == Hit::Place) {
                 Place target;
                 if (g_dragging) {
-                    if (kTrash.Contains(x, y)) {
-                        DiscardItem(g_src);
+                    if (g_page == kPageItems && kTrash.Contains(x, y)) {
+                        g_actions.push_back({Action::Kind::Discard, g_src, {}});
                     } else if (PlaceAt(x, y, target)) {
-                        MoveItem(g_src, target);
+                        g_actions.push_back({Action::Kind::Move, g_src, target});
                     }
                 } else if (g_src.active) {
-                    UseActiveItem(g_src.index); // a tap on an active slot uses it
+                    g_actions.push_back({Action::Kind::Use, g_src, {}}); // a tap on an active slot uses it
                 } else {
                     g_selected = g_src; // a tap on a bag cell shows its name
                 }
@@ -404,6 +454,27 @@ void ProcessTick() {
             Reset();
         } else {
             Reset();
+        }
+    }
+}
+
+} // namespace
+
+// At the tick's safe point: what the touches decided, done through the bridge (which checks the game is ready for it).
+void ProcessTick() {
+    std::vector<Action> actions;
+    actions.swap(g_actions);
+    for (const Action &action : actions) {
+        switch (action.kind) {
+            case Action::Kind::Use:
+                UseActiveItem(action.from.index);
+                break;
+            case Action::Kind::Move:
+                MoveItem(action.from, action.to);
+                break;
+            case Action::Kind::Discard:
+                DiscardItem(action.from);
+                break;
         }
     }
 }
@@ -416,8 +487,6 @@ void ApplyExtension() {
 
 const char *ModeName(Mode mode) {
     switch (mode) {
-        case Mode::Panel:
-            return "panel";
         case Mode::Extended:
             return "extended";
         case Mode::Movie:
@@ -499,144 +568,124 @@ void LogPerformance() {
 
 } // namespace
 
-void DrawPanel() {
-    static bool was_active = false;
-    if (!g_active.load()) {
-        if (was_active) {
-            g_reduced = 0;
-            gfx::SetCanvasExtension(0, 1.0f); // the second display went away: the extension has nowhere to show
-            g_mode_current = g_mode_pending = Mode::Movie;
-            was_active = false;
+namespace {
+
+// The bar shows where the game can be played or walked about in (a dungeon, a town); not on the title screen or a menu loop.
+bool BarWanted() { return GetNowLoopNo() == LOOP_DUNGEON || GetNowLoopNo() == LOOP_EDIT; }
+
+// One item in a bar button: its picture, count and the start of its name.
+void DrawSlotButton(const Box &box, const Snapshot::ActiveSlot &slot, Place place, const Snapshot &now, bool dim) {
+    char       line[64];
+    const bool held = g_hit == Hit::Place && g_src.active == place.active && g_src.index == place.index;
+    const bool chosen = place.index == now.selected;
+    Rect(box, kPlate.r, kPlate.g, kPlate.b, held && g_dragging ? 90 : 190);
+    const Rgb edge = chosen ? kGoldBright : kGoldDim;
+    Frame(box, chosen ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+    if (slot.filled && !(held && g_dragging)) {
+        const bool has_icon = Icon(slot.item_no, box.x + 8, box.y + 8, 64);
+        std::snprintf(line, sizeof line, "X%d", slot.count);
+        Text(line, box.x + (has_icon ? 80.0f : 12.0f), box.y + 28, 3);
+        std::snprintf(line, sizeof line, "%.11s", slot.name.c_str());
+        Text(line, box.x + 8, box.y + 88, 2);
+    }
+    if (dim) {
+        Rect(box, 0, 0, 0, 110); // the character is busy (attacking...) or not in play: taps wait
+    }
+}
+
+void DrawBar(const Snapshot &now) {
+    Rect(kBar, 0x1C, 0x10, 0x08);
+    Rect({0, kBar.y, kWidth, 4}, kGold.r, kGold.g, kGold.b);
+    for (int i = 0; i < kTabs; i++) {
+        const Box  box = TabBox(i);
+        const bool open = g_page == i;
+        const bool pressed = g_hit == Hit::Tab && g_tab_src == i;
+        Rect(box, open ? 0x5A : kPlate.r, open ? 0x3A : kPlate.g, open ? 0x1C : kPlate.b, pressed ? 120 : 220);
+        const Rgb edge = open ? kGoldBright : kGoldDim;
+        Frame(box, open ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+        const float width = 12.0f * static_cast<float>(std::strlen(kTabName[i]));
+        Text(kTabName[i], box.x + (box.w - width) / 2.0f, box.y + 56, 2);
+        if (!kTabUsable[i]) {
+            Rect(box, 0, 0, 0, 150);
         }
-        if (g_panel != gfx::kNullTexture) {
-            gfx::SetSecondarySource(gfx::kNullTexture);
-        }
+    }
+    for (int i = 0; i < 3; i++) {
+        DrawSlotButton(kSlot[i], now.active[i], {true, i}, now, !CanAct());
+    }
+}
+
+// The items page: what the old always-on board showed, above the bar. Its three active buttons are the bar's.
+void DrawItemsPage(const Snapshot &now) {
+    char line[96];
+    if (!now.valid) {
+        Text("ITEMS CAN BE USED IN DUNGEONS FOR NOW", 40, 40, 3);
         return;
     }
-    was_active = true;
-    LogPerformance();
-    if (g_panel == gfx::kNullTexture) {
-        g_panel = gfx::CreateRenderTarget(static_cast<uint32_t>(kWidth), static_cast<uint32_t>(kHeight), false);
-        if (g_panel == gfx::kNullTexture) {
-            return;
-        }
-    }
-    // What the lower screen shows, and why. In free play in a dungeon: the panel. A movie: nothing (the picture is the top
-    // screen's alone). Anything else (towns, the title, the pause menu, cutscenes, loading): the top screen's picture carried
-    // on below it, which the renderer draws into a raster that goes on past the top screen's part. The Thor's lower screen
-    // is 1240x1080 pixels at 417 ppi and the upper 1920x1080 at 367, so it spans 1091x950 of the upper's pixels.
-    // A change waits until it has held for a moment, as the raster is remade for it.
-    const Mode wanted = MoviePortOpen() ? Mode::Movie : (InDungeon() && InPlay() ? Mode::Panel : Mode::Extended);
-    if (wanted != g_mode_pending) {
-        g_mode_pending = wanted;
-        g_mode_held = 0;
-    } else if (g_mode_pending != g_mode_current && ++g_mode_held >= (g_mode_pending == Mode::Movie ? 2 : 20)) {
-        g_mode_current = g_mode_pending;
-        g_reduced = 0;
-        ApplyExtension();
-    }
-    if (g_mode_current != Mode::Panel) {
-        Reset();
-        {
-            std::lock_guard guard(g_touch_lock);
-            g_touches.clear();
-        }
-        gfx::SetSecondarySource(gfx::kNullTexture); // black, where the extension does not take the screen
-        return;
-    }
-    // Every tick: the second display goes away with the app in the background and comes back with a new surface.
-    gfx::SetSecondarySource(g_panel);
-
-    const gfx::TextureHandle before = gfx::CurrentRenderTarget();
-    gfx::SetRenderTarget(g_panel);
-    const uint8_t black[4] = {0, 0, 0, 255};
-    gfx::Clear(true, black, true, 0.0f);
-
-    const gfx::LogicalMapping mapping = gfx::GetLogicalMapping(g_panel);
-    g_scale_x.store(static_cast<float>(mapping.pixel_width) / kWidth);
-    g_scale_y.store(static_cast<float>(mapping.pixel_height) / kHeight);
-
-    const Snapshot now = ReadSnapshot();
-    char           line[96];
-    DrawBackground();
-
     // The status band: the top screen's health gauge and weapon gauges, as the game's own status bar shows them.
-    {
-        std::snprintf(line, sizeof line, "%s", now.character == 1 ? "MONICA" : "MAX");
-        Text(line, 40, 22, 4);
-        std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
-        Text(line, 1200 - 6.0f * 3 * static_cast<float>(std::strlen(line)), 28, 3);
+    std::snprintf(line, sizeof line, "%s", now.character == 1 ? "MONICA" : "MAX");
+    Text(line, 40, 22, 4);
+    std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
+    Text(line, 1200 - 6.0f * 3 * static_cast<float>(std::strlen(line)), 28, 3);
 
-        const Box hp_box{40, 62, 1160, 44};
-        Bar(hp_box, now.max_hp > 0 ? static_cast<float>(now.hp) / static_cast<float>(now.max_hp) : 0.0f, {0x3C, 0xC0, 0x4C});
-        std::snprintf(line, sizeof line, "HP %d/%d", now.hp, now.max_hp);
-        Text(line, hp_box.x + 14, hp_box.y + 11, 3);
+    const Box hp_box{40, 62, 1160, 44};
+    Bar(hp_box, now.max_hp > 0 ? static_cast<float>(now.hp) / static_cast<float>(now.max_hp) : 0.0f, {0x3C, 0xC0, 0x4C});
+    std::snprintf(line, sizeof line, "HP %d/%d", now.hp, now.max_hp);
+    Text(line, hp_box.x + 14, hp_box.y + 11, 3);
 
-        for (int i = 0; i < 2; i++) {
-            const Snapshot::Weapon &weapon = now.weapon[i];
-            const Box               box{40.0f + 590.0f * static_cast<float>(i), 120, 570, 84};
-            Plate(box);
-            if (!weapon.filled) {
-                continue;
-            }
-            const bool  has_icon = Icon(weapon.item_no, box.x + 10, box.y + 10, 64);
-            const float inner = box.x + (has_icon ? 88.0f : 14.0f);
-            const float room = box.x + box.w - 12 - inner;
-            std::snprintf(line, sizeof line, "%.*s", std::max(4, static_cast<int>(room / 12.0f)), weapon.name.c_str());
-            Text(line, inner, box.y + 8, 2);
-            const Box whp_bar{inner, box.y + 28, room, 22};
-            Bar(whp_bar, weapon.whp_max > 0 ? static_cast<float>(weapon.whp) / static_cast<float>(weapon.whp_max) : 0.0f,
-                {0xD8, 0x3A, 0x32});
-            std::snprintf(line, sizeof line, "WHP %d/%d", weapon.whp, weapon.whp_max);
-            Text(line, whp_bar.x + 8, whp_bar.y + 4, 2);
-            const Box abs_bar{inner, box.y + 56, room, 20};
-            Bar(abs_bar, weapon.abs_max > 0 ? static_cast<float>(weapon.abs) / static_cast<float>(weapon.abs_max) : 0.0f,
-                {0x3E, 0x8C, 0xE6});
-            std::snprintf(line, sizeof line, "ABS %d/%d", weapon.abs, weapon.abs_max);
-            Text(line, abs_bar.x + 8, abs_bar.y + 3, 2);
+    for (int i = 0; i < 2; i++) {
+        const Snapshot::Weapon &weapon = now.weapon[i];
+        const Box               box{40.0f + 590.0f * static_cast<float>(i), 120, 570, 84};
+        Plate(box);
+        if (!weapon.filled) {
+            continue;
         }
+        const bool  has_icon = Icon(weapon.item_no, box.x + 10, box.y + 10, 64);
+        const float inner = box.x + (has_icon ? 88.0f : 14.0f);
+        const float room = box.x + box.w - 12 - inner;
+        std::snprintf(line, sizeof line, "%.*s", std::max(4, static_cast<int>(room / 12.0f)), weapon.name.c_str());
+        Text(line, inner, box.y + 8, 2);
+        const Box whp_bar{inner, box.y + 28, room, 22};
+        Bar(whp_bar, weapon.whp_max > 0 ? static_cast<float>(weapon.whp) / static_cast<float>(weapon.whp_max) : 0.0f,
+            {0xD8, 0x3A, 0x32});
+        std::snprintf(line, sizeof line, "WHP %d/%d", weapon.whp, weapon.whp_max);
+        Text(line, whp_bar.x + 8, whp_bar.y + 4, 2);
+        const Box abs_bar{inner, box.y + 56, room, 20};
+        Bar(abs_bar, weapon.abs_max > 0 ? static_cast<float>(weapon.abs) / static_cast<float>(weapon.abs_max) : 0.0f,
+            {0x3E, 0x8C, 0xE6});
+        std::snprintf(line, sizeof line, "ABS %d/%d", weapon.abs, weapon.abs_max);
+        Text(line, abs_bar.x + 8, abs_bar.y + 3, 2);
     }
 
     g_bag_size = static_cast<int>(now.bag.size());
     g_scroll = std::clamp(g_scroll, 0, MaxScroll());
-
-    auto Cell = [&](const Box &box, const Snapshot::ActiveSlot &slot, Place place, float size) {
-        const bool held = g_hit == Hit::Place && g_src.active == place.active && g_src.index == place.index;
-        const bool selected = g_selected.active == place.active && g_selected.index == place.index;
-        const bool chosen = place.active ? place.index == now.selected : selected;
+    for (int i = 0; i < g_bag_size; i++) {
+        if (!CellVisible(i)) {
+            continue;
+        }
+        const Box                   box = CellBox(i);
+        const Snapshot::ActiveSlot &slot = now.bag[i];
+        const bool                  held = g_hit == Hit::Place && !g_src.active && g_src.index == i;
+        const bool                  selected = !g_selected.active && g_selected.index == i;
         Rect(box, kPlate.r, kPlate.g, kPlate.b, held && g_dragging ? 90 : 170);
-        const Rgb edge = chosen ? kGoldBright : kGoldDim;
-        Frame(box, chosen ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+        const Rgb edge = selected ? kGoldBright : kGoldDim;
+        Frame(box, selected ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
         if (!slot.filled || (held && g_dragging)) {
-            return;
+            continue;
         }
         const float icon_size = box.h - 24.0f;
         const bool  has_icon = Icon(slot.item_no, box.x + 10, box.y + 12, icon_size);
         const float text_x = box.x + (has_icon ? icon_size + 22.0f : 12.0f);
         // The name wraps to the room beside the icon; characters are 6 font pixels wide.
-        const int per_line = std::max(4, static_cast<int>((box.x + box.w - 8.0f - text_x) / (6.0f * size)));
+        const int per_line = std::max(4, static_cast<int>((box.x + box.w - 8.0f - text_x) / 12.0f));
         std::snprintf(line, sizeof line, "%.*s", per_line, slot.name.c_str());
-        Text(line, text_x, box.y + 12, size);
+        Text(line, text_x, box.y + 12, 2);
         if (static_cast<int>(slot.name.size()) > per_line) {
             std::snprintf(line, sizeof line, "%.*s", per_line, slot.name.c_str() + per_line);
-            Text(line, text_x, box.y + 12 + 9 * size + 4, size);
+            Text(line, text_x, box.y + 12 + 9 * 2 + 4, 2);
         }
         std::snprintf(line, sizeof line, "X%d", slot.count);
-        Text(line, text_x, box.y + box.h - 12 - 7 * size, size);
-    };
-
-    for (int i = 0; i < 3; i++) {
-        Cell(kSlot[i], now.active[i], {true, i}, 3);
-        if (!CanAct()) {
-            Rect(kSlot[i], 0, 0, 0, 110); // the character is busy (attacking...): taps wait
-        }
+        Text(line, text_x, box.y + box.h - 12 - 7 * 2, 2);
     }
-    for (int i = 0; i < g_bag_size; i++) {
-        if (CellVisible(i)) {
-            Cell(CellBox(i), now.bag[i], {false, i}, 2);
-        }
-    }
-    // Scroll buttons.
     Plate(kScrollUp);
     Plate(kScrollDown);
     Text("UP", kScrollUp.x + 8, kScrollUp.y + 100, 3);
@@ -656,14 +705,14 @@ void DrawPanel() {
         int         lines = 0;
         std::string rest = ItemHelp(picked.item_no);
         size_t      start = 0;
-        while (start < rest.size() && lines < 3) {
+        while (start < rest.size() && lines < 4) {
             size_t end = rest.find('\n', start);
             if (end == std::string::npos) {
                 end = rest.size();
             }
             std::string paragraph = rest.substr(start, end - start);
             start = end + 1;
-            while (!paragraph.empty() && lines < 3) {
+            while (!paragraph.empty() && lines < 4) {
                 size_t cut = std::min(paragraph.size(), static_cast<size_t>(per_line));
                 if (cut < paragraph.size()) {
                     const size_t space = paragraph.rfind(' ', cut);
@@ -679,13 +728,117 @@ void DrawPanel() {
     }
 
     // The trash: drop an item here to throw it away (only what the item menu would let you throw away).
-    {
-        const bool over = g_dragging && kTrash.Contains(g_x, g_y);
-        const bool allowed = g_dragging && g_hit == Hit::Place && CanDiscard(g_src);
-        Rect(kTrash, over && allowed ? 0x70 : kPlate.r, kPlate.g, kPlate.b, 190);
-        const Rgb edge = allowed ? Rgb{0xFF, 0x60, 0x50} : kGoldDim;
-        Frame(kTrash, 3, edge.r, edge.g, edge.b);
-        Text("TRASH", kTrash.x + 28, kTrash.y + 50, 3);
+    const bool over = g_dragging && kTrash.Contains(g_x, g_y);
+    const bool allowed = g_dragging && g_hit == Hit::Place && CanDiscard(g_src);
+    Rect(kTrash, over && allowed ? 0x70 : kPlate.r, kPlate.g, kPlate.b, 190);
+    const Rgb edge = allowed ? Rgb{0xFF, 0x60, 0x50} : kGoldDim;
+    Frame(kTrash, 3, edge.r, edge.g, edge.b);
+    Text("TRASH", kTrash.x + 28, kTrash.y + 60, 3);
+}
+
+// A page that is not built yet: its name and what it will hold.
+void DrawComingPage(const char *title, const char *line_one, const char *line_two) {
+    Plate({40, 40, 1160, 140});
+    Text(title, 70, 70, 5);
+    Text(line_one, 70, 130, 2);
+    Text(line_two, 70, 156, 2);
+}
+
+} // namespace
+
+void DrawPanel() {
+    static bool was_active = false;
+    if (!g_active.load()) {
+        if (was_active) {
+            g_reduced = 0;
+            gfx::SetCanvasExtension(0, 1.0f); // the second display went away: the extension has nowhere to show
+            g_mode_current = g_mode_pending = Mode::Movie;
+            g_page = -1;
+            was_active = false;
+        }
+        if (g_panel != gfx::kNullTexture) {
+            gfx::SetSecondarySource(gfx::kNullTexture);
+        }
+        return;
+    }
+    was_active = true;
+    LogPerformance();
+    if (g_panel == gfx::kNullTexture) {
+        g_panel = gfx::CreateRenderTarget(static_cast<uint32_t>(kWidth), static_cast<uint32_t>(kHeight), false);
+        if (g_panel == gfx::kNullTexture) {
+            return;
+        }
+    }
+    // What the lower screen shows, and why. A movie: nothing (the picture is the top screen's alone). Anything else: the
+    // top screen's picture carried on below it, which the renderer draws into a raster that goes on past the top screen's
+    // part, with the bar over its foot (and a page over all of it) where there is play. The Thor's lower screen is 1240x1080
+    // pixels at 417 ppi and the upper 1920x1080 at 367, so it spans 1091x950 of the upper's pixels.
+    // A change waits until it has held for a moment, as the raster is remade for it.
+    const Mode wanted = MoviePortOpen() ? Mode::Movie : Mode::Extended;
+    if (wanted != g_mode_pending) {
+        g_mode_pending = wanted;
+        g_mode_held = 0;
+    } else if (g_mode_pending != g_mode_current && ++g_mode_held >= (g_mode_pending == Mode::Movie ? 2 : 20)) {
+        g_mode_current = g_mode_pending;
+        g_reduced = 0;
+        ApplyExtension();
+    }
+    if (g_mode_current != Mode::Extended || !BarWanted()) {
+        Reset();
+        g_page = -1;
+        g_actions.clear();
+        {
+            std::lock_guard guard(g_touch_lock);
+            g_touches.clear();
+        }
+        gfx::SetSecondarySource(gfx::kNullTexture); // the extension alone, or black for a movie
+        return;
+    }
+
+    const Snapshot now = ReadSnapshot();
+    const bool     in_play = InPlay();
+    HandleTouches(now, in_play);
+    if (!in_play) {
+        g_actions.clear(); // paused, in a cutscene or loading: what was decided waits for no one
+    }
+
+    // Every tick: the second display goes away with the app in the background and comes back with a new surface.
+    gfx::SetSecondarySource(g_panel, g_page >= 0 ? 1.0f : kBarShare);
+
+    const gfx::TextureHandle before = gfx::CurrentRenderTarget();
+    gfx::SetRenderTarget(g_panel);
+    const uint8_t black[4] = {0, 0, 0, 255};
+    gfx::Clear(true, black, true, 0.0f);
+
+    const gfx::LogicalMapping mapping = gfx::GetLogicalMapping(g_panel);
+    g_scale_x.store(static_cast<float>(mapping.pixel_width) / kWidth);
+    g_scale_y.store(static_cast<float>(mapping.pixel_height) / kHeight);
+
+    if (g_page >= 0) {
+        DrawBackground();
+        switch (g_page) {
+            case kPageItems:
+                DrawItemsPage(now);
+                break;
+            case kPageMap:
+                DrawComingPage("MAP", "THE FLOOR MAP, OR THE AREA'S NAME OUTSIDE A DUNGEON.", "NOT BUILT YET.");
+                break;
+            case kPageWeapons:
+                DrawComingPage("WEAPONS", "MAX'S WRENCH AND GUN, MONICA'S SWORD AND ARMLET.", "NOT BUILT YET.");
+                break;
+            case kPageParty:
+                DrawComingPage("PARTY", "MAX AND MONICA, AND SWITCHING BETWEEN THEM.", "NOT BUILT YET.");
+                break;
+            default:
+                break;
+        }
+        if (g_page == kPageItems && !in_play) {
+            Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 150); // the page waits, dimmed, while the game is not in play
+        }
+    }
+    DrawBar(now);
+    if (!in_play) {
+        Rect({kSlot[0].x - 8, kBar.y + 4, kWidth - kSlot[0].x + 8, kBar.h - 4}, 0, 0, 0, 60);
     }
 
     // The item being dragged follows the finger.
@@ -694,17 +847,11 @@ void DrawPanel() {
         const Box                   box{g_x - kCellW / 2, g_y - kCellH / 2, kCellW, kCellH};
         Rect(box, kPlate.r, kPlate.g, kPlate.b, 230);
         Frame(box, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b);
+        char line[32];
         if (!Icon(slot.item_no, box.x + 10, box.y + 12, kCellH - 24.0f)) {
             std::snprintf(line, sizeof line, "%.15s", slot.name.c_str());
             Text(line, box.x + 12, box.y + 12, 2);
         }
-    }
-    if (!InPlay()) {
-        // Paused, in a cutscene or loading: the panel waits, dimmed, and taps made now are not kept.
-        Rect({0, 0, kWidth, kHeight}, 0, 0, 0, 150);
-        Reset();
-        std::lock_guard guard(g_touch_lock);
-        g_touches.clear();
     }
     gfx::SetRenderTarget(before);
 }

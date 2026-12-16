@@ -305,3 +305,20 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   with a PC running at the same time. Test aid: `am start ... --ez chronicle.pick_sync true` opens the picker.
 - **Limits:** a Drive folder syncs as fast as the Drive app's provider lets it; a save changed on the PC while the Thor game
   is running arrives at the next start (there is no mid-game pull). The write to the folder is not atomic.
+
+## Tab bar and pages (2026-12-16)
+- **Layout:** the lower screen is the extended picture everywhere except a movie (black). In a dungeon or a town (loops
+  `LOOP_DUNGEON`, `LOOP_EDIT`) a bar sits over its foot (the bottom 150 of 1080 design rows): six tabs on the left (ITEMS, MAP,
+  WEAPONS, PARTY, RIDEPOD, INVENT; the last two are greyed until the game reaches them) and the three active-item buttons on
+  the right. A tab opens its page over the whole screen, and its tab (or another tab) closes or changes it. Pages never pause
+  the game.
+- **Pages:** ITEMS is the old always-on board (status band, bag grid, help text, trash; drag a bag item to a bar button). MAP,
+  WEAPONS and PARTY are placeholders. The MAP plan: the floor map in a dungeon, and only the area's name outside one.
+- **Renderer:** `gfx::SetSecondarySource(target, strip)`: with the extension on, a strip < 1 draws the bottom `strip` of the panel
+  over the extension's foot (blit, no blending: the bar is opaque); 1 draws the whole panel instead of the extension.
+- **Touches:** handled in the draw (`HandleTouches`), so tabs answer in towns, menus and pauses. What they decide to do to the
+  game (use, move, discard) is queued and done by `ProcessTick` at the dungeon tick's safe point, as before; items stay
+  disabled (dimmed) while the game is not in play.
+- **Log:** `thor: page <name>` when a page opens or closes. Checked on the Thor by tapping the bar over adb: all four built tabs,
+  the closed toggle, the greyed tabs ignored, and a bag-to-slot drag reaching the bridge. How it looks is the user's to judge: a lower-display screenshot over adb
+  returns the system's panel, not ours.

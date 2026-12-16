@@ -48,7 +48,7 @@ index 8f4919c..faf16dc 100644
  // renderer.cpp
  // Frames of RenderList: a canonical one draws into main_color and harvests depth queries, a
 diff --git a/include/gfx/gfx.hpp b/include/gfx/gfx.hpp
-index 1968a73..f2fb503 100644
+index 1968a73..456e7a2 100644
 --- a/include/gfx/gfx.hpp
 +++ b/include/gfx/gfx.hpp
 @@ -172,6 +172,15 @@ void SetRenderIdleHook(RenderIdleHook hook, void *user);
@@ -67,13 +67,16 @@ index 1968a73..f2fb503 100644
  // For an app sent to the background, where iOS refuses GPU work and ends an app that submits it: on the thread
  // that pumps the window's events, parks the render thread and waits for the GPU to finish everything submitted.
  // Until RendererResume, called on the same thread, nothing else may record or present. Resuming recreates the
-@@ -862,6 +871,17 @@ struct LogicalMapping {
+@@ -862,6 +871,20 @@ struct LogicalMapping {
  
  void          SetRenderTarget(TextureHandle target);
  TextureHandle CurrentRenderTarget();
 +// The render target the second display (SetSecondaryWindow) shows, letterboxed and scaled to fit; kNullTexture
 +// shows black. Callable from any thread; the target must stay alive while it is set.
-+void SetSecondarySource(TextureHandle target);
++// With a canvas extension on, strip is the share of the render target's height, from its bottom, drawn over the
++// extension's picture (a tab bar); 1 shows the whole target in place of the extension. Without an extension the whole
++// target is shown whatever the strip.
++void SetSecondarySource(TextureHandle target, float strip = 1.0f);
 +// Extends the picture below the output for the second display: the main raster gets rows output-pixels more rows under
 +// the output's, the 3D and the 2D that fills the frame draw into them (the logical frame stays where it is, at the top),
 +// the swapchain shows the raster's upper part as before, and the second display shows the lower part, shown_width
@@ -316,10 +319,10 @@ index 5f4fe00..a732f82 100644
  } // namespace gfx
 diff --git a/src/cpp/gfx/secondary_screen.cpp b/src/cpp/gfx/secondary_screen.cpp
 new file mode 100644
-index 0000000..c92360f
+index 0000000..9603c66
 --- /dev/null
 +++ b/src/cpp/gfx/secondary_screen.cpp
-@@ -0,0 +1,429 @@
+@@ -0,0 +1,455 @@
 +// A second display (the AYN Thor's lower screen) the renderer presents to beside the main window.
 +//
 +// The host hands in the display's native window (Android only) from any thread; the device thread
@@ -355,6 +358,7 @@ index 0000000..c92360f
 +                                          VkSurfaceKHR *);
 +
 +std::atomic<gfx::TextureHandle> g_source{gfx::kNullTexture};
++std::atomic<float>              g_strip{1.0f};
 +
 +struct Secondary {
 +    std::mutex              lock;
@@ -536,7 +540,10 @@ index 0000000..c92360f
 +
 +namespace gfx {
 +
-+void SetSecondarySource(TextureHandle target) { g_source.store(target); }
++void SetSecondarySource(TextureHandle target, float strip) {
++    g_strip.store(strip);
++    g_source.store(target);
++}
 +
 +void SetSecondaryWindow(void *native_window) {
 +    auto *window = static_cast<ANativeWindow *>(native_window);
@@ -619,7 +626,10 @@ index 0000000..c92360f
 +    VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 +    Texture *source = LookupTexture(g_source.load());
 +    const uint32_t extra = g.canvas_extra_raster;
-+    if (extra != 0 && main_color.image != VK_NULL_HANDLE && main_color.height > extra) {
++    const float    strip = g_strip.load();
++    const bool     panel_ready = source != nullptr && source->render_target && source->image.image != VK_NULL_HANDLE;
++    // A panel that covers the whole screen takes the place of the extension; a strip of it goes over the extension's foot.
++    if (extra != 0 && main_color.image != VK_NULL_HANDLE && main_color.height > extra && !(panel_ready && strip >= 0.999f)) {
 +        // The canvas extension: the part of the raster below the output, centred, as wide as the share the screen is
 +        // given and as tall as this screen's proportions make it (never more than the rows there are).
 +        Transition(s.cmd, main_color, TransferSrc());
@@ -641,7 +651,26 @@ index 0000000..c92360f
 +        vkCmdBlitImage(s.cmd, main_color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
 +                       &region, VK_FILTER_LINEAR);
 +        ToRest(s.cmd, main_color);
-+    } else if (source != nullptr && source->render_target && source->image.image != VK_NULL_HANDLE) {
++        if (panel_ready && strip > 0.0f) {
++            // The panel's foot over the picture's, row for row (the panel and the screen are the same shape).
++            Image &panel = source->image;
++            Barrier(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
++            Transition(s.cmd, panel, TransferSrc());
++            const int32_t src_rows = static_cast<int32_t>(static_cast<float>(panel.height) * strip);
++            const int32_t dst_rows = static_cast<int32_t>(static_cast<float>(s.extent.height) * strip);
++            VkImageBlit   foot = {};
++            foot.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++            foot.srcOffsets[0] = {0, static_cast<int32_t>(panel.height) - src_rows, 0};
++            foot.srcOffsets[1] = {static_cast<int32_t>(panel.width), static_cast<int32_t>(panel.height), 1};
++            foot.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++            foot.dstOffsets[0] = {0, static_cast<int32_t>(s.extent.height) - dst_rows, 0};
++            foot.dstOffsets[1] = {static_cast<int32_t>(s.extent.width), static_cast<int32_t>(s.extent.height), 1};
++            vkCmdBlitImage(s.cmd, panel.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image,
++                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &foot, VK_FILTER_LINEAR);
++            ToRest(s.cmd, panel);
++        }
++    } else if (panel_ready) {
 +        // The game's panel: black round it, the panel as large as fits at its own proportions.
 +        Image &panel = source->image;
 +        VkClearColorValue black = {};
@@ -738,7 +767,7 @@ index 0000000..c92360f
 +#else // not Android: there is no second display to present to
 +
 +namespace gfx {
-+void SetSecondarySource(TextureHandle) {}
++void SetSecondarySource(TextureHandle, float) {}
 +void SetSecondaryWindow(void *) {}
 +void SetVulkanLibrary(void *) {}
 +} // namespace gfx
