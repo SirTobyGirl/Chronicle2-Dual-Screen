@@ -214,6 +214,32 @@ bool CanAct();
 // hook (ProcessTick), never from drawing. False when refused.
 bool UseActiveItem(int slot);
 
+// What the long-press menu of an item offers: the commands retail's item menu would, as far as they can be done from here
+// (use, set as the active item, Spectrumize, throw away). Weapon and armour equipping is not offered yet.
+struct ItemCommand {
+    enum Id : uint8_t {
+        Use,
+        SetActive,
+        RemoveActive,
+        Spectrumize,
+        Discard
+    };
+
+    Id          id = Use;
+    std::string label;
+    bool        enabled = true;
+    int         arg = 0; // Spectrumize: the most that can be done at once
+};
+
+std::vector<ItemCommand> ItemCommands(Place place);
+
+// Use the item in a place (a slot or a bag place) on the character; same rules and call point as UseActiveItem.
+bool UseItemAt(Place place);
+
+// Puts a bag item into a free (or same-item) active slot, or a slot's item back into the bag. ProcessTick only.
+bool SetActiveItem(Place bag);
+bool RemoveActiveItem(Place slot);
+
 // Moves the item in one place to another: swaps them, or merges stacks of the same item, with retail's rules (only
 // items marked as active items that the character can use go into a slot). Same gate and call point as UseActiveItem.
 bool MoveItem(Place from, Place to);

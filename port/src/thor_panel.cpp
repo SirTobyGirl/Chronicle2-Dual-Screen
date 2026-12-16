@@ -54,16 +54,18 @@ constexpr int kPageWeapons = 2;
 constexpr int kPageParty = 3;
 
 // The items page: the bag grid, scrolled by rows with the two buttons beside it, the help text and the trash.
-constexpr int   kColumns = 5;
-constexpr int   kRows = 4;
-constexpr float kCellW = 210.0f;
-constexpr float kCellH = 120.0f;
-constexpr float kGap = 12.0f;
-constexpr float kGridX = 40.0f;
-constexpr float kGridY = 230.0f;
-constexpr Box   kSlider{1150, kGridY, 70, kRows * (kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
-constexpr Box   kHelp{40, 770, 960, 140};
-constexpr Box   kTrash{1020, 770, 180, 140};
+constexpr int   kColumns = 6; // the game's own item board: six across
+constexpr int   kRows = 5;
+constexpr float kCellW = 164.0f;
+constexpr float kCellH = 106.0f;
+constexpr float kGap = 6.0f;
+constexpr float kGridX = 58.0f;
+constexpr float kGridY = 232.0f;
+constexpr Box   kGridPanel{30, 218, 1070, 582};
+constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
+constexpr Box   kHelp{40, 812, 940, 100};
+constexpr Box   kTrash{1000, 812, 200, 100};
+constexpr float kLongPress = 0.45f; // seconds a finger rests on an item before its menu opens
 // What the lower screen shows: the top screen's picture carried on below it, with the bar and its pages over it, or nothing
 // (a movie). A change waits until it has held for a moment, as the renderer remakes its raster for it.
 enum class Mode {
@@ -390,8 +392,10 @@ struct Action {
         Use,
         Move,
         Discard,
-        Fuse,       // weapon, sphere_bag
-        Spectrumize // sphere_bag holds the bag place of the item, count how many
+        SetActive,    // from: the bag place
+        RemoveActive, // from: the slot
+        Fuse,         // weapon, sphere_bag
+        Spectrumize   // sphere_bag holds the bag place of the item, count how many
     };
     Kind      kind;
     Place     from;
@@ -440,7 +444,8 @@ enum class Dialog {
     None,
     Fuse,
     Blocked,
-    Spectrum
+    Spectrum,
+    Discard
 };
 
 WeaponsSnapshot g_ws;        // as last drawn
@@ -457,6 +462,11 @@ float           g_w_down_x = 0, g_w_down_y = 0;
 Dialog      g_dialog = Dialog::None;
 WeaponRef   g_d_weapon;
 int         g_d_bag = -1;
+Place       g_d_place;
+int         g_d_item_no = 0;
+int         g_d_left = 0, g_d_cost = 0; // synthesis points the weapon has and the sphere uses
+int         g_d_total = 0;              // how many of the item are in the stack (throwing away)
+std::string g_d_name, g_d_name2;
 std::string g_d_reason;
 int16_t     g_d_delta[10] = {};
 int         g_d_count = 1;
@@ -526,6 +536,80 @@ Box CountButton(int which) {
 
 void CloseDialog() { g_dialog = Dialog::None; }
 
+// The long-press menu of an item: what retail's item menu would offer on confirm.
+bool                                  g_menu_open = false;
+Place                                 g_menu_place;
+std::string                           g_menu_name;
+int                                   g_menu_item_no = 0;
+int                                   g_menu_count = 0;
+Box                                   g_menu_box{0, 0, 0, 0};
+std::vector<ItemCommand>              g_menu;
+constexpr float                       kMenuRowH = 74.0f, kMenuW = 400.0f, kMenuHead = 70.0f;
+std::chrono::steady_clock::time_point g_down_time;
+
+Box MenuRow(int i) { return {g_menu_box.x + 10, g_menu_box.y + kMenuHead + kMenuRowH * static_cast<float>(i), g_menu_box.w - 20, kMenuRowH - 6}; }
+
+void CloseMenu() { g_menu_open = false; }
+
+// Opens the menu beside a bag cell (design box `cell`).
+void OpenMenu(Place place, const Snapshot::ActiveSlot &slot, const Box &cell) {
+    g_menu = ItemCommands(place);
+    g_menu_place = place;
+    g_menu_name = slot.name;
+    g_menu_item_no = slot.item_no;
+    g_menu_count = slot.count;
+    const float rows = static_cast<float>(std::max<size_t>(1, g_menu.size()));
+    const float h = kMenuHead + kMenuRowH * rows + 8.0f;
+    float       x = std::clamp(cell.x + cell.w / 2 - kMenuW / 2, 20.0f, kWidth - kMenuW - 20.0f);
+    float       y = cell.y + cell.h + 6.0f;
+    if (y + h > kBar.y - 6.0f) {
+        y = std::max(10.0f, cell.y - h - 6.0f);
+    }
+    g_menu_box = {x, y, kMenuW, h};
+    g_menu_open = true;
+    CT_LOG_INFO(Menu, "thor: item menu for {} with {} commands", slot.name, g_menu.size());
+}
+
+// A tap on a menu row.
+void MenuTap(int row) {
+    if (row < 0 || row >= static_cast<int>(g_menu.size()) || !g_menu[row].enabled) {
+        return;
+    }
+    const ItemCommand command = g_menu[row];
+    CloseMenu();
+    Action action;
+    action.from = g_menu_place;
+    switch (command.id) {
+        case ItemCommand::Use:
+            action.kind = Action::Kind::Use;
+            g_actions.push_back(action);
+            break;
+        case ItemCommand::SetActive:
+            action.kind = Action::Kind::SetActive;
+            g_actions.push_back(action);
+            break;
+        case ItemCommand::RemoveActive:
+            action.kind = Action::Kind::RemoveActive;
+            g_actions.push_back(action);
+            break;
+        case ItemCommand::Spectrumize:
+            g_d_bag = g_menu_place.index;
+            g_d_item_no = g_menu_item_no;
+            g_d_name = g_menu_name;
+            g_d_limit = command.arg;
+            g_d_count = 1;
+            g_dialog = Dialog::Spectrum;
+            break;
+        case ItemCommand::Discard:
+            g_d_place = g_menu_place;
+            g_d_item_no = g_menu_item_no;
+            g_d_name = g_menu_name;
+            g_d_total = g_menu_count;
+            g_dialog = Dialog::Discard;
+            break;
+    }
+}
+
 // A tap or release in a dialog.
 void DialogTap(float x, float y, bool live) {
     if (g_dialog == Dialog::Blocked) {
@@ -553,6 +637,9 @@ void DialogTap(float x, float y, bool live) {
             action.kind = Action::Kind::Fuse;
             action.weapon = g_d_weapon;
             action.bag = g_d_bag;
+        } else if (g_dialog == Dialog::Discard) {
+            action.kind = Action::Kind::Discard;
+            action.from = g_d_place;
         } else {
             action.kind = Action::Kind::Spectrumize;
             action.bag = g_d_bag;
@@ -655,6 +742,11 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                     if (weapon >= 0 && g_w_src >= 0 && g_w_src < sphere_total) {
                         g_d_weapon = g_ws.weapons[weapon].ref;
                         g_d_bag = g_ws.spheres[g_w_src].bag;
+                        g_d_item_no = g_ws.spheres[g_w_src].item_no;
+                        g_d_name = g_ws.spheres[g_w_src].name;
+                        g_d_name2 = g_ws.weapons[weapon].name;
+                        g_d_left = g_ws.weapons[weapon].points_left;
+                        g_d_cost = g_ws.spheres[g_w_src].cost;
                         g_d_reason.clear();
                         g_dialog = PreviewFuse(g_d_weapon, g_d_bag, g_d_delta, g_d_reason) ? Dialog::Fuse : Dialog::Blocked;
                     }
@@ -665,6 +757,8 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                     const SpectrumCard &card = g_ws.items[g_w_src];
                     if (card.allowed) {
                         g_d_bag = card.bag;
+                        g_d_item_no = card.item_no;
+                        g_d_name = card.name;
                         g_d_limit = card.limit;
                         g_d_count = 1;
                         g_dialog = Dialog::Spectrum;
@@ -760,6 +854,26 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         }
         float x = 0, y = 0;
         ToDesign(event, x, y);
+        if (g_dialog != Dialog::None && TabAt(x, y) < 0 && y < kBar.y) {
+            if (event.action == 1) {
+                DialogTap(x, y, items_live); // a dialog takes the touch (the tab buttons still work)
+            }
+            continue;
+        }
+        if (g_menu_open && TabAt(x, y) < 0 && y < kBar.y) {
+            if (event.action == 1) {
+                int hit = -1;
+                for (int i = 0; i < static_cast<int>(g_menu.size()); i++) {
+                    hit = MenuRow(i).Contains(x, y) ? i : hit;
+                }
+                if (hit >= 0) {
+                    MenuTap(hit);
+                } else if (!g_menu_box.Contains(x, y)) {
+                    CloseMenu();
+                }
+            }
+            continue;
+        }
         if (g_page == kPageWeapons && WeaponsTouch(event.action, x, y, items_live)) {
             continue;
         }
@@ -783,6 +897,7 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                 g_src = place;
                 g_down_x = x;
                 g_down_y = y;
+                g_down_time = std::chrono::steady_clock::now();
             }
         } else if (event.action == 2) {
             if (g_hit == Hit::Slider) {
@@ -799,6 +914,7 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     CT_LOG_INFO(Menu, "thor: page {}", g_page < 0 ? "closed" : kTabName[g_page]);
                     g_selected = {false, -1};
                     CloseDialog();
+                    CloseMenu();
                     g_w_active = false;
                 }
             } else if (g_hit == Hit::Slider) {
@@ -821,6 +937,14 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         } else {
             Reset();
         }
+    }
+
+    // A finger resting on a bag item opens its menu: what the item menu's confirm would bring up.
+    if (g_hit == Hit::Place && !g_dragging && !g_src.active && g_page == kPageItems && !g_menu_open && g_dialog == Dialog::None &&
+        Filled(now, g_src) && std::chrono::duration<float>(std::chrono::steady_clock::now() - g_down_time).count() >= kLongPress) {
+        OpenMenu(g_src, now.bag[g_src.index], CellBox(g_src.index));
+        g_selected = g_src;
+        Reset();
     }
 
     // An item held at the top or bottom edge of the grid scrolls it, a row every so often once it has rested there a moment.
@@ -846,7 +970,13 @@ void ProcessTick() {
     for (const Action &action : actions) {
         switch (action.kind) {
             case Action::Kind::Use:
-                UseActiveItem(action.from.index);
+                UseItemAt(action.from);
+                break;
+            case Action::Kind::SetActive:
+                SetActiveItem(action.from);
+                break;
+            case Action::Kind::RemoveActive:
+                RemoveActiveItem(action.from);
                 break;
             case Action::Kind::Move:
                 MoveItem(action.from, action.to);
@@ -1000,6 +1130,47 @@ void DrawBar(const Snapshot &now) {
 }
 
 // The items page: what the old always-on board showed, above the bar. Its three active buttons are the bar's.
+// A frame of dashes, as the game marks the item the cursor is on.
+void DashedFrame(const Box &box, float t, uint8_t r, uint8_t g, uint8_t b) {
+    constexpr float kDash = 14.0f, kSkip = 9.0f;
+    for (float x = box.x; x < box.x + box.w; x += kDash + kSkip) {
+        const float w = std::min(kDash, box.x + box.w - x);
+        Rect({x, box.y, w, t}, r, g, b);
+        Rect({x, box.y + box.h - t, w, t}, r, g, b);
+    }
+    for (float y = box.y; y < box.y + box.h; y += kDash + kSkip) {
+        const float h = std::min(kDash, box.y + box.h - y);
+        Rect({box.x, y, t, h}, r, g, b);
+        Rect({box.x + box.w - t, y, t, h}, r, g, b);
+    }
+}
+
+// The long-press menu: the item's name over its commands.
+void DrawItemMenu(bool live) {
+    if (!g_menu_open) {
+        return;
+    }
+    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 110);
+    Plate(g_menu_box, kGoldBright, 245);
+    char line[64];
+    Icon(g_menu_item_no, g_menu_box.x + 14, g_menu_box.y + 8, 54);
+    std::snprintf(line, sizeof line, "%.20s", g_menu_name.c_str());
+    Text(line, g_menu_box.x + 80, g_menu_box.y + 24, 3);
+    if (g_menu.empty()) {
+        Text("NOTHING TO DO WITH THIS HERE", g_menu_box.x + 24, g_menu_box.y + kMenuHead + 22, 2);
+    }
+    for (int i = 0; i < static_cast<int>(g_menu.size()); i++) {
+        const Box  row = MenuRow(i);
+        const bool on = g_menu[i].enabled && live;
+        Rect(row, kPlate.r, kPlate.g, kPlate.b, 230);
+        Frame(row, 3, on ? kGoldBright.r : kGoldDim.r, on ? kGoldBright.g : kGoldDim.g, on ? kGoldBright.b : kGoldDim.b);
+        Text(g_menu[i].label.c_str(), row.x + 20, row.y + row.h / 2 - 10, 3);
+        if (!on) {
+            Rect(row, 0, 0, 0, 130);
+        }
+    }
+}
+
 void DrawItemsPage(const Snapshot &now) {
     char line[96];
     if (!now.valid) {
@@ -1043,6 +1214,15 @@ void DrawItemsPage(const Snapshot &now) {
 
     g_bag_size = static_cast<int>(now.bag.size());
     g_scroll = std::clamp(g_scroll, 0, MaxScroll());
+    // The item board as the game draws it: a gold-framed leather panel with the icons set straight on it and a count at each
+    // icon's corner; the chosen one has a dashed frame round it.
+    Rect(kGridPanel, 0x14, 0x0A, 0x04, 215);
+    Frame(kGridPanel, 4, kGold.r, kGold.g, kGold.b);
+    Frame({kGridPanel.x + 8, kGridPanel.y + 8, kGridPanel.w - 16, kGridPanel.h - 16}, 2, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    for (int c = 0; c < 4; c++) {
+        Rect({kGridPanel.x - 4 + (c % 2) * (kGridPanel.w - 14), kGridPanel.y - 4 + (c / 2) * (kGridPanel.h - 14), 18, 18}, kGoldBright.r,
+             kGoldBright.g, kGoldBright.b);
+    }
     for (int i = 0; i < g_bag_size; i++) {
         if (!CellVisible(i)) {
             continue;
@@ -1051,25 +1231,26 @@ void DrawItemsPage(const Snapshot &now) {
         const Snapshot::ActiveSlot &slot = now.bag[i];
         const bool                  held = g_hit == Hit::Place && !g_src.active && g_src.index == i;
         const bool                  selected = !g_selected.active && g_selected.index == i;
-        Rect(box, kPlate.r, kPlate.g, kPlate.b, held && g_dragging ? 90 : 170);
-        const Rgb edge = selected ? kGoldBright : kGoldDim;
-        Frame(box, selected ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+        if (selected) {
+            DashedFrame(box, 3.0f, 0xA8, 0xE8, 0xFF);
+        }
         if (!slot.filled || (held && g_dragging)) {
             continue;
         }
-        const float icon_size = box.h - 24.0f;
-        const bool  has_icon = Icon(slot.item_no, box.x + 10, box.y + 12, icon_size);
-        const float text_x = box.x + (has_icon ? icon_size + 22.0f : 12.0f);
-        // The name wraps to the room beside the icon; characters are 6 font pixels wide.
-        const int per_line = std::max(4, static_cast<int>((box.x + box.w - 8.0f - text_x) / 12.0f));
-        std::snprintf(line, sizeof line, "%.*s", per_line, slot.name.c_str());
-        Text(line, text_x, box.y + 12, 2);
-        if (static_cast<int>(slot.name.size()) > per_line) {
-            std::snprintf(line, sizeof line, "%.*s", per_line, slot.name.c_str() + per_line);
-            Text(line, text_x, box.y + 12 + 9 * 2 + 4, 2);
+        const float icon_size = 88.0f;
+        const Box   icon{box.x + (box.w - icon_size) / 2, box.y + (box.h - icon_size) / 2, icon_size, icon_size};
+        if (!Icon(slot.item_no, icon.x, icon.y, icon_size)) {
+            std::snprintf(line, sizeof line, "%.12s", slot.name.c_str());
+            Text(line, box.x + 8, box.y + box.h / 2 - 8, 2);
         }
-        std::snprintf(line, sizeof line, "X%d", slot.count);
-        Text(line, text_x, box.y + box.h - 12 - 7 * 2, 2);
+        if (slot.count > 1) {
+            std::snprintf(line, sizeof line, "%d", slot.count);
+            const float width = 12.0f * static_cast<float>(std::strlen(line));
+            const float tx = icon.x + icon_size - width + 6;
+            const float ty = icon.y + icon_size - 22;
+            Text(line, tx + 2, ty + 2, 2);
+            Text(line, tx, ty, 2);
+        }
     }
     Rect(kSlider, kPlate.r, kPlate.g, kPlate.b, 170);
     Frame(kSlider, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
@@ -1079,28 +1260,27 @@ void DrawItemsPage(const Snapshot &now) {
         Rect({thumb.x + 6, thumb.y + 4, thumb.w - 12, thumb.h - 8}, kGoldBright.r, kGoldBright.g, kGoldBright.b, grabbed ? 255 : 200);
     }
 
-    // The tapped bag item's name and description.
+    // The tapped bag item's name and a line or two of its help.
     Plate(kHelp);
     if (g_selected.index >= 0 && !g_selected.active && g_selected.index < g_bag_size && now.bag[g_selected.index].filled) {
         const Snapshot::ActiveSlot &picked = now.bag[g_selected.index];
-        const bool                  has_icon = Icon(picked.item_no, kHelp.x + 16, kHelp.y + 16, 98);
-        const float                 text_x = kHelp.x + (has_icon ? 130.0f : 20.0f);
+        const bool                  has_icon = Icon(picked.item_no, kHelp.x + 14, kHelp.y + 18, 64);
+        const float                 text_x = kHelp.x + (has_icon ? 92.0f : 20.0f);
         std::snprintf(line, sizeof line, "%.28s  X%d", picked.name.c_str(), picked.count);
-        Text(line, text_x, kHelp.y + 12, 3);
-        // The item's help text, wrapped to the room beside the icon (a font pixel is 2 design units, a character 6 of them).
+        Text(line, text_x, kHelp.y + 10, 3);
         const int   per_line = static_cast<int>((kHelp.x + kHelp.w - 16.0f - text_x) / 12.0f);
         float       text_y = kHelp.y + 46;
         int         lines = 0;
         std::string rest = ItemHelp(picked.item_no);
         size_t      start = 0;
-        while (start < rest.size() && lines < 4) {
+        while (start < rest.size() && lines < 2) {
             size_t end = rest.find('\n', start);
             if (end == std::string::npos) {
                 end = rest.size();
             }
             std::string paragraph = rest.substr(start, end - start);
             start = end + 1;
-            while (!paragraph.empty() && lines < 4) {
+            while (!paragraph.empty() && lines < 2) {
                 size_t cut = std::min(paragraph.size(), static_cast<size_t>(per_line));
                 if (cut < paragraph.size()) {
                     const size_t space = paragraph.rfind(' ', cut);
@@ -1113,6 +1293,8 @@ void DrawItemsPage(const Snapshot &now) {
                 paragraph.erase(0, std::min(paragraph.size(), cut + (cut < paragraph.size() && paragraph[cut] == ' ' ? 1u : 0u)));
             }
         }
+    } else {
+        Text("HOLD AN ITEM FOR ITS MENU", kHelp.x + 20, kHelp.y + 38, 3);
     }
 
     // The trash: drop an item here to throw it away (only what the item menu would let you throw away).
@@ -1121,7 +1303,7 @@ void DrawItemsPage(const Snapshot &now) {
     Rect(kTrash, over && allowed ? 0x70 : kPlate.r, kPlate.g, kPlate.b, 190);
     const Rgb edge = allowed ? Rgb{0xFF, 0x60, 0x50} : kGoldDim;
     Frame(kTrash, 3, edge.r, edge.g, edge.b);
-    Text("TRASH", kTrash.x + 28, kTrash.y + 60, 3);
+    Text("TRASH", kTrash.x + 54, kTrash.y + 38, 3);
 }
 
 void DrawButton(const Box &box, const char *label, bool enabled);
@@ -1644,78 +1826,72 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
     if (dragging_sphere && g_w_src >= 0 && g_w_src < spheres) {
         DrawSphereCard(g_ws.spheres[g_w_src], {g_x - kCardW / 2, g_y - kCardH / 2, kCardW, kCardH}, false);
     }
+}
 
-    if (g_dialog != Dialog::None) {
-        Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
-        Plate(kDialog, kGoldBright, 245);
-        const WeaponCard *weapon = nullptr;
-        for (const WeaponCard &w : g_ws.weapons) {
-            if (w.ref.equipped == g_d_weapon.equipped && w.ref.index == g_d_weapon.index) {
-                weapon = &w;
+// The dialog over a page (synthesis, Spectrumize, throwing away), drawn after the page.
+void DrawDialog(bool live) {
+    if (g_dialog == Dialog::None) {
+        return;
+    }
+    char line[96];
+    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
+    Plate(kDialog, kGoldBright, 245);
+    const float tx = kDialog.x + 40;
+    if (g_dialog == Dialog::Blocked) {
+        Text("CANNOT SYNTHESIZE", tx, kDialog.y + 40, 4);
+        Text(g_d_reason.c_str(), tx, kDialog.y + 110, 3);
+        std::snprintf(line, sizeof line, "NEEDS %d, WEAPON HAS %d", g_d_cost, g_d_left);
+        Text(line, tx, kDialog.y + 160, 3);
+        DrawButton(DialogButton(1), "OK", true);
+    } else if (g_dialog == Dialog::Fuse) {
+        Text("SYNTHESIZE?", tx, kDialog.y + 36, 4);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
+        Text(line, tx + 90, kDialog.y + 100, 3);
+        std::snprintf(line, sizeof line, "INTO %.34s", g_d_name2.c_str());
+        Text(line, tx + 90, kDialog.y + 136, 3);
+        std::snprintf(line, sizeof line, "POINTS LEFT %d -> %d", g_d_left, g_d_left - g_d_cost);
+        Text(line, tx, kDialog.y + 192, 3);
+        float px = tx;
+        float py = kDialog.y + 240;
+        for (int i = 0; i < 10; i++) {
+            if (g_d_delta[i] == 0) {
+                continue;
+            }
+            std::snprintf(line, sizeof line, "%s %+d", kParamName[i], g_d_delta[i]);
+            Text(line, px, py, 3);
+            px += 160;
+            if (px > kDialog.x + kDialog.w - 150) {
+                px = tx;
+                py += 34;
             }
         }
-        const SphereCard   *sphere = nullptr;
-        const SpectrumCard *item = nullptr;
-        for (const SphereCard &sp : g_ws.spheres) {
-            sphere = sp.bag == g_d_bag ? &sp : sphere;
+        DrawButton(DialogButton(0), "CANCEL", true);
+        DrawButton(DialogButton(1), "SYNTHESIZE", live);
+    } else if (g_dialog == Dialog::Discard) {
+        Text("THROW AWAY?", tx, kDialog.y + 36, 4);
+        Icon(g_d_item_no, tx, kDialog.y + 110, 72);
+        std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
+        Text(line, tx + 90, kDialog.y + 116, 3);
+        std::snprintf(line, sizeof line, "ALL %d WILL BE LOST", g_d_total);
+        Text(line, tx + 90, kDialog.y + 156, 3);
+        DrawButton(DialogButton(0), "CANCEL", true);
+        DrawButton(DialogButton(1), "THROW AWAY", live);
+    } else {
+        Text("SPECTRUMIZE?", tx, kDialog.y + 36, 4);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
+        Text(line, tx + 90, kDialog.y + 100, 3);
+        Text("BECOMES A SYNTHSPHERE AT THE TOP OF THE LIST", tx + 90, kDialog.y + 140, 2);
+        if (g_d_limit > 1) {
+            DrawButton(CountButton(0), "-", true);
+            std::snprintf(line, sizeof line, "%d / %d", g_d_count, g_d_limit);
+            Text(line, 480, CountButton(0).y + 28, 3);
+            DrawButton(CountButton(1), "+", true);
+            DrawButton(CountButton(2), "MAX", true);
         }
-        for (const SpectrumCard &it : g_ws.items) {
-            item = it.bag == g_d_bag ? &it : item;
-        }
-        const float tx = kDialog.x + 40;
-        if (g_dialog == Dialog::Blocked) {
-            Text("CANNOT SYNTHESIZE", tx, kDialog.y + 40, 4);
-            Text(g_d_reason.c_str(), tx, kDialog.y + 110, 3);
-            if (weapon != nullptr && sphere != nullptr) {
-                std::snprintf(line, sizeof line, "NEEDS %d, WEAPON HAS %d", sphere->cost, weapon->points_left);
-                Text(line, tx, kDialog.y + 160, 3);
-            }
-            DrawButton(DialogButton(1), "OK", true);
-        } else if (g_dialog == Dialog::Fuse) {
-            Text("SYNTHESIZE?", tx, kDialog.y + 36, 4);
-            if (weapon != nullptr && sphere != nullptr) {
-                Icon(sphere->item_no, tx, kDialog.y + 96, 72);
-                std::snprintf(line, sizeof line, "%.40s", sphere->name.c_str());
-                Text(line, tx + 90, kDialog.y + 100, 3);
-                std::snprintf(line, sizeof line, "INTO %.34s", weapon->name.c_str());
-                Text(line, tx + 90, kDialog.y + 136, 3);
-                std::snprintf(line, sizeof line, "POINTS LEFT %d -> %d", weapon->points_left, weapon->points_left - sphere->cost);
-                Text(line, tx, kDialog.y + 192, 3);
-            }
-            float px = tx;
-            float py = kDialog.y + 240;
-            for (int i = 0; i < 10; i++) {
-                if (g_d_delta[i] == 0) {
-                    continue;
-                }
-                std::snprintf(line, sizeof line, "%s %+d", kParamName[i], g_d_delta[i]);
-                Text(line, px, py, 3);
-                px += 160;
-                if (px > kDialog.x + kDialog.w - 150) {
-                    px = tx;
-                    py += 34;
-                }
-            }
-            DrawButton(DialogButton(0), "CANCEL", true);
-            DrawButton(DialogButton(1), "SYNTHESIZE", live);
-        } else {
-            Text("SPECTRUMIZE?", tx, kDialog.y + 36, 4);
-            if (item != nullptr) {
-                Icon(item->item_no, tx, kDialog.y + 96, 72);
-                std::snprintf(line, sizeof line, "%.40s", item->name.c_str());
-                Text(line, tx + 90, kDialog.y + 100, 3);
-                Text("BECOMES A SYNTHSPHERE AT THE TOP OF THE LIST", tx + 90, kDialog.y + 140, 2);
-            }
-            if (g_d_limit > 1) {
-                DrawButton(CountButton(0), "-", true);
-                std::snprintf(line, sizeof line, "%d / %d", g_d_count, g_d_limit);
-                Text(line, 480, CountButton(0).y + 28, 3);
-                DrawButton(CountButton(1), "+", true);
-                DrawButton(CountButton(2), "MAX", true);
-            }
-            DrawButton(DialogButton(0), "CANCEL", true);
-            DrawButton(DialogButton(1), "SPECTRUMIZE", live);
-        }
+        DrawButton(DialogButton(0), "CANCEL", true);
+        DrawButton(DialogButton(1), "SPECTRUMIZE", live);
     }
 }
 
@@ -1819,6 +1995,12 @@ void DrawPanel() {
             Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 150); // the page waits, dimmed, while the game is not in play
         }
     }
+    if (g_page == kPageItems) {
+        DrawItemMenu(in_play);
+    }
+    if (g_page == kPageItems || g_page == kPageWeapons) {
+        DrawDialog(in_play);
+    }
     DrawBar(now);
     if (!in_play) {
         Rect({kSlot[0].x - 8, kBar.y + 4, kWidth - kSlot[0].x + 8, kBar.h - 4}, 0, 0, 0, 60);
@@ -1827,13 +2009,12 @@ void DrawPanel() {
     // The item being dragged follows the finger.
     if (g_dragging && g_hit == Hit::Place) {
         const Snapshot::ActiveSlot &slot = g_src.active ? now.active[g_src.index] : now.bag[g_src.index];
-        const Box                   box{g_x - kCellW / 2, g_y - kCellH / 2, kCellW, kCellH};
-        Rect(box, kPlate.r, kPlate.g, kPlate.b, 230);
-        Frame(box, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b);
-        char line[32];
-        if (!Icon(slot.item_no, box.x + 10, box.y + 12, kCellH - 24.0f)) {
+        const Box                   box{g_x - 52, g_y - 52, 104, 104};
+        char                        line[32];
+        if (!Icon(slot.item_no, box.x + 4, box.y + 4, 96.0f)) {
+            Rect(box, kPlate.r, kPlate.g, kPlate.b, 230);
             std::snprintf(line, sizeof line, "%.15s", slot.name.c_str());
-            Text(line, box.x + 12, box.y + 12, 2);
+            Text(line, box.x + 8, box.y + 40, 2);
         }
     }
     gfx::SetRenderTarget(before);

@@ -382,3 +382,15 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   revealed cell in the flat map's colours, gold wall quads 0.6 cell high along the wall flags, monsters/boxes/circles/geostone as
   poles with diamonds, the player's arrow from `MainChara__2` rotation), drawn by `DrawTownView`. The FLAT/3D button (bottom
   right of the Map page, dungeons only) switches back to the flat grid. Unverified on device (the Thor was not connected).
+
+## Items page in the game's look, long-press menu (2026-12-16)
+
+- The bag grid is now the game's item board: six columns by five rows of bare icons on a gold-framed leather panel (no cell
+  boxes, no names), the stack count at each icon's corner, a dashed light-blue frame round the chosen one. Below it a name
+  plate (name, count, two lines of help) and the trash. Dragging shows just the icon.
+- **Long press** (0.45 s resting on a bag item) opens a menu with the commands retail's confirm would offer that can be done from
+  here: `ItemCommands(place)` gives USE ON MAX/MONICA (items `GetUsedItemAfterEffect` accepts), SET AS ACTIVE ITEM (greyed with no
+  free or same-item slot), SPECTRUMIZE (opens the count dialog), THROW AWAY (confirm dialog). Equip/repair/status are not
+  offered yet (equipping live needs the character model reloaded). Actions run at `ProcessTick` like the rest.
+- The synthesis/Spectrumize dialog is now shared (`DrawDialog`/`DialogTap`) between the Weapons and Items pages, with a new
+  throw-away confirm.

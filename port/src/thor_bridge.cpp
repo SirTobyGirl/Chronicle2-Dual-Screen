@@ -658,13 +658,13 @@ bool CanAct() {
     return InPlay() && MainChara__2->CheckRunEvent() != 0;
 }
 
-bool UseActiveItem(int slot) {
-    if (slot < 0 || slot > 2 || !CanAct()) {
+bool UseItemAt(Place place) {
+    if (!CanAct()) {
         return false;
     }
     CBattleCharaInfo *chara = GetBattleCharaInfo();
-    CGameDataUsed    *item = chara != nullptr ? chara->GetActiveItemInfo(slot) : nullptr;
-    if (item == nullptr || item->item_no == 0) {
+    CGameDataUsed    *item = PlaceItem(place);
+    if (chara == nullptr || item == nullptr || item->item_no == 0) {
         return false;
     }
     USEITEM_EFFECT effect{};
@@ -674,8 +674,15 @@ bool UseActiveItem(int slot) {
     // Retail's check applies the item to the character and takes one from the stack, as the dungeon's own use does.
     const int  item_no = item->item_no;
     const bool used = chara->UseActiveItem(item) != 0;
-    CT_LOG_INFO(Menu, "thor: use slot {} item {} -> {}", slot, item_no, used ? "used" : "refused");
+    CT_LOG_INFO(Menu, "thor: use {}{} item {} -> {}", place.active ? "slot " : "bag ", place.index, item_no, used ? "used" : "refused");
     return used;
+}
+
+bool UseActiveItem(int slot) {
+    if (slot < 0 || slot > 2) {
+        return false;
+    }
+    return UseItemAt({true, slot});
 }
 
 } // namespace thor
@@ -757,6 +764,89 @@ bool DiscardItem(Place place) {
     CheckEnableHaveItemNum();
     CT_LOG_INFO(Menu, "thor: discarded {} x{}", item_no, count);
     return true;
+}
+
+std::vector<ItemCommand> ItemCommands(Place place) {
+    std::vector<ItemCommand> commands;
+    CGameDataUsed           *item = PlaceItem(place);
+    CBattleCharaInfo        *chara = GetBattleCharaInfo();
+    if (item == nullptr || item->item_no <= 0 || chara == nullptr) {
+        return commands;
+    }
+    USEITEM_EFFECT effect{};
+    if (GetUsedItemAfterEffect(item->item_no, &effect) != 0) {
+        ItemCommand use;
+        use.id = ItemCommand::Use;
+        use.label = GetUserDataMan()->GetActiveChrNo() == 1 ? "USE ON MONICA" : "USE ON MAX";
+        commands.push_back(use);
+    }
+    if (!place.active && FitsActiveSlot(item)) {
+        ItemCommand set;
+        set.id = ItemCommand::SetActive;
+        set.label = "SET AS ACTIVE ITEM";
+        bool room = false;
+        for (int i = 0; i < 3; i++) {
+            CGameDataUsed *held = PlaceItem({true, i});
+            room = room || held == nullptr || held->item_no <= 0 || held->item_no == item->item_no;
+        }
+        set.enabled = room;
+        commands.push_back(set);
+    }
+    if (place.active) {
+        ItemCommand remove;
+        remove.id = ItemCommand::RemoveActive;
+        remove.label = "BACK TO THE BAG";
+        commands.push_back(remove);
+    }
+    if (!place.active && SpectrumAllowed(item)) {
+        ItemCommand spectrum;
+        spectrum.id = ItemCommand::Spectrumize;
+        spectrum.label = "SPECTRUMIZE";
+        spectrum.arg = SpectrumLimit(item);
+        commands.push_back(spectrum);
+    }
+    if (CanDiscard(place)) {
+        ItemCommand discard;
+        discard.id = ItemCommand::Discard;
+        discard.label = "THROW AWAY";
+        commands.push_back(discard);
+    }
+    return commands;
+}
+
+bool SetActiveItem(Place bag) {
+    CGameDataUsed *item = PlaceItem(bag);
+    if (bag.active || item == nullptr || item->item_no <= 0) {
+        return false;
+    }
+    int target = -1;
+    for (int i = 0; i < 3 && target < 0; i++) {
+        CGameDataUsed *held = PlaceItem({true, i});
+        if (held != nullptr && held->item_no == item->item_no) {
+            target = i; // pour into the same item's stack
+        }
+    }
+    for (int i = 0; i < 3 && target < 0; i++) {
+        CGameDataUsed *held = PlaceItem({true, i});
+        if (held == nullptr || held->item_no <= 0) {
+            target = i;
+        }
+    }
+    return target >= 0 && MoveItem(bag, {true, target});
+}
+
+bool RemoveActiveItem(Place slot) {
+    if (!slot.active) {
+        return false;
+    }
+    const int bag_size = GetNowBagMax(ITEM_BOARD_MAIN);
+    for (int i = 0; i < bag_size; i++) {
+        CGameDataUsed *held = PlaceItem({false, i});
+        if (held != nullptr && held->item_no <= 0) {
+            return MoveItem(slot, {false, i});
+        }
+    }
+    return false;
 }
 
 } // namespace thor
