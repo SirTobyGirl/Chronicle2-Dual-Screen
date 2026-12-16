@@ -487,3 +487,30 @@ left out: they are taken of enemies, not places) into `port/src/thor_idea_hints.
 to the game's own idea names by lower-cased letters and digits; 148 of the 156 match (the rest are named differently in the
 game, e.g. "Show Window" is "Window" there) and show the direction only. A name that appears in several areas lists each one.
 The CSV is a fan-written guide, not game data, so it is the one piece of non-retail content shipped in the repo.
+
+## Medal tracker, Build Up preview, missable-photo alerts (2026-12-17)
+
+**Medal strip (Map tab, dungeons).** `thor::ReadMedals()` reads, without writing anything: `DNGMAP_ROOM_INFO` of the floor
+(`BattleAreaScene->floor_manager.GetDngMapFloorInfo(floor)`: `fast_destroy_time` in 1/60 s, `practice_type`,
+`practice_param`), the floor's save record (`DNG_FLOOR_SAVE::flag`: `FAST_DESTROY_CLEAR`, `PRACTICE_CLEAR` mean the medal is
+already earned), `BattleAreaScene->timer` (game ticks), `subject_counter` and `practice_actions`. Clear-in-time uses retail's
+own sum from `IsClearMostFastDestroy`: `(play_time - subject_counter) * 6 / 5` in 1/60 s (play time counts 50 units a second,
+so that is real time). A time-limit condition compares `timer` with `practice_param`; ticks are `mgFrameRate / 60` seconds
+each. The six condition types (time, items only, one weapon only, ridepod only, monster only, no healing) break exactly when
+retail's `IsClearPractice` would fail them (the action bits in `practice_actions`; `DNG_PRACTICE_ACTION_HEAL` for no
+healing). Enemies left = `ActiveMonster->GetMonsterNum(-1)` + `TreasureBoxMan->MimicCount()`, the sum retail uses to decide
+the floor is cleared. A gold frame on a cell = medal already earned. Seen on the Thor (dungeon 2 floor 2 test floor: "CLEAR IN
+4:45", "SWORD ONLY, ON TRACK", enemies); the countdown running down was not watched, because `--jump` does not count play time.
+A real run should confirm the clock speed.
+
+**Build Up preview (Weapons tab).** `BuildOption::leads` lists, for the chosen build-up, the weapons it builds into and the
+ones after those, from `buildup_weapon[3]` of `GetWeaponInfoData`. Drawn as "THEN ..." under the option rows (the stat bars
+were tightened to make room). Not yet seen on the Thor: the test save has no weapon with a build-up.
+
+**Missable-photo alerts (Inventions tab).** `scripts/gen_idea_hints.py` also writes `AlertRows()`: every scoop and every idea
+the list marks missable (50 rows). A banner at the foot of the page counts the missable ones for where the player is and opens
+a card with each one's trigger text. Dungeons are matched by number (0 to 6 = Underground Channel, Rainbow Butterfly Wood,
+Starlight Canyon, Ocean's Roar Cave, Mount Gundor, Moon Flower Palace, Zelmite Mines; number 1 confirmed on the Thor), Palm
+Brinks by its map name (`m01`); other towns are not matched yet. In Starlight Canyon the banner also says the time of day
+(`CMap::GetNowTime`) for the sun and moon photos. It does not know which scoops are already in the book (scoop names are not
+tied to scoop ids in the data read so far), so the banner shows even when they are all taken.

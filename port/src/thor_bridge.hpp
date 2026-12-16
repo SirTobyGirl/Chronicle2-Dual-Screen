@@ -90,6 +90,25 @@ struct MapSnapshot {
 
 MapSnapshot ReadMap();
 
+// The floor's medal challenges, live: the clear-in-time target, the floor's one condition (a time limit, items only, one
+// weapon only, ridepod only, monster form only, or no healing) and how many enemies are left. Valid in a dungeon only.
+struct MedalSnapshot {
+    bool        valid = false;
+    int         enemies = 0;
+    bool        has_fast = false; // the floor has a clear-in-time target
+    float       fast_target = 0;  // seconds
+    float       fast_left = 0;    // seconds; below zero once missed
+    bool        fast_have = false;
+    bool        has_condition = false;
+    std::string condition;      // what it asks, e.g. "NO HEALING"
+    bool        broken = false; // the condition has been broken on this floor
+    bool        timed = false;  // the condition is a time limit
+    float       timed_left = 0; // seconds left, for a time limit
+    bool        condition_have = false;
+};
+
+MedalSnapshot ReadMedals();
+
 // Called by the mini map's symbol drawer in place of drawing, while ReadMap collects the symbols; true when it took
 // the symbol (the drawer then draws nothing).
 bool CaptureSymbol(const float *position, int symbol);
@@ -168,6 +187,9 @@ struct IdeaList {
 
 IdeaList ReadIdeas();
 
+// The hour (0 to 24) the current map is lit for, or -1 when there is none.
+float MapHour();
+
 // A place an item can sit: a bag cell or one of the active-item slots.
 struct Place {
     bool active = false; // true: an active slot (0 to 2); false: a bag cell
@@ -184,11 +206,12 @@ struct WeaponRef {
 // One weapon the card's weapon can be built up into (retail's Build Up list). Stat k is attack (0) then the eight attribute
 // values (1..8); need is 90% of what the new weapon starts with, as CGameDataUsed::IsBuildUp tests it.
 struct BuildOption {
-    int         item_no = 0;
-    std::string name;
-    float       need[9] = {};
-    bool        stats_ok = false;    // every stat reaches its need
-    bool        monsters_ok = false; // the enemies it asks to have been defeated have been
+    int                      item_no = 0;
+    std::string              name;
+    float                    need[9] = {};
+    bool                     stats_ok = false;    // every stat reaches its need
+    bool                     monsters_ok = false; // the enemies it asks to have been defeated have been
+    std::vector<std::string> leads;               // what it can be built up into in turn, one line per branch ("NAME > A, B")
 };
 
 struct WeaponCard {

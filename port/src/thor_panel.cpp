@@ -70,13 +70,14 @@ constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // th
 constexpr Box   kHelp{40, 812, 940, 100};
 constexpr Box   kTrash{1000, 812, 200, 100};
 // The inventions page: two columns of ideas, scrolled by rows with a bar at the right edge.
-constexpr int                    kIdeaRows = 10;
+constexpr int                    kIdeaRows = 9;
 constexpr float                  kIdeaRowH = 76.0f;
 constexpr Box                    kIdeaSlider{1160, 140, 50, kIdeaRows * kIdeaRowH - 8};
 constexpr Box                    kIdeaFilter{880, 46, 300, 64};
 bool                             g_hide_found = false;
 std::vector<std::pair<Box, int>> g_idea_rows;       // each ideas row on screen with its idea, for taps
-int                              g_idea_popup = -1; // the idea whose hint is open, or -1
+constexpr int                    kAlertId = 100000; // the alert banner's place in g_idea_rows and g_idea_popup
+int                              g_idea_popup = -1; // the idea whose hint is open (kAlertId: the alerts), or -1
 int                              g_idea_press = -1; // the idea a finger went down on
 float                            g_idea_down_x = 0, g_idea_down_y = 0;
 bool                             g_idea_filter_down = false;
@@ -492,7 +493,7 @@ constexpr Box kDetail{30, 81, 480, 820};
 
 Box DetailBack() { return {kDetail.x + kDetail.w - 140, kDetail.y + 10, 128, 56}; }
 
-Box DetailOption(int i) { return {kDetail.x + 16, kDetail.y + 568 + 58.0f * static_cast<float>(i), kDetail.w - 32, 52}; }
+Box DetailOption(int i) { return {kDetail.x + 16, kDetail.y + 532 + 58.0f * static_cast<float>(i), kDetail.w - 32, 52}; }
 
 Box DetailBuild() { return {kDetail.x + 16, kDetail.y + 748, kDetail.w - 32, 62}; }
 
@@ -1008,26 +1009,26 @@ void HandleTouches(const Snapshot &now, bool items_live) {
             continue;
         }
         if (g_page == kPageInvent) {
-            if (g_idea_popup >= 0 && TabAt(x, y) < 0) {
+            if (g_idea_popup != -1 && TabAt(x, y) < 0) {
                 if (event.action == 1) {
                     g_idea_popup = -1; // a tap anywhere closes the hint
                 }
                 continue;
             }
-            if (g_idea_popup < 0 && event.action == 0 && !kIdeaFilter.Contains(x, y) && !kIdeaSlider.Contains(x, y)) {
+            if (g_idea_popup == -1 && event.action == 0 && !kIdeaFilter.Contains(x, y) && !kIdeaSlider.Contains(x, y)) {
                 g_idea_press = -1;
                 for (const auto &row : g_idea_rows) {
                     if (row.first.Contains(x, y)) {
                         g_idea_press = row.second;
                     }
                 }
-                if (g_idea_press >= 0) {
+                if (g_idea_press != -1) {
                     g_idea_down_x = x;
                     g_idea_down_y = y;
                     continue;
                 }
             }
-            if (g_idea_press >= 0 && event.action != 0) {
+            if (g_idea_press != -1 && event.action != 0) {
                 if (event.action == 1) {
                     for (const auto &row : g_idea_rows) {
                         if (row.second == g_idea_press && row.first.Contains(x, y) && std::hypot(x - g_idea_down_x, y - g_idea_down_y) <= kDragStart) {
@@ -1782,12 +1783,57 @@ void DrawTownView(const TownModel &town) {
 
 // The floor map, drawn from the automap grid: the cells the game's mini map has revealed, with their walls, the healing
 // point, the ways in and out, and the player. Outside a dungeon, the area's name.
+std::string Clock(float seconds) {
+    const int whole = std::max(0, static_cast<int>(seconds));
+    char      text[16];
+    std::snprintf(text, sizeof text, "%d:%02d", whole / 60, whole % 60);
+    return text;
+}
+
+// The floor's medal challenges, beside the floor's title: clear it in time, its one condition (green while it holds, red
+// once broken) and how many enemies are left.
+void DrawMedalStrip() {
+    const MedalSnapshot medals = ReadMedals();
+    if (!medals.valid) {
+        return;
+    }
+    constexpr float kCellW = 200.0f;
+    float           x = 1210.0f;
+    auto            Cell = [&](const char *top, const char *bottom, Rgb colour, bool have) {
+        x -= kCellW + 8.0f;
+        const Box box{x, 6, kCellW, 74};
+        Plate(box);
+        Text(top, box.x + 10, box.y + 4, 2);
+        Text(bottom, box.x + 10, box.y + 30, 3);
+        Rect({box.x + 4, box.y + box.h - 7, box.w - 8, 4}, colour.r, colour.g, colour.b);
+        if (have) {
+            Frame(box, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b); // a medal already earned
+        }
+    };
+    char text[48];
+    std::snprintf(text, sizeof text, "%d", medals.enemies);
+    Cell("ENEMIES LEFT", medals.enemies > 0 ? text : "CLEARED", {0xE8, 0xE0, 0xC8}, false);
+    if (medals.has_condition) {
+        const Rgb         colour = medals.broken ? Rgb{0xE0, 0x3A, 0x32} : Rgb{0x4C, 0xB0, 0x50};
+        const std::string bottom = medals.timed && !medals.broken ? Clock(medals.timed_left) : (medals.broken ? "BROKEN" : "ON TRACK");
+        Cell(medals.condition.c_str(), bottom.c_str(), colour, medals.condition_have);
+    }
+    if (medals.has_fast) {
+        const bool        missed = medals.fast_left < 0.0f;
+        const Rgb         colour = missed ? Rgb{0xE0, 0x3A, 0x32} : (medals.fast_left < 30.0f ? Rgb{0xE8, 0x9A, 0x30} : Rgb{0x4C, 0xB0, 0x50});
+        const std::string bottom = missed ? "MISSED" : Clock(medals.fast_left);
+        std::snprintf(text, sizeof text, "CLEAR IN %s", Clock(medals.fast_target).c_str());
+        Cell(text, bottom.c_str(), colour, medals.fast_have);
+    }
+}
+
 void DrawMapPage(const Snapshot &now) {
     char line[96];
     g_view_live = false;
     if (now.valid) {
         std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
         Text(line, 40, 24, 4);
+        DrawMedalStrip();
     }
     const MapSnapshot map = ReadMap();
     if (!map.valid) {
@@ -2053,7 +2099,7 @@ void DrawWeaponDetail(const WeaponCard &weapon, bool live) {
             continue;
         }
         const bool met = have >= need;
-        const Box  bar{box.x + 16, row_y, box.w - 32, 26};
+        const Box  bar{box.x + 16, row_y, box.w - 32, 24};
         Bar(bar, need > 0.0f ? have / need : 1.0f, met ? Rgb{0x4C, 0xB0, 0x50} : Rgb{0xE0, 0x8A, 0x2A});
         const char *name = kParamName[k == 0 ? 0 : k + 1];
         if (goal != nullptr && need > 0.0f) {
@@ -2061,14 +2107,14 @@ void DrawWeaponDetail(const WeaponCard &weapon, bool live) {
         } else {
             std::snprintf(line, sizeof line, "%s  %d", name, static_cast<int>(have));
         }
-        Text(line, bar.x + 8, bar.y + 5, 2);
-        row_y += 32;
+        Text(line, bar.x + 8, bar.y + 4, 2);
+        row_y += 28;
     }
     if (weapon.builds.empty()) {
-        Text("THIS WEAPON HAS NO BUILD UP", box.x + 16, box.y + 580, 2);
+        Text("THIS WEAPON HAS NO BUILD UP", box.x + 16, box.y + 540, 2);
         return;
     }
-    Text("BUILD UP INTO", box.x + 16, box.y + 542, 2);
+    Text("BUILD UP INTO", box.x + 16, box.y + 506, 2);
     for (int i = 0; i < static_cast<int>(weapon.builds.size()); i++) {
         const BuildOption &option = weapon.builds[i];
         const Box          row = DetailOption(i);
@@ -2083,6 +2129,16 @@ void DrawWeaponDetail(const WeaponCard &weapon, bool live) {
         Text(state, row.x + row.w - 12.0f * static_cast<float>(std::strlen(state)) - 12, row.y + 18, 2);
     }
     const BuildOption &chosen = weapon.builds[std::clamp(g_w_build, 0, static_cast<int>(weapon.builds.size()) - 1)];
+    // Where that weapon leads in turn, so a dead end is seen before it is taken.
+    if (chosen.leads.empty()) {
+        Text("NOTHING BEYOND THIS ONE", box.x + 16, box.y + 704, 2);
+    } else {
+        Text("THEN", box.x + 16, box.y + 700, 2);
+        for (int i = 0; i < static_cast<int>(chosen.leads.size()) && i < 3; i++) {
+            std::snprintf(line, sizeof line, "%.34s", chosen.leads[static_cast<size_t>(i)].c_str());
+            Text(line, box.x + 84, box.y + 686 + 20.0f * static_cast<float>(i), 2);
+        }
+    }
     DrawButton(DetailBuild(), chosen.stats_ok && chosen.monsters_ok ? "BUILD UP" : (chosen.stats_ok ? "DEFEAT ITS ENEMIES FIRST" : "STATS TOO LOW"),
                live && chosen.stats_ok && chosen.monsters_ok);
 }
@@ -2433,8 +2489,118 @@ std::string IdeaHint(const Idea &idea, const IdeaList &list) {
     return text;
 }
 
+// Photos worth a warning where the player stands: every scoop of the dungeon or area, and the ideas that can be lost for good.
+// The dungeons in the order the game numbers them; towns are matched by their map file's name, where it is known.
+const char *AlertArea(const Snapshot &now) {
+    static const char *const kDungeon[7] = {"Underground Channel", "Rainbow Butterfly Wood", "Starlight Canyon", "Ocean's Roar Cave",
+                                            "Mount Gundor", "Moon Flower Palace", "Zelmite Mines"};
+    if (now.valid) {
+        return now.dungeon >= 0 && now.dungeon < 7 ? kDungeon[now.dungeon] : "";
+    }
+    const std::string map = AreaName();
+    if (map.rfind("m01", 0) == 0) {
+        return "Palm Brinks";
+    }
+    return "";
+}
+
+std::vector<const AlertRow *> AlertsHere(const Snapshot &now) {
+    std::vector<const AlertRow *> found;
+    const std::string             area = AlertArea(now);
+    if (area.empty()) {
+        return found;
+    }
+    for (const AlertRow &row : AlertRows()) {
+        if (std::string(row.area).rfind(area, 0) == 0) {
+            found.push_back(&row);
+        }
+    }
+    // The ones that can be lost first, scoops ahead of ideas.
+    std::stable_sort(found.begin(), found.end(), [](const AlertRow *a, const AlertRow *b) {
+        return std::make_pair(!a->missable, !a->scoop) < std::make_pair(!b->missable, !b->scoop);
+    });
+    return found;
+}
+
+// The sun and moon photos of Starlight Canyon need the right time of day: say what it is now.
+const char *TimeOfDay() {
+    const float hour = MapHour();
+    if (hour < 0.0f) {
+        return "";
+    }
+    if (hour >= 5.0f && hour < 9.0f) {
+        return "MORNING";
+    }
+    if (hour >= 9.0f && hour < 17.0f) {
+        return "DAYTIME";
+    }
+    if (hour >= 17.0f && hour < 20.0f) {
+        return "EVENING";
+    }
+    return "NIGHT";
+}
+
+constexpr Box kAlertBanner{40, 832, 1110, 86};
+
+void DrawAlertBanner(const Snapshot &now) {
+    const auto alerts = AlertsHere(now);
+    if (alerts.empty()) {
+        return;
+    }
+    int missable = 0;
+    for (const AlertRow *row : alerts) {
+        missable += row->missable ? 1 : 0;
+    }
+    Plate(kAlertBanner, kGoldBright, 235);
+    PressTint(kAlertBanner);
+    char line[96];
+    std::snprintf(line, sizeof line, "%d MISSABLE PHOTO%s HERE", missable, missable == 1 ? "" : "S");
+    Text(missable > 0 ? line : "PHOTOS TO LOOK OUT FOR HERE", kAlertBanner.x + 18, kAlertBanner.y + 8, 3);
+    std::string second = "TAP FOR WHAT AND WHERE";
+    if (now.valid && now.dungeon == 2) {
+        second += std::string("   IT IS ") + TimeOfDay();
+    }
+    Text(second.c_str(), kAlertBanner.x + 18, kAlertBanner.y + 46, 2);
+    g_idea_rows.emplace_back(kAlertBanner, kAlertId);
+}
+
+void DrawAlertPopup() {
+    const Snapshot now = ReadSnapshot();
+    const auto     alerts = AlertsHere(now);
+    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
+    const Box box{70, 90, 1100, 780};
+    Rect(box, 0x1C, 0x10, 0x08);
+    Plate(box);
+    Frame(box, 4, kGoldBright.r, kGoldBright.g, kGoldBright.b);
+    Text("MISSABLE PHOTOS HERE", box.x + 30, box.y + 20, 4);
+    float y = box.y + 76;
+    int   shown = 0;
+    for (const AlertRow *row : alerts) {
+        const auto  lines = Wrap(Upper(row->text), 62);
+        const float need = 34.0f + 22.0f * static_cast<float>(lines.size()) + 12.0f;
+        if (y + need > box.y + box.h - 50) {
+            break;
+        }
+        Text(Upper(row->name).c_str(), box.x + 30, y, 3);
+        Text(row->missable ? (row->scoop ? "SCOOP, CAN BE LOST" : "IDEA, CAN BE LOST") : (row->scoop ? "SCOOP" : "IDEA"), box.x + 700, y + 6, 2);
+        y += 34;
+        for (const std::string &line : lines) {
+            Text(line.c_str(), box.x + 30, y, 2);
+            y += 22;
+        }
+        y += 12;
+        shown++;
+    }
+    if (shown < static_cast<int>(alerts.size())) {
+        char more[32];
+        std::snprintf(more, sizeof more, "+%d MORE", static_cast<int>(alerts.size()) - shown);
+        Text(more, box.x + 30, box.y + box.h - 40, 2);
+    }
+    Text("TAP TO CLOSE", box.x + box.w - 200, box.y + box.h - 40, 2);
+}
+
 // The inventions page: the ideas a photograph of something in this room can give, each ticked once the idea book holds it.
-void DrawInventPage() {
+void DrawInventPage(const Snapshot &now) {
     const IdeaList            list = ReadIdeas();
     char                      line[96];
     int                       learned = 0;
@@ -2454,14 +2620,17 @@ void DrawInventPage() {
     Text("PHOTO TAKEN", 590, 90, 2);
     Text("TAP FOR A HINT", 610, 52, 2);
     DrawButton(kIdeaFilter, g_hide_found ? "SHOW FOUND" : "HIDE FOUND", true);
+    g_idea_rows.clear();
+    DrawAlertBanner(now);
     if (shown.empty()) {
         Text(list.ideas.empty() ? "NOTHING HERE TO TAKE A PHOTO OF." : "EVERY IDEA HERE IS IN YOUR IDEA BOOK.", 64, 160, 3);
         g_idea_total = 0;
-        g_idea_rows.clear();
+        if (g_idea_popup == kAlertId) {
+            DrawAlertPopup();
+        }
         return;
     }
     g_idea_total = (static_cast<int>(shown.size()) + 1) / 2;
-    g_idea_rows.clear();
     g_idea_scroll = std::clamp(g_idea_scroll, 0, IdeaMaxScroll());
     for (int i = 0; i < static_cast<int>(shown.size()); i++) {
         const int row_no = i / 2 - g_idea_scroll;
@@ -2510,7 +2679,9 @@ void DrawInventPage() {
         Rect({kIdeaSlider.x + 6, kIdeaSlider.y + along + 4, kIdeaSlider.w - 12, length - 8}, kGoldBright.r, kGoldBright.g, kGoldBright.b,
              g_hit == Hit::Slider ? 255 : 200);
     }
-    if (g_idea_popup >= 0) {
+    if (g_idea_popup == kAlertId) {
+        DrawAlertPopup();
+    } else if (g_idea_popup != -1) {
         DrawIdeaPopup(list);
     }
 }
@@ -2608,7 +2779,7 @@ void DrawPanel() {
                 DrawComingPage("PARTY", "MAX AND MONICA, AND SWITCHING BETWEEN THEM.", "NOT BUILT YET.");
                 break;
             case kPageInvent:
-                DrawInventPage();
+                DrawInventPage(now);
                 break;
             default:
                 break;

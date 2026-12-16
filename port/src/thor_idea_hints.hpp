@@ -12,6 +12,17 @@ struct IdeaHintRow {
     const char *text;
 };
 
+// A photo worth a warning: a scoop (a photo of an enemy or moment) or an idea that can be lost for good.
+struct AlertRow {
+    const char *name;
+    const char *area;
+    bool        scoop;
+    bool        missable;
+    const char *text;
+};
+
+const std::span<const AlertRow> AlertRows();
+
 // The hints, in the list's order (generated; see scripts/gen_idea_hints.py).
 const std::span<const IdeaHintRow> IdeaHintRows();
 

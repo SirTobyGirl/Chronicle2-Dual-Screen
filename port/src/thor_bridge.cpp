@@ -260,6 +260,34 @@ bool SpectrumAllowed(CGameDataUsed *item) {
 
 } // namespace
 
+static std::string WeaponName(int item_no) {
+    const char *name = GetItemMessage(item_no);
+    return name != nullptr ? name : "?";
+}
+
+// The branches beyond a weapon: each weapon it can become and, under it, the ones after that (two tiers ahead).
+static std::vector<std::string> LeadsFrom(CDataWeapon *target) {
+    std::vector<std::string> lines;
+    for (int i = 0; i < 3; i++) {
+        CDataWeapon *next = GetWeaponInfoData(target->buildup_weapon[i]);
+        if (next == nullptr) {
+            continue;
+        }
+        std::string line = WeaponName(target->buildup_weapon[i]);
+        std::string later;
+        for (int k = 0; k < 3; k++) {
+            if (GetWeaponInfoData(next->buildup_weapon[k]) != nullptr) {
+                later += (later.empty() ? "" : ", ") + WeaponName(next->buildup_weapon[k]);
+            }
+        }
+        if (!later.empty()) {
+            line += " > " + later;
+        }
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
 // What the weapon can be built up into, and how near it is (retail's IsBuildUp test, with the figures kept).
 static void FillBuilds(CGameDataUsed *item, WeaponCard &card) {
     CDataWeapon *info = GetWeaponInfoData(item->item_no);
@@ -290,6 +318,7 @@ static void FillBuilds(CGameDataUsed *item, WeaponCard &card) {
             option.stats_ok = option.stats_ok && card.have[k] >= option.need[k];
         }
         option.monsters_ok = CheckBuildUpMonsterCondition(target) != 0;
+        option.leads = LeadsFrom(target);
         card.builds.push_back(std::move(option));
     }
 }
@@ -697,6 +726,84 @@ const TownModel &ReadTown() {
     return model;
 }
 
+MedalSnapshot ReadMedals() {
+    MedalSnapshot out;
+    if (!InDungeon() || BattleAreaScene == nullptr || DngSaveDataDungeon == nullptr || ActiveMonster == nullptr) {
+        return out;
+    }
+    CSaveData        *save = GetSaveData();
+    const int         stage = DngSaveDataDungeon->stage_id;
+    const int         floor = DngSaveDataDungeon->floor_id[stage];
+    DNGMAP_ROOM_INFO *info = BattleAreaScene->floor_manager.GetDngMapFloorInfo(floor);
+    DNG_FLOOR_SAVE   *saved = DngSaveDataDungeon->GetFloorInfoPtr(stage, floor);
+    if (info == nullptr || saved == nullptr || save == nullptr) {
+        return out;
+    }
+    out.valid = true;
+    out.enemies = ActiveMonster->GetMonsterNum(-1.0f);
+    if (TreasureBoxMan != nullptr) {
+        out.enemies += TreasureBoxMan->MimicCount();
+    }
+    // Retail's own sum (IsClearMostFastDestroy): play time since the floor began, scaled to 1/60 seconds.
+    const float seconds_per_tick = static_cast<float>(std::max(1, mgFrameRate)) / 60.0f;
+    if (info->fast_destroy_time > 0) {
+        const int elapsed = (static_cast<int>(save->play_time) - static_cast<int>(BattleAreaScene->subject_counter)) * 6 / 5;
+        out.has_fast = true;
+        out.fast_target = static_cast<float>(info->fast_destroy_time) / 60.0f;
+        out.fast_left = static_cast<float>(info->fast_destroy_time - elapsed) / 60.0f;
+        out.fast_have = (saved->flag & DNG_FLOOR_FLAG_FAST_DESTROY_CLEAR) != 0;
+    }
+    const uint32_t     mask = BattleAreaScene->practice_actions;
+    constexpr uint32_t kOffence = DNG_PRACTICE_ACTION_MAX_MELEE | DNG_PRACTICE_ACTION_MAX_GUN | DNG_PRACTICE_ACTION_MONICA_MELEE |
+                                  DNG_PRACTICE_ACTION_MONICA_MAGIC | DNG_PRACTICE_ACTION_RIDEPOD | DNG_PRACTICE_ACTION_MONSTER;
+    const int          type = info->practice_type;
+    out.condition_have = (saved->flag & DNG_FLOOR_FLAG_PRACTICE_CLEAR) != 0;
+    switch (type) {
+        case DNGMAP_PRACTICE_TYPE_TIME:
+            out.has_condition = true;
+            out.condition = "TIME LIMIT";
+            out.timed = true;
+            out.timed_left = static_cast<float>(info->practice_param - BattleAreaScene->timer) * seconds_per_tick;
+            out.broken = BattleAreaScene->timer >= info->practice_param;
+            break;
+        case DNGMAP_PRACTICE_TYPE_ITEM_ONLY:
+            out.has_condition = true;
+            out.condition = "ITEMS ONLY";
+            out.broken = (mask & kOffence) != 0;
+            break;
+        case DNGMAP_PRACTICE_TYPE_WEAPON_ONLY: {
+            out.has_condition = true;
+            static const char *const kWeapon[5] = {"", "WRENCH ONLY", "GUN ONLY", "SWORD ONLY", "MAGIC ONLY"};
+            const int                which = info->practice_param;
+            out.condition = which >= 1 && which <= 4 ? kWeapon[which] : "ONE WEAPON ONLY";
+            const uint32_t others = (kOffence & ~(1u << which)) | DNG_PRACTICE_ACTION_ITEM;
+            out.broken = which >= 1 && which <= 4 && (mask & others) != 0;
+            break;
+        }
+        case DNGMAP_PRACTICE_TYPE_RIDEPOD_ONLY:
+            out.has_condition = true;
+            out.condition = "RIDEPOD ONLY";
+            out.broken = (mask & (kOffence & ~DNG_PRACTICE_ACTION_RIDEPOD)) != 0 || (mask & DNG_PRACTICE_ACTION_ITEM) != 0;
+            break;
+        case DNGMAP_PRACTICE_TYPE_MONSTER_ONLY:
+            out.has_condition = true;
+            out.condition = "MONSTER ONLY";
+            out.broken = (mask & (kOffence & ~DNG_PRACTICE_ACTION_MONSTER)) != 0 || (mask & DNG_PRACTICE_ACTION_ITEM) != 0;
+            break;
+        case DNGMAP_PRACTICE_TYPE_NO_HEAL:
+            out.has_condition = true;
+            out.condition = "NO HEALING";
+            out.broken = (mask & DNG_PRACTICE_ACTION_HEAL) != 0;
+            break;
+        default:
+            break;
+    }
+    CT_LOG_DEBUG_LIMIT(std::chrono::seconds(3), Menu, "thor: medals floor {} fast {:.1f}/{:.1f}s condition {} broken {} timer {} actions {:#x} play {} counter {} enemies {}", floor,
+                       out.fast_left, out.fast_target, out.condition, out.broken, BattleAreaScene->timer, mask, static_cast<long long>(save->play_time),
+                       static_cast<long long>(BattleAreaScene->subject_counter), out.enemies);
+    return out;
+}
+
 TownModel ModelFromMap(const MapSnapshot &map) {
     TownModel model;
     if (!map.valid) {
@@ -904,6 +1011,15 @@ IdeaList ReadIdeas() {
         list.have_player = true;
     }
     return list;
+}
+
+float MapHour() {
+    CScene *scene = GetNowLoopNo() == LOOP_DUNGEON ? DngMainScene : GetMainScene();
+    if (scene == nullptr || (GetNowLoopNo() != LOOP_DUNGEON && GetNowLoopNo() != LOOP_EDIT)) {
+        return -1.0f;
+    }
+    CMap *map = PeekMap(scene, scene->active_map);
+    return map != nullptr ? map->GetNowTime() : -1.0f;
 }
 
 std::string AreaName() {
