@@ -394,3 +394,58 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   offered yet (equipping live needs the character model reloaded). Actions run at `ProcessTick` like the rest.
 - The synthesis/Spectrumize dialog is now shared (`DrawDialog`/`DialogTap`) between the Weapons and Items pages, with a new
   throw-away confirm.
+
+## Item menu on tap, press feedback, weapon detail and Build Up
+
+- A tap on a bag item selects it and opens its menu (the long press is gone); dragging never opens it. Every button, tab,
+  item cell, card and menu row lights while pressed, and for ~0.2 s after a tap (`Pressed`/`PressTint` in `thor_panel.cpp`).
+- Weapons tab: tapping the centre weapon opens a detail over the spindle: WHP/ABS, synth points, every stat against what the
+  chosen build-up needs, the (up to 3) build-up options with READY/STATS/ENEMIES, and a BUILD UP button.
+- The rule is retail's `CGameDataUsed::IsBuildUp`: each of attack and the eight attributes must reach 90% of the target
+  weapon's starting value (`wepdat` `buildup_weapon`), and `CheckBuildUpMonsterCondition` (enemies defeated) must hold.
+  `thor::ReadWeapons` keeps the figures (`WeaponCard::have`, `BuildOption::need`), `thor::BuildUpWeapon` re-checks and calls
+  `BuildUpWeaponTrans` (no animation; the model changes on the next equip).
+- With the detail open, the synthsphere list is sorted by how much each closes the gap to the chosen option, tagged
+  "HELPS +N <stat>"; spheres that help nothing are dimmed.
+- Not yet verified on the Thor: all of the above, including building up an equipped weapon.
+
+## Baked 3D maps (baker prototype, 2026-12-16)
+
+The map page's 3D view is moving from the extruded grid / collision triangles to the game's own models, shrunk and with their
+textures, baked ahead of time rather than drawn a second time.
+
+- `scripts/bake_map.py <data.zip or extracted dir> <map, e.g. d01e01> <out dir>` (Pillow + numpy) reads the converted game
+  data (glTF per room piece, `gameplay/map/**/<map>.map.json` for parts, placements and the `anime` points that turn pieces,
+  `textures/map/**` PNGs), writes `<map>.map3d` and a preview `<map>.png`. Output is generated from the user's own data and
+  never committed.
+- Format `M3D2`: models (triangles: f32 xyz + u16 uv), parts (named lists of instances: model, spinner id, 3x4 matrix),
+  placements (part + matrix; a fixed map has them, a dungeon floor has none because the game places its room parts when it
+  makes the floor, so the loader places the baked parts where `CMap::place_parts` has them), spinners (axis, speed), marks
+  (events: door/exit, ladder/stairs, other), one RGBA8 atlas (all of a map's textures shrunk to 64/32/16 px tiles).
+- UVs are clamped (the game's sampler mode), not wrapped; wrapping per vertex smeared walls.
+- Checked on PC with the preview picture: Channel Entrance (`d01e01`, 9 parts, 10 placements, 5 spinning pieces: the side
+  wheels at x = +-420), a house interior (`a01ia`, roof hides the inside: needs a cut-away) and the dungeon kit `d01f01`
+  (238 room/door parts, 15 textures, 2 MB).
+- To do: runtime loader and renderer on the Thor (draw placed parts, turn spinners, cut away ceilings above the player's
+  height), room-part placement from the live floor, a C++ port of the baker so the device can bake from its own data.zip
+  (until then: bake on the PC and push the `.map3d` files to the run directory).
+
+### On-device map baking (2026-12-16)
+
+Everything is made on the device from its own game data: `port/src/thor_mapbake.cpp` (a C++ port of `scripts/bake_map.py`)
+reads the scene file, glTF pieces and PNG textures from `datapacks::Base()` on a worker thread the first time the Map page
+needs a map, shrinks the textures into one atlas and builds the model in memory (no files written, nothing shipped).
+`ReadTown` swaps the collision triangles for the baked, textured ones when ready (`TownModel::baked`), and the town view draws
+them from an atlas texture with the same depth-binned painter, with the turning pieces remade every call.
+- Verified on the Thor, Channel Entrance (`--jump town:22`): `baked map d01e01: 14 models (8137 triangles), 9 parts, 10 placed,
+  18 textures, 5 spinners` in about 100 ms; the lower screen shows the textured level (checked with `adb shell screencap -d
+  <display id>`, which works for the lower display: ids from `dumpsys SurfaceFlinger --display-id`).
+- Spinners: the game keeps an `anime` point's param/speed in degrees (`CObjAnime::SetParam` does `PI * param / 180`) and
+  steps it once per game tick (60 / `mgFrameRate` a second); the baker converts to radians and the view turns the piece about
+  its own origin. The wheel model (`d01g06-m`) is a 320-wide disc, 120 thick, centred on its origin, so that is its pivot.
+  Checked on the Thor: two screenshots 20 s apart differ only around the wheels.
+- Roof cut-away (ROOF CUT / ROOF ON button, bottom right of a baked map): when a triangle lies over the player's spot (seen
+  from above, 60+ units above their feet) the player is under a roof, and every roof or ceiling face (|normal.y| > 0.25) above
+  that height is left out; walls stay. Checked on the Thor in the house interior `a01ia` (bed, rug and lanterns show) and under
+  the Channel Entrance plateau.
+- Not yet: dungeon floors (kit parts placed from the live floor), friendly area names.

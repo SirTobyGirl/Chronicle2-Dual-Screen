@@ -1,6 +1,7 @@
 #include "thor_bridge.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -15,6 +16,7 @@
 #include "gamedata.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "mglib.hpp"
 #include "map.hpp"
 #include "mapload.hpp"
 #include "mapparts.hpp"
@@ -24,6 +26,7 @@
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
 #include "sysmes.hpp"
+#include "thor_mapbake.hpp"
 #include "userdata.hpp"
 
 namespace thor {
@@ -256,6 +259,40 @@ bool SpectrumAllowed(CGameDataUsed *item) {
 
 } // namespace
 
+// What the weapon can be built up into, and how near it is (retail's IsBuildUp test, with the figures kept).
+static void FillBuilds(CGameDataUsed *item, WeaponCard &card) {
+    CDataWeapon *info = GetWeaponInfoData(item->item_no);
+    if (info == nullptr) {
+        return;
+    }
+    const WEAPON_USED &weapon = item->data.weapon;
+    card.have[0] = weapon.status[WEAPON_STAT_ATTACK];
+    for (int i = 0; i < 8; i++) {
+        card.have[i + 1] = weapon.attribute[i];
+    }
+    for (int i = 0; i < 3; i++) {
+        CDataWeapon *target = GetWeaponInfoData(info->buildup_weapon[i]);
+        if (target == nullptr) {
+            continue;
+        }
+        BuildOption option;
+        option.item_no = info->buildup_weapon[i];
+        if (const char *name = GetItemMessage(option.item_no)) {
+            option.name = name;
+        }
+        option.need[0] = 0.9f * target->status[WEAPON_STAT_ATTACK];
+        for (int k = 0; k < 8; k++) {
+            option.need[k + 1] = 0.9f * target->attribute[k];
+        }
+        option.stats_ok = true;
+        for (int k = 0; k < 9; k++) {
+            option.stats_ok = option.stats_ok && card.have[k] >= option.need[k];
+        }
+        option.monsters_ok = CheckBuildUpMonsterCondition(target) != 0;
+        card.builds.push_back(std::move(option));
+    }
+}
+
 WeaponsSnapshot ReadWeapons() {
     WeaponsSnapshot   out;
     CUserDataManager *user = GetUserDataMan();
@@ -278,6 +315,7 @@ WeaponsSnapshot ReadWeapons() {
         card.abs_max = static_cast<int>(item->data.weapon.abs.max);
         card.points_left = item->RemainFusion();
         item->GetStatusParam(card.param);
+        FillBuilds(item, card);
         return card;
     };
     for (int i = 0; i < 2; i++) {
@@ -369,6 +407,24 @@ bool FuseSphere(WeaponRef weapon, int sphere_bag) {
     return true;
 }
 
+bool BuildUpWeapon(WeaponRef weapon, int option) {
+    CGameDataUsed *item = WeaponPtr(weapon);
+    if (!CanAct() || !IsFusableWeapon(item)) {
+        CT_LOG_INFO(Menu, "thor: build up refused (not in play)");
+        return false;
+    }
+    WeaponCard card;
+    FillBuilds(item, card);
+    if (option < 0 || option >= static_cast<int>(card.builds.size()) || !card.builds[option].stats_ok || !card.builds[option].monsters_ok) {
+        CT_LOG_INFO(Menu, "thor: build up refused (conditions not met)");
+        return false;
+    }
+    const int old_no = item->item_no;
+    BuildUpWeaponTrans(item, card.builds[option].item_no);
+    CT_LOG_INFO(Menu, "thor: built weapon {} up into {}", old_no, item->item_no);
+    return true;
+}
+
 bool Spectrumize(int bag, int count) {
     CGameDataUsed *item = PlaceItem({false, bag});
     if (!CanAct() || !SpectrumAllowed(item) || count < 1 || count > SpectrumLimit(item)) {
@@ -400,6 +456,100 @@ bool Spectrumize(int bag, int count) {
     return true;
 }
 
+namespace {
+
+// A baked model's triangles, put into the world with the matrix, appended as textured triangles.
+void EmitBaked(std::vector<TownModel::Tri> &out, const mapbake::Model &model, const float m[12]) {
+    for (size_t i = 0; i + 2 < model.verts.size(); i += 3) {
+        TownModel::Tri tri;
+        float          p[3][3];
+        for (int k = 0; k < 3; k++) {
+            const mapbake::Vertex &v = model.verts[i + static_cast<size_t>(k)];
+            mapbake::Transform(m, v.x, v.y, v.z, p[k]);
+            tri.v[k * 3] = p[k][0];
+            tri.v[k * 3 + 1] = p[k][1];
+            tri.v[k * 3 + 2] = p[k][2];
+            tri.uv[k * 2] = v.u;
+            tri.uv[k * 2 + 1] = v.v;
+        }
+        const float ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2];
+        const float bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bz = p[2][2] - p[0][2];
+        const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+        const float up = length > 1.0e-6f ? std::fabs(ny) / length : 1.0f;
+        tri.wall = up < 0.5f;
+        tri.shade = static_cast<uint8_t>(std::clamp(150.0f + 105.0f * up, 0.0f, 255.0f));
+        out.push_back(tri);
+    }
+}
+
+// Rotation by euler angles as the scene files use them (Rz * Ry * Rx), 3x4.
+void EulerRotation(float rx, float ry, float rz, float out[12]) {
+    const float cx = std::cos(rx), sx = std::sin(rx), cy = std::cos(ry), sy = std::sin(ry), cz = std::cos(rz), sz = std::sin(rz);
+    const float m[12] = {cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx, 0, sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx, 0,
+                         -sy, cy * sx, cy * cx, 0};
+    std::memcpy(out, m, sizeof m);
+}
+
+// The baked model as the town view's triangles: the fixed pieces once, the turning ones remade each call.
+void ApplyBaked(TownModel &model, const std::shared_ptr<const mapbake::Baked> &baked) {
+    model.baked = baked;
+    model.tris.clear();
+    for (const mapbake::Placement &placement : baked->placements) {
+        for (const mapbake::Instance &instance : baked->parts[static_cast<size_t>(placement.part)].instances) {
+            if (instance.spinner >= 0) {
+                continue;
+            }
+            float m[12];
+            mapbake::Multiply(placement.m, instance.m, m);
+            EmitBaked(model.tris, baked->models[static_cast<size_t>(instance.model)], m);
+        }
+    }
+    model.fixed_tris = model.tris.size();
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (const TownModel::Tri &t : model.tris) {
+        for (int k = 0; k < 3; k++) {
+            for (int a = 0; a < 3; a++) {
+                lo[a] = std::min(lo[a], t.v[k * 3 + a]);
+                hi[a] = std::max(hi[a], t.v[k * 3 + a]);
+            }
+        }
+    }
+    for (int a = 0; a < 3; a++) {
+        model.min[a] = lo[a] < hi[a] ? lo[a] : 0.0f;
+        model.max[a] = lo[a] < hi[a] ? hi[a] : 0.0f;
+    }
+    model.valid = !model.tris.empty();
+    CT_LOG_INFO(Menu, "thor: town view uses the baked model of {} ({} triangles)", baked->map, model.fixed_tris);
+}
+
+void AppendSpinners(TownModel &model) {
+    // Game ticks since the map was drawn first, counted at the game's own rate (60 a second over the frames per tick).
+    static auto  last = std::chrono::steady_clock::now();
+    static float ticks = 0.0f;
+    const auto   now = std::chrono::steady_clock::now();
+    ticks += std::min(0.25f, std::chrono::duration<float>(now - last).count()) * 60.0f / static_cast<float>(std::max(1, mgFrameRate));
+    last = now;
+    model.tris.resize(model.fixed_tris);
+    const auto &baked = model.baked;
+    for (const mapbake::Placement &placement : baked->placements) {
+        for (const mapbake::Instance &instance : baked->parts[static_cast<size_t>(placement.part)].instances) {
+            if (instance.spinner < 0) {
+                continue;
+            }
+            const mapbake::Spinner &spin = baked->spinners[static_cast<size_t>(instance.spinner)];
+            float                   turn[12];
+            EulerRotation(spin.param[0] + spin.speed[0] * ticks, spin.param[1] + spin.speed[1] * ticks, spin.param[2] + spin.speed[2] * ticks, turn);
+            float local[12], world[12];
+            mapbake::Multiply(instance.m, turn, local);
+            mapbake::Multiply(placement.m, local, world);
+            EmitBaked(model.tris, baked->models[static_cast<size_t>(instance.model)], world);
+        }
+    }
+}
+
+} // namespace
+
 const TownModel &ReadTown() {
     static TownModel model;
     static CMap     *built_for = nullptr;
@@ -419,6 +569,8 @@ const TownModel &ReadTown() {
         built_parts = map->place_parts_num;
         model.tris.clear();
         model.marks.clear();
+        model.baked.reset();
+        model.fixed_tris = 0;
         model.valid = false;
         if (const char *name = scene->GetMapName(scene->active_map)) {
             model.name = name;
@@ -499,6 +651,13 @@ const TownModel &ReadTown() {
         }
         model.valid = !model.tris.empty();
         CT_LOG_INFO(Menu, "thor: town model of {}: {} triangles, {} marks", model.name, model.tris.size(), model.marks.size());
+    }
+    // The baked, textured model replaces the collision triangles once the worker thread has made it.
+    if (const auto baked = mapbake::Get(model.name); baked && !baked->placements.empty()) {
+        if (model.baked != baked) {
+            ApplyBaked(model, baked);
+        }
+        AppendSpinners(model);
     }
     if (CCharacter2 *chara = scene->GetCharacter(scene->player_chara)) {
         float position[4];

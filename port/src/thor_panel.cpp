@@ -65,7 +65,6 @@ constexpr Box   kGridPanel{30, 218, 1070, 582};
 constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
 constexpr Box   kHelp{40, 812, 940, 100};
 constexpr Box   kTrash{1000, 812, 200, 100};
-constexpr float kLongPress = 0.45f; // seconds a finger rests on an item before its menu opens
 // What the lower screen shows: the top screen's picture carried on below it, with the bar and its pages over it, or nothing
 // (a movie). A change waits until it has held for a moment, as the renderer remakes its raster for it.
 enum class Mode {
@@ -224,6 +223,31 @@ void Bar(const Box &box, float fraction, Rgb fill) {
              std::min(255, fill.b + 60), 150); // a sheen along the top, as the game's gauges have
     }
     Frame(box, 2, kGold.r, kGold.g, kGold.b);
+}
+
+// Where the finger went down and whether it is still down, so a button can show it is being pressed. A tap lights its button
+// for a moment after the finger lifts too, so a quick tap is seen.
+bool                                  g_finger = false;
+float                                 g_finger_x = 0, g_finger_y = 0, g_finger_dx = 0, g_finger_dy = 0;
+bool                                  g_finger_moved = false; // a drag, not a press
+std::chrono::steady_clock::time_point g_finger_up;
+float                                 g_up_x = 0, g_up_y = 0;
+bool                                  g_up_was_tap = false;
+
+bool Pressed(const Box &box) {
+    if (g_finger) {
+        return !g_finger_moved && box.Contains(g_finger_dx, g_finger_dy);
+    }
+    return g_up_was_tap && box.Contains(g_up_x, g_up_y) &&
+           std::chrono::duration<float>(std::chrono::steady_clock::now() - g_finger_up).count() < 0.22f;
+}
+
+// A bright wash over a button under the finger.
+void PressTint(const Box &box) {
+    if (Pressed(box)) {
+        Rect(box, 0xFF, 0xE6, 0x90, 110);
+        Frame(box, 4, 0xFF, 0xFF, 0xFF);
+    }
 }
 
 // Text at a design position; `size` is design units per font pixel.
@@ -394,6 +418,7 @@ struct Action {
         Discard,
         SetActive,    // from: the bag place
         RemoveActive, // from: the slot
+        BuildUp,      // weapon, count = the option
         Fuse,         // weapon, sphere_bag
         Spectrumize   // sphere_bag holds the bag place of the item, count how many
     };
@@ -429,6 +454,18 @@ constexpr float kSphereY = 84.0f, kSpectrumY = 494.0f;
 constexpr float kListSliderX = 1140.0f, kListSliderW = 64.0f;
 constexpr float kListH = kListRows * (kCardH + kListGap) - kListGap;
 constexpr Box   kDialog{170, 250, 900, 440};
+// Tapping the weapon at the spindle's centre opens its detail over the whole spindle: every stat against what the next weapon
+// asks for, the weapons it can be built up into, and the button to do it.
+constexpr Box kDetail{30, 81, 480, 820};
+
+Box DetailBack() { return {kDetail.x + kDetail.w - 140, kDetail.y + 10, 128, 56}; }
+
+Box DetailOption(int i) { return {kDetail.x + 16, kDetail.y + 568 + 58.0f * static_cast<float>(i), kDetail.w - 32, 52}; }
+
+Box DetailBuild() { return {kDetail.x + 16, kDetail.y + 748, kDetail.w - 32, 62}; }
+
+bool g_w_detail = false;
+int  g_w_build = 0; // the build-up option being looked at
 
 enum class WHit {
     None,
@@ -437,7 +474,8 @@ enum class WHit {
     Card,
     SphereSlider,
     SpectrumSlider,
-    Dialog
+    Dialog,
+    Detail
 };
 
 enum class Dialog {
@@ -445,7 +483,8 @@ enum class Dialog {
     Fuse,
     Blocked,
     Spectrum,
-    Discard
+    Discard,
+    BuildUp
 };
 
 WeaponsSnapshot g_ws;        // as last drawn
@@ -516,6 +555,9 @@ int ListFirstFromY(float y0, int total, int first, float y) {
 }
 
 int WeaponAt(float x, float y) {
+    if (g_w_detail) {
+        return g_w_sel < static_cast<int>(g_ws.weapons.size()) && kDetail.Contains(x, y) ? g_w_sel : -1;
+    }
     for (int offset = -2; offset <= 2; offset++) {
         const int index = g_w_sel + offset;
         if (index >= 0 && index < static_cast<int>(g_ws.weapons.size()) && SpindleBox(offset).Contains(x, y)) {
@@ -537,15 +579,14 @@ Box CountButton(int which) {
 void CloseDialog() { g_dialog = Dialog::None; }
 
 // The long-press menu of an item: what retail's item menu would offer on confirm.
-bool                                  g_menu_open = false;
-Place                                 g_menu_place;
-std::string                           g_menu_name;
-int                                   g_menu_item_no = 0;
-int                                   g_menu_count = 0;
-Box                                   g_menu_box{0, 0, 0, 0};
-std::vector<ItemCommand>              g_menu;
-constexpr float                       kMenuRowH = 74.0f, kMenuW = 400.0f, kMenuHead = 70.0f;
-std::chrono::steady_clock::time_point g_down_time;
+bool                     g_menu_open = false;
+Place                    g_menu_place;
+std::string              g_menu_name;
+int                      g_menu_item_no = 0;
+int                      g_menu_count = 0;
+Box                      g_menu_box{0, 0, 0, 0};
+std::vector<ItemCommand> g_menu;
+constexpr float          kMenuRowH = 74.0f, kMenuW = 400.0f, kMenuHead = 70.0f;
 
 Box MenuRow(int i) { return {g_menu_box.x + 10, g_menu_box.y + kMenuHead + kMenuRowH * static_cast<float>(i), g_menu_box.w - 20, kMenuRowH - 6}; }
 
@@ -633,7 +674,11 @@ void DialogTap(float x, float y, bool live) {
     }
     if (DialogButton(1).Contains(x, y) && live) {
         Action action;
-        if (g_dialog == Dialog::Fuse) {
+        if (g_dialog == Dialog::BuildUp) {
+            action.kind = Action::Kind::BuildUp;
+            action.weapon = g_d_weapon;
+            action.count = g_d_count;
+        } else if (g_dialog == Dialog::Fuse) {
             action.kind = Action::Kind::Fuse;
             action.weapon = g_d_weapon;
             action.bag = g_d_bag;
@@ -679,6 +724,8 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
         } else if (const int card = ListAt(kSpectrumY, g_spectrum_first, item_total, x, y); card >= 0) {
             g_whit = WHit::Card;
             g_w_src = card;
+        } else if (g_w_detail && kDetail.Contains(x, y)) {
+            g_whit = WHit::Detail;
         } else if (WeaponAt(x, y) >= 0 || (x < kSpindleX + kSpindleW + 20 && y > 60)) {
             g_whit = WHit::Spindle;
         }
@@ -731,11 +778,39 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
             case WHit::Spindle:
                 if (std::hypot(x - g_w_down_x, y - g_w_down_y) < kDragStart || std::fabs(g_w_spin) < kDragStart) {
                     const int index = WeaponAt(x, y);
-                    if (index >= 0) {
+                    if (index >= 0 && index == g_w_sel) {
+                        g_w_detail = true; // a tap on the centre weapon opens its stats and build-up
+                        g_w_build = 0;
+                    } else if (index >= 0) {
                         g_w_sel = index; // a tap on a neighbour turns it to the centre
                     }
                 }
                 break;
+            case WHit::Detail: {
+                if (std::hypot(x - g_w_down_x, y - g_w_down_y) >= kDragStart || g_w_sel >= static_cast<int>(g_ws.weapons.size())) {
+                    break;
+                }
+                const WeaponCard &card = g_ws.weapons[g_w_sel];
+                if (DetailBack().Contains(x, y)) {
+                    g_w_detail = false;
+                    break;
+                }
+                for (int i = 0; i < static_cast<int>(card.builds.size()); i++) {
+                    if (DetailOption(i).Contains(x, y)) {
+                        g_w_build = i;
+                    }
+                }
+                if (DetailBuild().Contains(x, y) && live && g_w_build < static_cast<int>(card.builds.size()) &&
+                    card.builds[g_w_build].stats_ok && card.builds[g_w_build].monsters_ok) {
+                    g_d_weapon = card.ref;
+                    g_d_count = g_w_build;
+                    g_d_name = card.name;
+                    g_d_name2 = card.builds[g_w_build].name;
+                    g_d_item_no = card.builds[g_w_build].item_no;
+                    g_dialog = Dialog::BuildUp;
+                }
+                break;
+            }
             case WHit::Sphere:
                 if (g_w_drag) {
                     const int weapon = WeaponAt(x, y);
@@ -784,7 +859,9 @@ constexpr Box kZoomOut{1120, 110, 80, 70};
 constexpr Box kViewReset{1030, 190, 170, 56};
 
 constexpr Box kFlatToggle{1030, 846, 170, 56};
-bool          g_map_flat = false; // the dungeon map as the flat grid
+bool          g_map_flat = false;   // the dungeon map as the flat grid
+bool          g_roof_cut = true;    // a baked map: whatever is over the player's head is left out
+bool          g_view_baked = false; // the view on show is a baked map
 
 float g_view_yaw = 0.0f;
 float g_view_pitch = 1.0f; // from the horizontal; pi/2 looks straight down
@@ -824,6 +901,8 @@ bool TownTouch(int action, float x, float y) {
     if (action == 1 && !g_view_drag) {
         if (kFlatToggle.Contains(x, y) && kFlatToggle.Contains(g_view_down_x, g_view_down_y) && InDungeon()) {
             g_map_flat = !g_map_flat;
+        } else if (kFlatToggle.Contains(x, y) && kFlatToggle.Contains(g_view_down_x, g_view_down_y) && g_view_baked) {
+            g_roof_cut = !g_roof_cut;
         } else if (kZoomIn.Contains(x, y)) {
             g_view_zoom = std::min(12.0f, g_view_zoom * 1.4f);
         } else if (kZoomOut.Contains(x, y)) {
@@ -854,6 +933,22 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         }
         float x = 0, y = 0;
         ToDesign(event, x, y);
+        if (event.action == 0) {
+            g_finger = true;
+            g_finger_moved = false;
+            g_finger_dx = g_finger_x = x;
+            g_finger_dy = g_finger_y = y;
+        } else if (event.action == 2) {
+            g_finger_x = x;
+            g_finger_y = y;
+            g_finger_moved = g_finger_moved || std::hypot(x - g_finger_dx, y - g_finger_dy) > kDragStart;
+        } else {
+            g_up_was_tap = event.action == 1 && !g_finger_moved;
+            g_up_x = g_finger_dx;
+            g_up_y = g_finger_dy;
+            g_finger_up = std::chrono::steady_clock::now();
+            g_finger = false;
+        }
         if (g_dialog != Dialog::None && TabAt(x, y) < 0 && y < kBar.y) {
             if (event.action == 1) {
                 DialogTap(x, y, items_live); // a dialog takes the touch (the tab buttons still work)
@@ -897,7 +992,6 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                 g_src = place;
                 g_down_x = x;
                 g_down_y = y;
-                g_down_time = std::chrono::steady_clock::now();
             }
         } else if (event.action == 2) {
             if (g_hit == Hit::Slider) {
@@ -916,6 +1010,7 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     CloseDialog();
                     CloseMenu();
                     g_w_active = false;
+                    g_w_detail = false;
                 }
             } else if (g_hit == Hit::Slider) {
                 // already followed the finger
@@ -930,21 +1025,16 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                 } else if (g_src.active) {
                     g_actions.push_back({Action::Kind::Use, g_src, {}}); // a tap on an active slot uses it
                 } else {
-                    g_selected = g_src; // a tap on a bag cell shows its name
+                    g_selected = g_src; // a tap on a bag cell shows its name, and opens its menu
+                    if (g_page == kPageItems && g_dialog == Dialog::None && Filled(now, g_src)) {
+                        OpenMenu(g_src, now.bag[g_src.index], CellBox(g_src.index));
+                    }
                 }
             }
             Reset();
         } else {
             Reset();
         }
-    }
-
-    // A finger resting on a bag item opens its menu: what the item menu's confirm would bring up.
-    if (g_hit == Hit::Place && !g_dragging && !g_src.active && g_page == kPageItems && !g_menu_open && g_dialog == Dialog::None &&
-        Filled(now, g_src) && std::chrono::duration<float>(std::chrono::steady_clock::now() - g_down_time).count() >= kLongPress) {
-        OpenMenu(g_src, now.bag[g_src.index], CellBox(g_src.index));
-        g_selected = g_src;
-        Reset();
     }
 
     // An item held at the top or bottom edge of the grid scrolls it, a row every so often once it has rested there a moment.
@@ -983,6 +1073,9 @@ void ProcessTick() {
                 break;
             case Action::Kind::Discard:
                 DiscardItem(action.from);
+                break;
+            case Action::Kind::BuildUp:
+                BuildUpWeapon(action.weapon, action.count);
                 break;
             case Action::Kind::Fuse:
                 FuseSphere(action.weapon, action.bag);
@@ -1094,6 +1187,9 @@ void DrawSlotButton(const Box &box, const Snapshot::ActiveSlot &slot, Place plac
     const bool held = g_hit == Hit::Place && g_src.active == place.active && g_src.index == place.index;
     const bool chosen = place.index == now.selected;
     Rect(box, kPlate.r, kPlate.g, kPlate.b, held && g_dragging ? 90 : 190);
+    if (!dim && !g_dragging) {
+        PressTint(box);
+    }
     const Rgb edge = chosen ? kGoldBright : kGoldDim;
     Frame(box, chosen ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
     if (slot.filled && !(held && g_dragging)) {
@@ -1116,6 +1212,9 @@ void DrawBar(const Snapshot &now) {
         const bool open = g_page == i;
         const bool pressed = g_hit == Hit::Tab && g_tab_src == i;
         Rect(box, open ? 0x5A : kPlate.r, open ? 0x3A : kPlate.g, open ? 0x1C : kPlate.b, pressed ? 120 : 220);
+        if (kTabUsable[i]) {
+            PressTint(box);
+        }
         const Rgb edge = open ? kGoldBright : kGoldDim;
         Frame(box, open ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
         const float width = 12.0f * static_cast<float>(std::strlen(kTabName[i]));
@@ -1145,7 +1244,7 @@ void DashedFrame(const Box &box, float t, uint8_t r, uint8_t g, uint8_t b) {
     }
 }
 
-// The long-press menu: the item's name over its commands.
+// The item menu: the item's name over its commands.
 void DrawItemMenu(bool live) {
     if (!g_menu_open) {
         return;
@@ -1163,6 +1262,9 @@ void DrawItemMenu(bool live) {
         const Box  row = MenuRow(i);
         const bool on = g_menu[i].enabled && live;
         Rect(row, kPlate.r, kPlate.g, kPlate.b, 230);
+        if (on) {
+            PressTint(row);
+        }
         Frame(row, 3, on ? kGoldBright.r : kGoldDim.r, on ? kGoldBright.g : kGoldDim.g, on ? kGoldBright.b : kGoldDim.b);
         Text(g_menu[i].label.c_str(), row.x + 20, row.y + row.h / 2 - 10, 3);
         if (!on) {
@@ -1234,6 +1336,9 @@ void DrawItemsPage(const Snapshot &now) {
         if (selected) {
             DashedFrame(box, 3.0f, 0xA8, 0xE8, 0xFF);
         }
+        if (slot.filled && !g_menu_open) {
+            PressTint(box);
+        }
         if (!slot.filled || (held && g_dragging)) {
             continue;
         }
@@ -1294,7 +1399,7 @@ void DrawItemsPage(const Snapshot &now) {
             }
         }
     } else {
-        Text("HOLD AN ITEM FOR ITS MENU", kHelp.x + 20, kHelp.y + 38, 3);
+        Text("TAP AN ITEM FOR ITS MENU", kHelp.x + 20, kHelp.y + 38, 3);
     }
 
     // The trash: drop an item here to throw it away (only what the item menu would let you throw away).
@@ -1313,16 +1418,32 @@ void DrawTownView(const TownModel &town) {
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
     const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
-    auto                      Logical = [&](float x, float y, uint8_t r, uint8_t g, uint8_t b) {
+    auto                      Logical = [&](float x, float y, uint8_t r, uint8_t g, uint8_t b, float u = 0.0f, float v = 0.0f) {
         return gfx::Vertex2D{
             (x * sx - m.offset_x) / m.scale_x,
             (y * sy - m.offset_y) / m.scale_y,
             0.0f,
-            0.0f,
-            0.0f,
+            u,
+            v,
             {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), 0x80}
         };
     };
+
+    // A baked model draws from its atlas, made into a texture the first time and when the model changes.
+    static gfx::TextureHandle          atlas_texture = gfx::kNullTexture;
+    static const thor::mapbake::Baked *atlas_for = nullptr;
+    if (town.baked && atlas_for != town.baked.get()) {
+        atlas_for = town.baked.get();
+        gfx::TextureDesc desc;
+        desc.width = desc.logical_width = town.baked->atlas_size;
+        desc.height = desc.logical_height = town.baked->atlas_size;
+        atlas_texture = gfx::CreateTexture(desc);
+        if (atlas_texture != gfx::kNullTexture) {
+            gfx::UpdateTextureNow(atlas_texture, 0, 0, 0, town.baked->atlas_size, town.baked->atlas_size, town.baked->atlas.data());
+        }
+    }
+    const bool  textured = town.baked && atlas_texture != gfx::kNullTexture;
+    const float atlas_size = town.baked ? static_cast<float>(town.baked->atlas_size) : 1.0f;
 
     Rect(kTownView, 0x10, 0x14, 0x18);
 
@@ -1338,6 +1459,7 @@ void DrawTownView(const TownModel &town) {
 
     struct P {
         float x, y, depth;
+        float u = 0, v = 0;
     };
 
     auto Project = [&](float wx, float wy, float wz) {
@@ -1358,9 +1480,34 @@ void DrawTownView(const TownModel &town) {
     }
     constexpr int kBins = 384;
 
+    // Standing under a roof or a ceiling, the map leaves out everything from that height up, so the inside shows.
+    float cut_y = 1e30f;
+    g_view_baked = textured;
+    if (textured && g_roof_cut) {
+        const float px = town.player[0], py = town.player[1], pz = town.player[2];
+        for (const TownModel::Tri &t : town.tris) {
+            const float cy3 = (t.v[1] + t.v[4] + t.v[7]) / 3.0f;
+            if (cy3 < py + 60.0f || cy3 >= cut_y) {
+                continue;
+            }
+            // Is the player's spot, seen from above, inside this triangle?
+            auto        Side = [&](int a, int b) { return (t.v[b * 3] - t.v[a * 3]) * (pz - t.v[a * 3 + 2]) - (t.v[b * 3 + 2] - t.v[a * 3 + 2]) * (px - t.v[a * 3]); };
+            const float s0 = Side(0, 1), s1 = Side(1, 2), s2 = Side(2, 0);
+            if ((s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0)) {
+                cut_y = cy3;
+            }
+        }
+    }
+
     struct Item {
         uint32_t tri;
         P        a, b, c;
+    };
+
+    auto WithUv = [](P p, float u, float v) {
+        p.u = u;
+        p.v = v;
+        return p;
     };
 
     static std::vector<std::vector<Item>> bins(kBins);
@@ -1370,12 +1517,22 @@ void DrawTownView(const TownModel &town) {
     const float x0 = kTownView.x, x1 = kTownView.x + kTownView.w, y0 = kTownView.y, y1 = kTownView.y + kTownView.h;
     for (uint32_t i = 0; i < town.tris.size(); i++) {
         const TownModel::Tri &t = town.tris[i];
-        const P               a = Project(t.v[0], t.v[1], t.v[2]);
-        const P               b = Project(t.v[3], t.v[4], t.v[5]);
-        const P               c = Project(t.v[6], t.v[7], t.v[8]);
+        const P               a = WithUv(Project(t.v[0], t.v[1], t.v[2]), t.uv[0] * atlas_size, t.uv[1] * atlas_size);
+        const P               b = WithUv(Project(t.v[3], t.v[4], t.v[5]), t.uv[2] * atlas_size, t.uv[3] * atlas_size);
+        const P               c = WithUv(Project(t.v[6], t.v[7], t.v[8]), t.uv[4] * atlas_size, t.uv[5] * atlas_size);
         if ((a.x < x0 && b.x < x0 && c.x < x0) || (a.x > x1 && b.x > x1 && c.x > x1) || (a.y < y0 && b.y < y0 && c.y < y0) ||
             (a.y > y1 && b.y > y1 && c.y > y1)) {
             continue;
+        }
+        if (cut_y < 1.0e29f && (t.v[1] + t.v[4] + t.v[7]) / 3.0f > town.player[1] + 60.0f) {
+            // Under a roof: the roof and ceiling faces over the player's head are left out; the walls stay.
+            const float ax = t.v[3] - t.v[0], ay = t.v[4] - t.v[1], az = t.v[5] - t.v[2];
+            const float bx = t.v[6] - t.v[0], by = t.v[7] - t.v[1], bz = t.v[8] - t.v[2];
+            const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+            const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (length > 1.0e-6f && std::fabs(ny) / length > 0.25f) {
+                continue;
+            }
         }
         const float depth = (a.depth + b.depth + c.depth) / 3.0f;
         const int   bin = std::clamp(static_cast<int>((depth - dmin) / std::max(1.0f, dmax - dmin) * (kBins - 1)), 0, kBins - 1);
@@ -1386,8 +1543,13 @@ void DrawTownView(const TownModel &town) {
     std::vector<gfx::Vertex2D> out;
     auto                       Flush = [&]() {
         if (!out.empty()) {
-            gfx::DrawState state;
-            gfx::Draw2D(gfx::Primitive::Triangles, out, {}, state);
+            gfx::DrawState      state;
+            gfx::TextureBinding binding;
+            if (textured) {
+                binding.texture = atlas_texture;
+                state.blend = true;
+            }
+            gfx::Draw2D(gfx::Primitive::Triangles, out, binding, state);
             out.clear();
         }
     };
@@ -1402,7 +1564,7 @@ void DrawTownView(const TownModel &town) {
             const bool prev_in = (edge % 2 == 0) ? Value(prev) >= limit : Value(prev) <= limit;
             if (cur_in != prev_in) {
                 const float k = (limit - Value(prev)) / (Value(cur) - Value(prev));
-                result.push_back({prev.x + (cur.x - prev.x) * k, prev.y + (cur.y - prev.y) * k, 0});
+                result.push_back({prev.x + (cur.x - prev.x) * k, prev.y + (cur.y - prev.y) * k, 0, prev.u + (cur.u - prev.u) * k, prev.v + (cur.v - prev.v) * k});
             }
             if (cur_in) {
                 result.push_back(cur);
@@ -1444,10 +1606,13 @@ void DrawTownView(const TownModel &town) {
                 g = static_cast<uint8_t>(std::min(255.0f, 142.0f * k * lift));
                 b = static_cast<uint8_t>(std::min(255.0f, 116.0f * k * lift));
             }
+            if (textured) {
+                r = g = b = t.shade;
+            }
             for (size_t i = 1; i + 1 < poly.size(); i++) {
-                out.push_back(Logical(poly[0].x, poly[0].y, r, g, b));
-                out.push_back(Logical(poly[i].x, poly[i].y, r, g, b));
-                out.push_back(Logical(poly[i + 1].x, poly[i + 1].y, r, g, b));
+                out.push_back(Logical(poly[0].x, poly[0].y, r, g, b, poly[0].u, poly[0].v));
+                out.push_back(Logical(poly[i].x, poly[i].y, r, g, b, poly[i].u, poly[i].v));
+                out.push_back(Logical(poly[i + 1].x, poly[i + 1].y, r, g, b, poly[i + 1].u, poly[i + 1].v));
             }
             if (out.size() > 30000) {
                 Flush();
@@ -1518,10 +1683,14 @@ void DrawTownView(const TownModel &town) {
              {kViewReset, "RESET"}
     }) {
         Rect(entry.first, kPlate.r, kPlate.g, kPlate.b, 220);
+        PressTint(entry.first);
         Frame(entry.first, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b);
         Text(entry.second, entry.first.x + entry.first.w / 2 - 9.0f * static_cast<float>(std::strlen(entry.second)), entry.first.y + entry.first.h / 2 - 10, 3);
     }
     Text("DRAG TO TURN", kTownView.x + 14, kTownView.y + kTownView.h - 34, 2);
+    if (textured) {
+        DrawButton(kFlatToggle, g_roof_cut ? "ROOF CUT" : "ROOF ON", true);
+    }
 }
 
 // The floor map, drawn from the automap grid: the cells the game's mini map has revealed, with their walls, the healing
@@ -1669,6 +1838,7 @@ void DrawMapPage(const Snapshot &now) {
 void DrawWeaponCard(const WeaponCard &weapon, const Box &box, int offset, bool target) {
     const uint8_t fade = offset == 0 ? 220 : (std::abs(offset) == 1 ? 170 : 110);
     Rect(box, kPlate.r, kPlate.g, kPlate.b, fade);
+    PressTint(box);
     const Rgb edge = target ? Rgb{0xFF, 0xFF, 0xFF} : (offset == 0 ? kGoldBright : kGoldDim);
     Frame(box, offset == 0 || target ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
     char        line[96];
@@ -1711,8 +1881,130 @@ void DrawWeaponCard(const WeaponCard &weapon, const Box &box, int offset, bool t
     }
 }
 
-void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted) {
+// How much each synthsphere, in the sorted list, closes the gap to the chosen build-up (negative: no build-up is being looked at).
+std::vector<int>          g_gain;
+std::vector<const char *> g_gain_stat;
+
+// The build-up being worked towards: the open detail's chosen option, or null.
+const BuildOption *Goal() {
+    if (!g_w_detail || g_w_sel >= static_cast<int>(g_ws.weapons.size())) {
+        return nullptr;
+    }
+    const WeaponCard &card = g_ws.weapons[g_w_sel];
+    return g_w_build >= 0 && g_w_build < static_cast<int>(card.builds.size()) ? &card.builds[g_w_build] : nullptr;
+}
+
+// Puts the synthspheres that bring the weapon nearest the goal first. The tags show what each one gives.
+void ArrangeSpheres() {
+    g_gain.assign(g_ws.spheres.size(), -1);
+    g_gain_stat.assign(g_ws.spheres.size(), "");
+    const BuildOption *goal = Goal();
+    if (goal == nullptr) {
+        return;
+    }
+    const WeaponCard &card = g_ws.weapons[g_w_sel];
+
+    struct Scored {
+        SphereCard  sphere;
+        int         gain;
+        const char *stat;
+    };
+
+    std::vector<Scored> scored;
+    for (const SphereCard &sphere : g_ws.spheres) {
+        int         gain = 0, best = 0;
+        const char *stat = "";
+        for (int k = 0; k < 9; k++) {
+            const int   index = k == 0 ? 0 : k + 1;
+            const float short_by = std::ceil(goal->need[k] - card.have[k]);
+            const int   give = short_by > 0.0f ? std::min(static_cast<int>(short_by), std::max(0, static_cast<int>(sphere.param[index]))) : 0;
+            gain += give;
+            if (give > best) {
+                best = give;
+                stat = kParamName[index];
+            }
+        }
+        scored.push_back({sphere, gain, stat});
+    }
+    std::stable_sort(scored.begin(), scored.end(), [](const Scored &a, const Scored &b) { return a.gain > b.gain; });
+    for (size_t i = 0; i < scored.size(); i++) {
+        g_ws.spheres[i] = scored[i].sphere;
+        g_gain[i] = scored[i].gain;
+        g_gain_stat[i] = scored[i].stat;
+    }
+}
+
+// The open weapon: its gauges, every stat against what the chosen build-up asks for, and the build-ups on offer.
+void DrawWeaponDetail(const WeaponCard &weapon, bool live) {
+    const Box &box = kDetail;
+    Plate(box, kGoldBright, 235);
+    char line[96];
+    Icon(weapon.item_no, box.x + 14, box.y + 8, 76);
+    std::snprintf(line, sizeof line, "%.14s", weapon.name.c_str());
+    Text(line, box.x + 100, box.y + 14, 3);
+    std::snprintf(line, sizeof line, "LV %d%s", weapon.level, weapon.ref.equipped ? "  EQUIPPED" : "");
+    Text(line, box.x + 100, box.y + 52, 2);
+    DrawButton(DetailBack(), "BACK", true);
+    const Box whp{box.x + 16, box.y + 100, box.w - 32, 24};
+    Bar(whp, weapon.whp_max > 0 ? static_cast<float>(weapon.whp) / static_cast<float>(weapon.whp_max) : 0.0f, {0xD8, 0x3A, 0x32});
+    std::snprintf(line, sizeof line, "WHP %d/%d", weapon.whp, weapon.whp_max);
+    Text(line, whp.x + 8, whp.y + 4, 2);
+    const Box abs_bar{box.x + 16, box.y + 130, box.w - 32, 24};
+    Bar(abs_bar, weapon.abs_max > 0 ? static_cast<float>(weapon.abs) / static_cast<float>(weapon.abs_max) : 0.0f, {0x3E, 0x8C, 0xE6});
+    std::snprintf(line, sizeof line, "ABS %d/%d", weapon.abs, weapon.abs_max);
+    Text(line, abs_bar.x + 8, abs_bar.y + 4, 2);
+    std::snprintf(line, sizeof line, "SYNTH POINTS LEFT %d", weapon.points_left);
+    Text(line, box.x + 16, box.y + 168, 3);
+
+    const BuildOption *goal = Goal();
+    Text(goal != nullptr ? "STAT   HAVE / NEEDED" : "STAT   HAVE", box.x + 16, box.y + 208, 2);
+    float row_y = box.y + 232;
+    for (int k = 0; k < 9; k++) {
+        const float have = weapon.have[k];
+        const float need = goal != nullptr ? goal->need[k] : 0.0f;
+        if (have < 0.5f && need < 0.5f) {
+            continue;
+        }
+        const bool met = have >= need;
+        const Box  bar{box.x + 16, row_y, box.w - 32, 26};
+        Bar(bar, need > 0.0f ? have / need : 1.0f, met ? Rgb{0x4C, 0xB0, 0x50} : Rgb{0xE0, 0x8A, 0x2A});
+        const char *name = kParamName[k == 0 ? 0 : k + 1];
+        if (goal != nullptr && need > 0.0f) {
+            std::snprintf(line, sizeof line, "%s  %d / %d%s", name, static_cast<int>(have), static_cast<int>(std::ceil(need)), met ? "" : "  LOW");
+        } else {
+            std::snprintf(line, sizeof line, "%s  %d", name, static_cast<int>(have));
+        }
+        Text(line, bar.x + 8, bar.y + 5, 2);
+        row_y += 32;
+    }
+    if (weapon.builds.empty()) {
+        Text("THIS WEAPON HAS NO BUILD UP", box.x + 16, box.y + 580, 2);
+        return;
+    }
+    Text("BUILD UP INTO", box.x + 16, box.y + 542, 2);
+    for (int i = 0; i < static_cast<int>(weapon.builds.size()); i++) {
+        const BuildOption &option = weapon.builds[i];
+        const Box          row = DetailOption(i);
+        Rect(row, kPlate.r, kPlate.g, kPlate.b, 230);
+        PressTint(row);
+        const Rgb edge = i == g_w_build ? kGoldBright : kGoldDim;
+        Frame(row, i == g_w_build ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+        std::snprintf(line, sizeof line, "%.17s", option.name.c_str());
+        Text(line, row.x + 12, row.y + 16, 3);
+        const bool  ready = option.stats_ok && option.monsters_ok;
+        const char *state = ready ? "READY" : (!option.stats_ok ? "STATS" : "ENEMIES");
+        Text(state, row.x + row.w - 12.0f * static_cast<float>(std::strlen(state)) - 12, row.y + 18, 2);
+    }
+    const BuildOption &chosen = weapon.builds[std::clamp(g_w_build, 0, static_cast<int>(weapon.builds.size()) - 1)];
+    DrawButton(DetailBuild(), chosen.stats_ok && chosen.monsters_ok ? "BUILD UP" : (chosen.stats_ok ? "DEFEAT ITS ENEMIES FIRST" : "STATS TOO LOW"),
+               live && chosen.stats_ok && chosen.monsters_ok);
+}
+
+void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, int gain = -1, const char *stat = "") {
     Rect(box, kPlate.r, kPlate.g, kPlate.b, lifted ? 90 : 170);
+    if (!lifted) {
+        PressTint(box);
+    }
     const Rgb edge = sphere.newest ? kGoldBright : kGoldDim;
     Frame(box, sphere.newest ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
     if (lifted) {
@@ -1726,13 +2018,22 @@ void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted) {
     Text(line, text_x, box.y + 12, 2);
     std::snprintf(line, sizeof line, "POINTS %d  ATK %d", sphere.cost, sphere.param[0]);
     Text(line, text_x, box.y + 38, 2);
-    if (sphere.newest) {
+    if (gain > 0) {
+        std::snprintf(line, sizeof line, "HELPS +%d %s", gain, stat);
+        Text(line, text_x, box.y + 60, 2);
+    } else if (sphere.newest) {
         Text("NEW", text_x, box.y + 60, 2);
+    }
+    if (gain == 0) {
+        Rect(box, 0, 0, 0, 110); // it does nothing towards the chosen build-up
     }
 }
 
 void DrawSpectrumCard(const SpectrumCard &card, const Box &box) {
     Rect(box, kPlate.r, kPlate.g, kPlate.b, 170);
+    if (card.allowed) {
+        PressTint(box);
+    }
     Frame(box, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
     char        line[64];
     const bool  has_icon = Icon(card.item_no, box.x + 8, box.y + 10, 64);
@@ -1763,6 +2064,9 @@ void DrawListSlider(float y0, int total, int first) {
 
 void DrawButton(const Box &box, const char *label, bool enabled) {
     Rect(box, kPlate.r, kPlate.g, kPlate.b, 230);
+    if (enabled) {
+        PressTint(box);
+    }
     const Rgb edge = enabled ? kGoldBright : kGoldDim;
     Frame(box, 3, edge.r, edge.g, edge.b);
     const float width = 6.0f * 3 * static_cast<float>(std::strlen(label));
@@ -1783,6 +2087,10 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
     g_sphere_first = std::clamp(g_sphere_first, 0, ListMaxFirst(static_cast<int>(g_ws.spheres.size())));
     g_spectrum_first = std::clamp(g_spectrum_first, 0, ListMaxFirst(static_cast<int>(g_ws.items.size())));
 
+    if (g_w_detail && g_w_sel >= weapons) {
+        g_w_detail = false;
+    }
+    ArrangeSpheres();
     char line[64];
     std::snprintf(line, sizeof line, "%s'S WEAPONS", g_ws.character == 1 ? "MONICA" : "MAX");
     Text(line, 40, 28, 4);
@@ -1791,14 +2099,22 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
     }
     const bool dragging_sphere = g_w_drag && g_whit == WHit::Sphere;
     const int  over = dragging_sphere ? WeaponAt(g_x, g_y) : -1;
-    for (int offset = -2; offset <= 2; offset++) {
+    if (g_w_detail) {
+        DrawWeaponDetail(g_ws.weapons[g_w_sel], live);
+    }
+    for (int offset = -2; offset <= 2 && !g_w_detail; offset++) {
         const int index = g_w_sel + offset;
         if (index >= 0 && index < weapons) {
             DrawWeaponCard(g_ws.weapons[index], SpindleBox(offset), offset, index == over);
         }
     }
 
-    Text("SYNTHSPHERES", kListX, 44, 3);
+    if (const BuildOption *goal = Goal()) {
+        std::snprintf(line, sizeof line, "BEST FOR %.16s FIRST", goal->name.c_str());
+        Text(line, kListX, 44, 3);
+    } else {
+        Text("SYNTHSPHERES", kListX, 44, 3);
+    }
     const int spheres = static_cast<int>(g_ws.spheres.size());
     if (spheres == 0) {
         Text("NONE YET - SPECTRUMIZE AN ITEM BELOW", kListX, kSphereY + 20, 2);
@@ -1808,7 +2124,7 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
         if (row < 0 || row >= kListRows) {
             continue;
         }
-        DrawSphereCard(g_ws.spheres[i], ListCell(kSphereY, i, g_sphere_first), dragging_sphere && g_w_src == i);
+        DrawSphereCard(g_ws.spheres[i], ListCell(kSphereY, i, g_sphere_first), dragging_sphere && g_w_src == i, g_gain[i], g_gain_stat[i]);
     }
     DrawListSlider(kSphereY, spheres, g_sphere_first);
 
@@ -1868,6 +2184,16 @@ void DrawDialog(bool live) {
         }
         DrawButton(DialogButton(0), "CANCEL", true);
         DrawButton(DialogButton(1), "SYNTHESIZE", live);
+    } else if (g_dialog == Dialog::BuildUp) {
+        Text("BUILD UP?", tx, kDialog.y + 36, 4);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
+        Text(line, tx + 90, kDialog.y + 100, 3);
+        std::snprintf(line, sizeof line, "BECOMES %.30s", g_d_name2.c_str());
+        Text(line, tx + 90, kDialog.y + 136, 3);
+        Text("ITS LEVEL STARTS OVER. THE MODEL CHANGES WHEN IT IS NEXT EQUIPPED.", tx, kDialog.y + 210, 2);
+        DrawButton(DialogButton(0), "CANCEL", true);
+        DrawButton(DialogButton(1), "BUILD UP", live);
     } else if (g_dialog == Dialog::Discard) {
         Text("THROW AWAY?", tx, kDialog.y + 36, 4);
         Icon(g_d_item_no, tx, kDialog.y + 110, 72);

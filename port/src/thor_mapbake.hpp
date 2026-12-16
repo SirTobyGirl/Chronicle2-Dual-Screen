@@ -1,0 +1,80 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+// The lower screen's 3D map: a small textured model of a map, made on the device from the game's own converted data
+// (the user's disc). Nothing here is shipped: the pieces are read from the data the app already holds, put where the map's
+// scene file places them, and their textures shrunk into one atlas. Ported from scripts/bake_map.py (the prototype that
+// shows the result as a picture on the PC); the file format that script writes is not used on the device, the model is made
+// in memory on a worker thread.
+namespace thor::mapbake {
+
+struct Vertex {
+    float x, y, z;
+    float u, v; // 0..1 across the atlas
+};
+
+struct Model {
+    std::vector<Vertex> verts; // three per triangle
+};
+
+struct Instance {
+    int   model = 0;
+    int   spinner = -1; // index into Baked::spinners, or -1
+    float m[12] = {};   // 3x4, row-major: the instance's own placement inside its part
+};
+
+struct Part {
+    std::string           name;
+    std::vector<Instance> instances;
+};
+
+struct Placement {
+    int   part = 0;
+    float m[12] = {};
+};
+
+// A piece the scene turns: its euler angles (radians) are param at the start and grow by speed every game tick, as the
+// game's own CObjAnime loop mode does.
+struct Spinner {
+    float param[3] = {0, 0, 0};
+    float speed[3] = {0, 0, 0};
+};
+
+struct Mark {
+    enum Kind {
+        Exit,
+        Ladder,
+        Other
+    } kind = Other;
+
+    float       x = 0, y = 0, z = 0;
+    std::string name;
+};
+
+struct Baked {
+    std::string            map;
+    std::vector<Model>     models;
+    std::vector<Part>      parts;
+    std::vector<Placement> placements; // a fixed map's; a dungeon floor has none (the game places its parts)
+    std::vector<Spinner>   spinners;
+    std::vector<Mark>      marks;
+    uint32_t               atlas_size = 0;
+    std::vector<uint8_t>   atlas; // RGBA8, atlas_size squared
+
+    int PartIndex(const std::string &name) const;
+};
+
+// Asks for the map's model to be made, if it has not been. Returns it once it is ready, null while it is being made or if it
+// could not be (a map without a scene file). Cheap to call every frame.
+std::shared_ptr<const Baked> Get(const std::string &map);
+
+// Applies a 3x4 row-major matrix to a point.
+void Transform(const float m[12], float x, float y, float z, float out[3]);
+// a * b for 3x4 row-major matrices (b applied first).
+void Multiply(const float a[12], const float b[12], float out[12]);
+
+} // namespace thor::mapbake

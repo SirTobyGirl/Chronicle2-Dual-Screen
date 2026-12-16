@@ -3,8 +3,11 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
+
+#include "thor_mapbake.hpp"
 
 namespace thor {
 
@@ -100,6 +103,7 @@ struct TownModel {
         bool    wall;           // a steep surface
         bool    tinted = false; // uses rgb instead of the town colours
         uint8_t rgb[3] = {};
+        float   uv[6] = {}; // when the model is baked: the atlas coordinates (0..1) of each corner
     };
 
     struct Mark {
@@ -123,10 +127,13 @@ struct TownModel {
     float             min[3] = {}, max[3] = {};
     std::vector<Tri>  tris;
     std::vector<Mark> marks;
-    float             player[3] = {};
-    float             heading = 0; // radians about y
-    float             pole = 200;  // height of a marker's pole, and length of the player's arrow, in world units
-    float             arrow = 100;
+    // Once the map's baked model is ready its textured triangles replace the collision ones, drawn from this atlas.
+    std::shared_ptr<const mapbake::Baked> baked;
+    size_t                                fixed_tris = 0; // the triangles that never move; the rest are the turning pieces'
+    float                                 player[3] = {};
+    float                                 heading = 0; // radians about y
+    float                                 pole = 200;  // height of a marker's pole, and length of the player's arrow, in world units
+    float                                 arrow = 100;
 };
 
 // The same kind of model for a dungeon floor: its grid extruded into floors and walls (one world unit a cell, cell (i, j)
@@ -152,16 +159,28 @@ struct WeaponRef {
     int  index = -1;
 };
 
-struct WeaponCard {
-    WeaponRef   ref;
+// One weapon the card's weapon can be built up into (retail's Build Up list). Stat k is attack (0) then the eight attribute
+// values (1..8); need is 90% of what the new weapon starts with, as CGameDataUsed::IsBuildUp tests it.
+struct BuildOption {
     int         item_no = 0;
     std::string name;
-    int         level = 0;
-    int         whp = 0, whp_max = 0;
-    int         abs = 0, abs_max = 0;
-    int         points_left = 0;  // synthesis points the weapon can still take
-    int         points_total = 0; // not used by retail's display, kept for the gauge: points_left plus those already spent is unknown
-    int16_t     param[10] = {};   // attack, durability, then the eight attribute values
+    float       need[9] = {};
+    bool        stats_ok = false;    // every stat reaches its need
+    bool        monsters_ok = false; // the enemies it asks to have been defeated have been
+};
+
+struct WeaponCard {
+    WeaponRef                ref;
+    float                    have[9] = {}; // the weapon's own value for each stat in BuildOption::need
+    std::vector<BuildOption> builds;
+    int                      item_no = 0;
+    std::string              name;
+    int                      level = 0;
+    int                      whp = 0, whp_max = 0;
+    int                      abs = 0, abs_max = 0;
+    int                      points_left = 0;  // synthesis points the weapon can still take
+    int                      points_total = 0; // not used by retail's display, kept for the gauge: points_left plus those already spent is unknown
+    int16_t                  param[10] = {};   // attack, durability, then the eight attribute values
 };
 
 struct SphereCard {
@@ -199,6 +218,10 @@ bool PreviewFuse(WeaponRef weapon, int sphere_bag, int16_t delta[10], std::strin
 
 // Fuses one synthsphere into a weapon with retail's own rules (AfterSpectolFusion) and uses the sphere up. ProcessTick only.
 bool FuseSphere(WeaponRef weapon, int sphere_bag);
+
+// Builds the weapon up into its option-th Build Up weapon (retail's BuildUpWeaponTrans, without the animation). Checks the
+// conditions again first. The weapon's model changes when it is next equipped. ProcessTick only.
+bool BuildUpWeapon(WeaponRef weapon, int option);
 
 // Spectrumizes `count` of the bag item into a synthsphere (retail's spectrumise step) in the bag. ProcessTick only.
 bool Spectrumize(int bag, int count);
