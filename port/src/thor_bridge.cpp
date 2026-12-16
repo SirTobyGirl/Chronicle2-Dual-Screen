@@ -4,6 +4,7 @@
 
 #include "actionchara.hpp"
 #include "automap.hpp"
+#include "dng_event.hpp"
 #include "dng_main.hpp"
 #include "gamedata.hpp"
 #include "log/log.hpp"
@@ -105,6 +106,24 @@ Snapshot ReadSnapshot() {
     return snapshot;
 }
 
+namespace {
+struct RawSymbol {
+    float x, z;
+    int   symbol;
+};
+std::vector<RawSymbol> *g_capture = nullptr;
+} // namespace
+
+bool CaptureSymbol(const float *position, int symbol) {
+    if (g_capture == nullptr) {
+        return false;
+    }
+    if (position != nullptr) {
+        g_capture->push_back({position[0], position[2], symbol});
+    }
+    return true;
+}
+
 MapSnapshot ReadMap() {
     MapSnapshot map;
     if (!InDungeon() || BattleAreaScene == nullptr || MainChara__2 == nullptr || BattleAreaScene->boss_map != 0) {
@@ -144,6 +163,47 @@ MapSnapshot ReadMap() {
     map.dimmed_unseen = (BattleAreaScene->minimap_reveal & MINIMAP_REVEAL_ROOMS) != 0;
     map.player_x = MainChara__2->position[0] / cell_w;
     map.player_z = MainChara__2->position[2] / cell_d;
+    // Ask the game's own symbol sources what the mini map would draw (monsters in range, boxes, the geostone), taking
+    // their positions instead of drawing them. The crystal item lifts the "must be explored" rule.
+    std::vector<RawSymbol> raw;
+    g_capture = &raw;
+    GeoStone.DrawMiniMapSymbol(&AutoMapGen.mini_map);
+    ActiveMonster->DrawMiniMapSymbol(&AutoMapGen.mini_map);
+    TreasureBoxMan->DrawMiniMapSymbol(&AutoMapGen.mini_map);
+    RandomCircle.DrawSymbol(&AutoMapGen.mini_map);
+    g_capture = nullptr;
+    const bool all = (BattleAreaScene->minimap_reveal & MINIMAP_REVEAL_SYMBOLS) != 0;
+    for (const RawSymbol &r : raw) {
+        MapSnapshot::Symbol out;
+        switch (r.symbol) {
+            case MINIMAP_SYMBOL_MONSTER:
+                out.kind = MapSnapshot::Symbol::Monster;
+                break;
+            case MINIMAP_SYMBOL_MONSTER_BLINK:
+                out.kind = MapSnapshot::Symbol::MonsterBlink;
+                break;
+            case MINIMAP_SYMBOL_TREASURE_BOX:
+                out.kind = MapSnapshot::Symbol::Treasure;
+                break;
+            case MINIMAP_SYMBOL_RANDOM_CIRCLE:
+                out.kind = MapSnapshot::Symbol::Circle;
+                break;
+            case MINIMAP_SYMBOL_GEOSTONE:
+                out.kind = MapSnapshot::Symbol::Geostone;
+                break;
+            default:
+                continue;
+        }
+        out.x = r.x / cell_w;
+        out.z = r.z / cell_d;
+        const int cx = static_cast<int>(std::floor(out.x + 0.5f));
+        const int cz = static_cast<int>(std::floor(out.z + 0.5f));
+        const bool inside = cx >= 0 && cz >= 0 && cx < w && cz < h;
+        if (!all && !(inside && map.cells[static_cast<size_t>(cz) * w + cx].seen)) {
+            continue;
+        }
+        map.symbols.push_back(out);
+    }
     map.valid = true;
     return map;
 }

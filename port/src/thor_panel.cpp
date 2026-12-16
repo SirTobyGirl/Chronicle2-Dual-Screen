@@ -61,8 +61,7 @@ constexpr float kCellH = 120.0f;
 constexpr float kGap = 12.0f;
 constexpr float kGridX = 40.0f;
 constexpr float kGridY = 230.0f;
-constexpr Box   kScrollUp{1150, kGridY, 70, 252};
-constexpr Box   kScrollDown{1150, kGridY + 264, 70, 252};
+constexpr Box   kSlider{1150, kGridY, 70, kRows * (kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
 constexpr Box   kHelp{40, 770, 960, 140};
 constexpr Box   kTrash{1020, 770, 180, 140};
 // What the lower screen shows: the top screen's picture carried on below it, with the bar and its pages over it, or nothing
@@ -104,8 +103,7 @@ enum class Hit {
     None,
     Tab,
     Place,
-    ScrollUp,
-    ScrollDown
+    Slider
 };
 int   g_page = -1;       // the open page (a tab index), or -1 for none
 int   g_tab_src = -1;    // for Hit::Tab
@@ -116,6 +114,7 @@ float g_down_x = 0, g_down_y = 0;
 float g_x = 0, g_y = 0; // the finger, in design units
 Place g_selected{false, -1};
 int   g_scroll = 0;   // first visible row
+int   g_edge_held = 0; // frames a dragged item has waited at the grid's top or bottom edge
 int   g_bag_size = 0; // places in the bag, as last read
 
 Box CellBox(int index) {
@@ -130,6 +129,27 @@ bool CellVisible(int index) {
 }
 
 int MaxScroll() { return std::max(0, (g_bag_size + kColumns - 1) / kColumns - kRows); }
+
+// The slider's thumb: its length is the share of the bag the grid shows, its place the scroll.
+Box ThumbBox() {
+    const int   total = std::max(kRows, (g_bag_size + kColumns - 1) / kColumns);
+    const float length = std::max(80.0f, kSlider.h * static_cast<float>(kRows) / static_cast<float>(total));
+    const int   most = MaxScroll();
+    const float along = most > 0 ? (kSlider.h - length) * static_cast<float>(g_scroll) / static_cast<float>(most) : 0.0f;
+    return {kSlider.x, kSlider.y + along, kSlider.w, length};
+}
+
+// A finger on the track puts the thumb's middle under it.
+void SetScrollFromSlider(float y) {
+    const float length = ThumbBox().h;
+    const float span = kSlider.h - length;
+    const int   most = MaxScroll();
+    if (span <= 0.0f || most <= 0) {
+        return;
+    }
+    const float share = std::clamp((y - kSlider.y - length / 2.0f) / span, 0.0f, 1.0f);
+    g_scroll = static_cast<int>(std::lround(share * static_cast<float>(most)));
+}
 
 // The place under a point, or false.
 bool PlaceAt(float x, float y, Place &out) {
@@ -411,10 +431,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
             if (tab >= 0) {
                 g_hit = Hit::Tab;
                 g_tab_src = tab;
-            } else if (g_page == kPageItems && kScrollUp.Contains(x, y)) {
-                g_hit = Hit::ScrollUp;
-            } else if (g_page == kPageItems && kScrollDown.Contains(x, y)) {
-                g_hit = Hit::ScrollDown;
+            } else if (g_page == kPageItems && kSlider.Contains(x, y)) {
+                g_hit = Hit::Slider;
+                SetScrollFromSlider(y);
             } else if (items_live && PlaceAt(x, y, place)) {
                 g_hit = Hit::Place;
                 g_src = place;
@@ -422,6 +441,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                 g_down_y = y;
             }
         } else if (event.action == 2) {
+            if (g_hit == Hit::Slider) {
+                SetScrollFromSlider(y);
+            }
             if (g_hit == Hit::Place && !g_dragging && Filled(now, g_src) &&
                 std::hypot(x - g_down_x, y - g_down_y) > kDragStart) {
                 g_dragging = true;
@@ -433,10 +455,8 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     CT_LOG_INFO(Menu, "thor: page {}", g_page < 0 ? "closed" : kTabName[g_page]);
                     g_selected = {false, -1};
                 }
-            } else if (g_hit == Hit::ScrollUp && kScrollUp.Contains(x, y)) {
-                g_scroll = std::max(0, g_scroll - 1);
-            } else if (g_hit == Hit::ScrollDown && kScrollDown.Contains(x, y)) {
-                g_scroll = std::min(MaxScroll(), g_scroll + 1);
+            } else if (g_hit == Hit::Slider) {
+                // already followed the finger
             } else if (g_hit == Hit::Place) {
                 Place target;
                 if (g_dragging) {
@@ -455,6 +475,19 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         } else {
             Reset();
         }
+    }
+
+    // An item held at the top or bottom edge of the grid scrolls it, a row every so often once it has rested there a moment.
+    const bool edge_up = g_dragging && g_page == kPageItems && g_x < kSlider.x && g_y < kGridY + 36.0f && g_y >= kGridY - 60.0f;
+    const bool edge_down = g_dragging && g_page == kPageItems && g_x < kTrash.x && g_y > kGridY + kRows * (kCellH + kGap) - 70.0f &&
+                           g_y < kHelp.y + 20.0f;
+    if (edge_up || edge_down) {
+        g_edge_held++;
+        if (g_edge_held >= 18 && (g_edge_held - 18) % 14 == 0) {
+            g_scroll = std::clamp(g_scroll + (edge_down ? 1 : -1), 0, MaxScroll());
+        }
+    } else {
+        g_edge_held = 0;
     }
 }
 
@@ -686,10 +719,13 @@ void DrawItemsPage(const Snapshot &now) {
         std::snprintf(line, sizeof line, "X%d", slot.count);
         Text(line, text_x, box.y + box.h - 12 - 7 * 2, 2);
     }
-    Plate(kScrollUp);
-    Plate(kScrollDown);
-    Text("UP", kScrollUp.x + 8, kScrollUp.y + 100, 3);
-    Text("DN", kScrollDown.x + 8, kScrollDown.y + 100, 3);
+    Rect(kSlider, kPlate.r, kPlate.g, kPlate.b, 170);
+    Frame(kSlider, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    if (MaxScroll() > 0) {
+        const Box thumb = ThumbBox();
+        const bool grabbed = g_hit == Hit::Slider;
+        Rect({thumb.x + 6, thumb.y + 4, thumb.w - 12, thumb.h - 8}, kGoldBright.r, kGoldBright.g, kGoldBright.b, grabbed ? 255 : 200);
+    }
 
     // The tapped bag item's name and description.
     Plate(kHelp);
@@ -763,7 +799,7 @@ void DrawMapPage(const Snapshot &now) {
             seen += c.seen ? 1 : 0;
             drawn += c.kind != MapSnapshot::Empty ? 1 : 0;
         }
-        CT_LOG_DEBUG_LIMIT(std::chrono::seconds(2), Menu, "thor: map {}x{} cells, {} with parts, {} seen, player at {:.1f},{:.1f}", map.width, map.height, drawn, seen, map.player_x, map.player_z);
+        CT_LOG_DEBUG_LIMIT(std::chrono::seconds(2), Menu, "thor: map {}x{} cells, {} with parts, {} seen, {} symbols, player at {:.1f},{:.1f}", map.width, map.height, drawn, seen, map.symbols.size(), map.player_x, map.player_z);
     }
     const Box   area{30, 80, 1180, 830};
     const float cell = std::floor(std::min(area.w / static_cast<float>(map.width), area.h / static_cast<float>(map.height)));
@@ -809,9 +845,35 @@ void DrawMapPage(const Snapshot &now) {
             }
         }
     }
-    // The player, a square that blinks, over the cell they stand in (a cell's centre is its whole number).
+    // What the game's mini map would show: monsters, treasure boxes, the geostone, circles (all of them with the crystal).
     static int blink = 0;
     blink = (blink + 1) % 40;
+    for (const MapSnapshot::Symbol &symbol : map.symbols) {
+        if (symbol.kind == MapSnapshot::Symbol::MonsterBlink && blink >= 20) {
+            continue;
+        }
+        const float size = std::max(12.0f, cell * 0.3f);
+        const float sx = left + cell * (symbol.x + 0.5f);
+        const float sz = top + cell * (symbol.z + 0.5f);
+        const Box   dot{sx - size / 2, sz - size / 2, size, size};
+        Rgb         colour{0xFF, 0x30, 0x30};
+        switch (symbol.kind) {
+            case MapSnapshot::Symbol::Treasure:
+                colour = {0xFF, 0xB0, 0x20};
+                break;
+            case MapSnapshot::Symbol::Circle:
+                colour = {0xFF, 0xFF, 0x30};
+                break;
+            case MapSnapshot::Symbol::Geostone:
+                colour = {0xFF, 0x40, 0xD8};
+                break;
+            default:
+                break;
+        }
+        Rect(dot, colour.r, colour.g, colour.b, 255);
+        Frame(dot, 2, 0, 0, 0);
+    }
+    // The player, a square that blinks, over the cell they stand in (a cell's centre is its whole number).
     const float px = left + cell * (map.player_x + 0.5f);
     const float pz = top + cell * (map.player_z + 0.5f);
     const float size = std::max(14.0f, cell * 0.6f);

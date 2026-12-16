@@ -334,3 +334,16 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   loaded only when the world-map menu is built; mapping them is the next step for towns.
 - **Checked on the Thor:** the page opens, and a debug line (`thor: map ...`) shows what it read: a 14x14 grid, 86 cells with parts,
   3 seen at the start of the floor, the player on a seen cell. Not yet checked: how it looks, or after exploring.
+
+## Map symbols, items slider, Nintendo layout (2026-12-16)
+
+- **Map symbols.** `thor::ReadMap()` asks the game's own symbol sources (`GeoStone`, `ActiveMonster`, `TreasureBoxMan`,
+  `RandomCircle` `DrawMiniMapSymbol`) what the mini map would draw. `CMiniMapSymbol::DrawSymbol` (`object/dun/automap.cpp`) first
+  offers each symbol to `thor::CaptureSymbol`, which, while `ReadMap` collects, takes it instead of drawing. Shown when its cell
+  is seen, or everywhere with `MINIMAP_REVEAL_SYMBOLS` (the Magic Crystal). Drawn as red (monster, blinking ones blink),
+  orange (treasure box), yellow (circle) and pink (geostone) squares. Verified by log (symbol count); look unverified.
+- **Items page.** The UP/DN buttons are replaced by a slider (track and thumb) on the grid's right: drag or tap it. A dragged
+  item held at the grid's top or bottom edge scrolls a row after about 0.3 s, then every 0.25 s.
+- **Nintendo layout (Android).** Once per install (marker `.nintendo_layout` beside `config.json`), `ConfigLoad` sets
+  `input.glyph_device` to `switch` if it was `auto`, and binds cross/circle/square/triangle to SDL `b`/`a`/`y`/`x` where the
+  player had no binding of their own, so confirm is the button labelled A. Later changes in the Controls page stay.

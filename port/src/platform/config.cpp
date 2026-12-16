@@ -703,6 +703,34 @@ bool ConfigSave() {
     return g_saved;
 }
 
+namespace {
+
+#ifdef __ANDROID__
+// The handheld's face buttons are labelled the Nintendo way (A on the right, B below), while SDL names them by place (the
+// Xbox way). Once per install, before the player has chosen anything of their own, the game takes the Nintendo layout:
+// Switch button symbols, and confirm/cancel/square/triangle on the buttons that bear those labels. A marker file next to
+// the config records that it was done, so a later change in the controls page stays.
+void ApplyHandheldLayout(Config &config, const std::filesystem::path &config_path) {
+    const std::filesystem::path marker = config_path.parent_path() / ".nintendo_layout";
+    std::error_code             error;
+    if (std::filesystem::exists(marker, error)) {
+        return;
+    }
+    if (config.glyph_device == ConfigGlyphDevice::Auto) {
+        config.glyph_device = ConfigGlyphDevice::Switch;
+    }
+    const std::pair<const char *, const char *> swaps[] = {{"cross", "b"}, {"circle", "a"}, {"square", "y"}, {"triangle", "x"}};
+    for (const auto &[action, button] : swaps) {
+        if (std::ranges::none_of(config.pad_bindings, [&](const auto &b) { return b.action == action; })) {
+            config.pad_bindings.push_back({.action = action, .keys = {button}});
+        }
+    }
+    std::ofstream(marker) << "nintendo face-button layout applied\n";
+}
+#endif
+
+} // namespace
+
 bool ConfigLoad() {
     const std::filesystem::path        path = (PathsSaveRoot() / ".." / "config.json").lexically_normal();
     std::error_code                    error;
@@ -711,6 +739,9 @@ bool ConfigLoad() {
     g_persisted.reset();
     if (status.type() == std::filesystem::file_type::not_found) {
         g_config = Config{};
+#ifdef __ANDROID__
+        ApplyHandheldLayout(g_config, path);
+#endif
         ConfigSave();
         return false;
     }
@@ -726,6 +757,12 @@ bool ConfigLoad() {
     g_config = ConfigParse(text);
     g_saved = true;
     g_persisted = g_config;
+#ifdef __ANDROID__
+    ApplyHandheldLayout(g_config, path);
+    if (!(g_config == *g_persisted)) {
+        ConfigSave();
+    }
+#endif
     return true;
 }
 

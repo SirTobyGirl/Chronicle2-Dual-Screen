@@ -62,7 +62,15 @@ struct MapSnapshot {
         bool    hidden = false; // the mini map never draws it
     };
 
+    // A symbol the game's mini map would draw: a monster, a treasure box, the geostone or a random circle.
+    struct Symbol {
+        enum Kind : uint8_t { Monster, MonsterBlink, Treasure, Circle, Geostone };
+        Kind  kind = Monster;
+        float x = 0, z = 0; // in cells, like the player
+    };
+
     bool              valid = false; // a dungeon with a floor map the player can see
+    std::vector<Symbol> symbols;     // only those the mini map would show now
     int               width = 0;
     int               height = 0;
     bool              dimmed_unseen = false;      // the floor's items show unexplored rooms (dimmed)
@@ -71,6 +79,10 @@ struct MapSnapshot {
 };
 
 MapSnapshot ReadMap();
+
+// Called by the mini map's symbol drawer in place of drawing, while ReadMap collects the symbols; true when it took
+// the symbol (the drawer then draws nothing).
+bool CaptureSymbol(const float *position, int symbol);
 
 // The town's own name for where the player is, for the map page outside a dungeon; empty if there is none.
 std::string AreaName();

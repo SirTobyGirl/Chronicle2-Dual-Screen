@@ -1,6 +1,7 @@
 // clang-format off
 #include "platform/native_config.hpp"
 #include "log/game_output.hpp"
+#include "thor_bridge.hpp"
 // clang-format on
 
 #include "common.h"
@@ -456,6 +457,11 @@ std::span<CAutoMapParts> CAutoMapGen::GridCells() const { return LiveGridCells(g
 std::span<CAutoMapParts> CMiniMapSymbol::GridCells() const { return LiveGridCells(grid_storage, grid_w, grid_h); }
 
 void CMiniMapSymbol::DrawSymbol(float *pos, int symbol) {
+    // The lower-screen map collects the symbols instead of drawing them (thor_bridge.cpp).
+    if (thor::CaptureSymbol(pos, symbol)) {
+        return;
+    }
+
     auto *grid = GridCells().data();
     if (grid_w > 0 && grid_h > 0 && grid == nullptr) {
         return;
