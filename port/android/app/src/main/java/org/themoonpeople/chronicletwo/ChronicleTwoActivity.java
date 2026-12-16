@@ -15,6 +15,7 @@ import org.libsdl.app.SDLActivity;
  */
 public final class ChronicleTwoActivity extends SDLActivity {
     private ChronicleTwoSecondScreen secondScreen;
+    private ChronicleTwoSaveSync saveSync;
 
     /** The second display's surface for the renderer (null when it goes away): see ChronicleTwoSecondScreen. */
     static native void nativeSecondSurface(android.view.Surface surface);
@@ -29,10 +30,15 @@ public final class ChronicleTwoActivity extends SDLActivity {
         window.getAttributes().layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         unpackGameFiles();
+        // Saves from the chosen sync folder are in place before the game starts, so it loads the newest.
+        saveSync = new ChronicleTwoSaveSync(this, runDir());
+        saveSync.syncBeforeStart(25);
         super.onCreate(state);
         window.getDecorView().setBackgroundColor(0xff000000);
         applyImmersive();
         secondScreen = new ChronicleTwoSecondScreen(this);
+        // Test aid: am start ... --ez chronicle.pick_sync true opens the save sync folder picker.
+        if (getIntent().getBooleanExtra("chronicle.pick_sync", false)) saveSync.pick();
     }
 
     @Override
@@ -40,12 +46,36 @@ public final class ChronicleTwoActivity extends SDLActivity {
         super.onResume();
         applyImmersive();
         if (secondScreen != null) secondScreen.start();
+        if (saveSync != null) saveSync.startPolling();
     }
 
     @Override
     protected void onPause() {
         if (secondScreen != null) secondScreen.stop();
+        if (saveSync != null) saveSync.stopPolling();
         super.onPause();
+    }
+
+    // The settings page's save sync rows call these from the game thread (platform/save_sync.cpp).
+    public String saveSyncStatus() {
+        return saveSync != null ? saveSync.status() : "Off";
+    }
+
+    public void saveSyncPick() {
+        runOnUiThread(() -> saveSync.pick());
+    }
+
+    public void saveSyncClear() {
+        saveSync.clear();
+    }
+
+    public void saveSyncNow() {
+        saveSync.syncAsync();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, android.content.Intent data) {
+        if (saveSync == null || !saveSync.onResult(request, result, data)) super.onActivityResult(request, result, data);
     }
 
     @Override

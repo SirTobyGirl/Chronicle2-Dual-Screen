@@ -12,6 +12,7 @@
 
 #include "platform/gpu_driver.hpp"
 #include "platform/input.hpp"
+#include "platform/save_sync.hpp"
 
 namespace options {
 namespace {
@@ -115,6 +116,29 @@ Row RenderScale() {
     row.step = [](Config &c, int direction) { StepPreset<&Config::render_scale>(c, direction, kRenderScalePresets); };
     return row;
 }
+
+#ifdef __ANDROID__
+// The folder the saves are kept in step with: choosing opens Android's picker, choosing again turns it off.
+Row SaveSyncFolder() {
+    Row row{.key = "saves.sync_folder", .label = "Save sync folder", .help = "Keeps your saves in step with a folder (Google Drive,\nSyncthing...) the PC version can use. Left/Right: choose or stop."};
+    row.value = [](const Config &) { return save_sync::Status(); };
+    row.step = [](Config &, int) {
+        if (save_sync::Status() == "Off") {
+            save_sync::Pick();
+        } else {
+            save_sync::Clear();
+        }
+    };
+    return row;
+}
+
+Row SaveSyncNow() {
+    Row row{.key = "saves.sync_now", .label = "Sync saves now", .help = "Copies newer saves each way now. It also runs at start,\nafter a save and when the game is closed."};
+    row.value = [](const Config &) { return std::string(save_sync::Status() == "Off" ? "Off" : "Left/Right"); };
+    row.step = [](Config &, int) { save_sync::Now(); };
+    return row;
+}
+#endif
 
 #ifdef __ANDROID__
 // The GPU driver the next start uses: the device's, or one the user put in drivers/.
@@ -430,6 +454,10 @@ std::vector<Page> MakePages() {
                              Choice<&Config::transformation_exp>("game.transformation_exp", "Transformation EXP", "Monster badges gain twice the absorption\nwhile Monica is transformed.", {"Off", "On"}),
                              Choice<&Config::shared_badge_exp>("game.shared_badge_exp", "Shared badge EXP", "A quarter of Monica's absorption also goes\nto every other monster badge.", {"Off", "On"}),
                              Choice<&Config::debug_mode>("game.debug_mode", "Debug mode", "Unlocks the developer menu and debug controls.\nThe boot unlock applies from the next start.", {"Off", "On"}),
+#ifdef __ANDROID__
+                             SaveSyncFolder(),
+                             SaveSyncNow(),
+#endif
                          }        },
         {.name = "Keyboard", .rows = Bindings()           },
         {.name = "Gamepad",  .rows = PadBindings()        },

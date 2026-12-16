@@ -285,3 +285,23 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
 - **Measured on the Thor (Palm Brinks, extended view, 1920x2030):** display-frame GPU time 14 ms on the device's driver
   (Vulkan 1.3.128), 3-4 ms on Mr_Purple T30 (Vulkan 1.4.359), 5 ms on Turnip Gen8 V39 (1.4.367); both run the town without
   errors. The Gen8 package says A8xx but reports and runs on this Adreno 740. Heavy cutscenes (the `m06b_1` one) are still to retest.
+
+## Save sync (2026-12-16)
+- **Use:** Settings > Game > **Save sync folder** (Left/Right) opens Android's folder picker; choose a folder in Google Drive, a
+  Syncthing folder, or any folder the PC also reads, and allow access. Choosing again turns it off. **Sync saves now**
+  runs it by hand. The row shows the folder and when it last synced, or "Failed: ...".
+- **PC side:** run the PC build with `--save DIR` (or `DC2_SAVE=DIR`) pointing at the same synced folder, or copy the files by
+  hand. The files are the game's own, unchanged: `mc0/`, `mc1/` and `quick_loadout.txt` (the layout of `<run dir>/saves/`).
+  Device-only files (pipeline cache, logs, crash reports) are not synced.
+- **How:** `ChronicleTwoSaveSync.java`. The game only reads and writes its local `saves/`. A sync runs before the game starts
+  (up to 25 s, then it carries on in the background), every 15 s while the game runs once a changed save has been quiet for
+  5 s, and when the game is paused or closed. A file that changed on one side since the last sync is copied to the
+  other (a pull goes through a temp file and a rename). If both changed, the newer wins and the older is kept in
+  `save_sync_backups/<time>/`. Nothing is ever deleted. What was last seen is in `save_sync_state.json`.
+- **Where the choice lives:** the folder is Android SharedPreferences (`save_sync`), needed before the native game starts; it is
+  not in `config.json` or a save.
+- **Verified on the Thor with a local Documents folder:** a first sync, a new local save going out, a change in the folder
+  coming in, and a conflict (the newer won, the older was backed up). Not tried against real Google Drive or Syncthing, and not
+  with a PC running at the same time. Test aid: `am start ... --ez chronicle.pick_sync true` opens the picker.
+- **Limits:** a Drive folder syncs as fast as the Drive app's provider lets it; a save changed on the PC while the Thor game
+  is running arrives at the next start (there is no mid-game pull). The write to the folder is not atomic.
