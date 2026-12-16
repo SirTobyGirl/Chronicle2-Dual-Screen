@@ -64,18 +64,25 @@ struct MapSnapshot {
 
     // A symbol the game's mini map would draw: a monster, a treasure box, the geostone or a random circle.
     struct Symbol {
-        enum Kind : uint8_t { Monster, MonsterBlink, Treasure, Circle, Geostone };
+        enum Kind : uint8_t {
+            Monster,
+            MonsterBlink,
+            Treasure,
+            Circle,
+            Geostone
+        };
+
         Kind  kind = Monster;
         float x = 0, z = 0; // in cells, like the player
     };
 
-    bool              valid = false; // a dungeon with a floor map the player can see
-    std::vector<Symbol> symbols;     // only those the mini map would show now
-    int               width = 0;
-    int               height = 0;
-    bool              dimmed_unseen = false;      // the floor's items show unexplored rooms (dimmed)
-    float             player_x = 0, player_z = 0; // in cells, a cell's centre at its whole number
-    std::vector<Cell> cells;
+    bool                valid = false; // a dungeon with a floor map the player can see
+    std::vector<Symbol> symbols;       // only those the mini map would show now
+    int                 width = 0;
+    int                 height = 0;
+    bool                dimmed_unseen = false;      // the floor's items show unexplored rooms (dimmed)
+    float               player_x = 0, player_z = 0; // in cells, a cell's centre at its whole number
+    std::vector<Cell>   cells;
 };
 
 MapSnapshot ReadMap();
@@ -92,6 +99,64 @@ struct Place {
     bool active = false; // true: an active slot (0 to 2); false: a bag cell
     int  index = 0;
 };
+
+// The weapons page: the character's weapons (equipped and in the bag), the synthspheres in the bag and what the bag holds
+// that Spectrumizing could turn into a synthsphere.
+struct WeaponRef {
+    bool equipped = false; // true: an equipped weapon (slot 0 right hand, 1 left hand); false: a bag place
+    int  index = -1;
+};
+
+struct WeaponCard {
+    WeaponRef   ref;
+    int         item_no = 0;
+    std::string name;
+    int         level = 0;
+    int         whp = 0, whp_max = 0;
+    int         abs = 0, abs_max = 0;
+    int         points_left = 0;  // synthesis points the weapon can still take
+    int         points_total = 0; // not used by retail's display, kept for the gauge: points_left plus those already spent is unknown
+    int16_t     param[10] = {};   // attack, durability, then the eight attribute values
+};
+
+struct SphereCard {
+    int         bag = -1; // bag place
+    int         item_no = 0;
+    std::string name;
+    int         cost = 0; // synthesis points it uses
+    int         count = 1;
+    int16_t     param[10] = {};
+    bool        newest = false; // the one Spectrumizing made last
+};
+
+struct SpectrumCard {
+    int         bag = -1;
+    int         item_no = 0;
+    std::string name;
+    int         count = 0;
+    int         limit = 0;       // most that can be Spectrumized at once
+    bool        allowed = false; // retail would offer Spectrumize for it, and there is room to do it
+};
+
+struct WeaponsSnapshot {
+    bool                      valid = false; // in a dungeon with a character
+    int                       character = 0;
+    std::vector<WeaponCard>   weapons;
+    std::vector<SphereCard>   spheres;
+    std::vector<SpectrumCard> items;
+};
+
+WeaponsSnapshot ReadWeapons();
+
+// What fusing a synthsphere into a weapon would add to its ten parameters (delta), and whether it can be done now:
+// false with a reason (not enough synthesis points, not a weapon, ...).
+bool PreviewFuse(WeaponRef weapon, int sphere_bag, int16_t delta[10], std::string &reason);
+
+// Fuses one synthsphere into a weapon with retail's own rules (AfterSpectolFusion) and uses the sphere up. ProcessTick only.
+bool FuseSphere(WeaponRef weapon, int sphere_bag);
+
+// Spectrumizes `count` of the bag item into a synthsphere (retail's spectrumise step) in the bag. ProcessTick only.
+bool Spectrumize(int bag, int count);
 
 Snapshot ReadSnapshot();
 

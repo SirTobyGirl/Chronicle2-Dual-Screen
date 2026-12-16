@@ -706,26 +706,32 @@ bool ConfigSave() {
 namespace {
 
 #ifdef __ANDROID__
-// The handheld's face buttons are labelled the Nintendo way (A on the right, B below), while SDL names them by place (the
-// Xbox way). Once per install, before the player has chosen anything of their own, the game takes the Nintendo layout:
-// Switch button symbols, and confirm/cancel/square/triangle on the buttons that bear those labels. A marker file next to
-// the config records that it was done, so a later change in the controls page stays.
+// The handheld reports each face button under the letter on its cap (the one on the right is "a", the one below "b", the
+// top one "x", the left one "y"), so the game follows the Nintendo habit: confirm on A, cancel on B, the menu on X (top),
+// and the symbols read A/B/X/Y. Applied once per install (a marker beside the config), replacing only what an earlier
+// version of this default or nothing had set, so later choices in the controls page stay.
 void ApplyHandheldLayout(Config &config, const std::filesystem::path &config_path) {
-    const std::filesystem::path marker = config_path.parent_path() / ".nintendo_layout";
+    const std::filesystem::path marker = config_path.parent_path() / ".handheld_layout";
     std::error_code             error;
     if (std::filesystem::exists(marker, error)) {
         return;
     }
-    if (config.glyph_device == ConfigGlyphDevice::Auto) {
-        config.glyph_device = ConfigGlyphDevice::Switch;
+    if (config.glyph_device == ConfigGlyphDevice::Auto || config.glyph_device == ConfigGlyphDevice::Switch) {
+        config.glyph_device = ConfigGlyphDevice::Xbox;
     }
-    const std::pair<const char *, const char *> swaps[] = {{"cross", "b"}, {"circle", "a"}, {"square", "y"}, {"triangle", "x"}};
-    for (const auto &[action, button] : swaps) {
-        if (std::ranges::none_of(config.pad_bindings, [&](const auto &b) { return b.action == action; })) {
-            config.pad_bindings.push_back({.action = action, .keys = {button}});
+    // Action, new button, the button the first version of this default gave it.
+    const struct {
+        const char *action, *button, *earlier;
+    } layout[] = {{"cross", "a", "b"}, {"circle", "b", "a"}, {"square", "y", "y"}, {"triangle", "x", "x"}};
+    for (const auto &entry : layout) {
+        auto it = std::ranges::find(config.pad_bindings, std::string(entry.action), &ConfigKeyBinding::action);
+        if (it == config.pad_bindings.end()) {
+            config.pad_bindings.push_back({.action = entry.action, .keys = {entry.button}});
+        } else if (it->keys == std::vector<std::string>{entry.earlier}) {
+            it->keys = {entry.button};
         }
     }
-    std::ofstream(marker) << "nintendo face-button layout applied\n";
+    std::ofstream(marker) << "handheld face-button layout applied\n";
 }
 #endif
 

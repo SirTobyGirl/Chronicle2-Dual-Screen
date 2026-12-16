@@ -1,5 +1,6 @@
 #include "thor_bridge.hpp"
 
+#include <algorithm>
 #include <map>
 
 #include "actionchara.hpp"
@@ -111,6 +112,7 @@ struct RawSymbol {
     float x, z;
     int   symbol;
 };
+
 std::vector<RawSymbol> *g_capture = nullptr;
 } // namespace
 
@@ -196,8 +198,8 @@ MapSnapshot ReadMap() {
         }
         out.x = r.x / cell_w;
         out.z = r.z / cell_d;
-        const int cx = static_cast<int>(std::floor(out.x + 0.5f));
-        const int cz = static_cast<int>(std::floor(out.z + 0.5f));
+        const int  cx = static_cast<int>(std::floor(out.x + 0.5f));
+        const int  cz = static_cast<int>(std::floor(out.z + 0.5f));
         const bool inside = cx >= 0 && cz >= 0 && cx < w && cz < h;
         if (!all && !(inside && map.cells[static_cast<size_t>(cz) * w + cx].seen)) {
             continue;
@@ -206,6 +208,188 @@ MapSnapshot ReadMap() {
     }
     map.valid = true;
     return map;
+}
+
+namespace {
+
+int g_newest_sphere = -1; // the bag place Spectrumizing filled last
+
+CGameDataUsed *WeaponPtr(WeaponRef ref) {
+    if (ref.equipped) {
+        CBattleCharaInfo *chara = GetBattleCharaInfo();
+        return ref.index >= 0 && ref.index < 2 && chara != nullptr ? chara->GetEquipTablePtr(ref.index) : nullptr;
+    }
+    return PlaceItem({false, ref.index});
+}
+
+bool IsFusableWeapon(CGameDataUsed *item) {
+    return item != nullptr && item->item_no > 0 && item->used_type == USED_ITEM_TYPE_WEAPON && !item->IsFishingRod();
+}
+
+bool IsSphere(CGameDataUsed *item) { return item != nullptr && item->item_no > 0 && item->item_type == ITEM_DATA_SPECTOL; }
+
+// Retail's tests for offering Spectrumize on an item (the item menu's command list), and the count limit it sets.
+int SpectrumLimit(CGameDataUsed *item) {
+    int limit = std::min(item->GetNum(), 100);
+    if (item->item_type == 0x13) {
+        limit = 1;
+    }
+    return std::max(limit, 1);
+}
+
+bool SpectrumAllowed(CGameDataUsed *item) {
+    if (item == nullptr || item->item_no <= 0 || !item->IsSpectolTrans() || item->IsTrush() == 0 || IsDispTrushCommand(item) == 0 ||
+        CheckFishingWeapon(item) == 1) {
+        return false;
+    }
+    // (Splitting a stack needs a free place for the new synthsphere; Spectrumize checks that when it runs.)
+    return true;
+}
+
+} // namespace
+
+WeaponsSnapshot ReadWeapons() {
+    WeaponsSnapshot   out;
+    CUserDataManager *user = GetUserDataMan();
+    if (!InDungeon() || user == nullptr || GetBattleCharaInfo() == nullptr) {
+        return out;
+    }
+    out.character = user->GetActiveChrNo();
+    out.valid = true;
+    auto Card = [&](WeaponRef ref, CGameDataUsed *item) {
+        WeaponCard card;
+        card.ref = ref;
+        card.item_no = item->item_no;
+        if (const char *name = item->GetName(ITEM_NAME_TYPE_PLAIN)) {
+            card.name = name;
+        }
+        card.level = item->GetLevel();
+        card.whp = static_cast<int>(item->data.weapon.whp.now);
+        card.whp_max = static_cast<int>(item->data.weapon.whp.max);
+        card.abs = static_cast<int>(item->data.weapon.abs.now);
+        card.abs_max = static_cast<int>(item->data.weapon.abs.max);
+        card.points_left = item->RemainFusion();
+        item->GetStatusParam(card.param);
+        return card;
+    };
+    for (int i = 0; i < 2; i++) {
+        CGameDataUsed *held = WeaponPtr({true, i});
+        if (IsFusableWeapon(held)) {
+            out.weapons.push_back(Card({true, i}, held));
+        }
+    }
+    const int bag_size = GetNowBagMax(ITEM_BOARD_MAIN);
+    for (int i = 0; i < bag_size; i++) {
+        CGameDataUsed *item = PlaceItem({false, i});
+        if (item == nullptr || item->item_no <= 0) {
+            continue;
+        }
+        if (IsFusableWeapon(item) && IsItemtypeWhoisEquip(item->item_no, nullptr) == out.character) {
+            out.weapons.push_back(Card({false, i}, item));
+        }
+        if (IsSphere(item)) {
+            SphereCard sphere;
+            sphere.bag = i;
+            sphere.item_no = item->item_no;
+            if (const char *name = item->GetName(ITEM_NAME_TYPE_PLAIN)) {
+                sphere.name = name;
+            }
+            sphere.cost = item->data.attach.spectol_value;
+            sphere.count = item->GetNum();
+            item->GetStatusParam(sphere.param);
+            sphere.newest = i == g_newest_sphere;
+            out.spheres.push_back(sphere);
+        }
+        SpectrumCard card;
+        card.bag = i;
+        card.item_no = item->item_no;
+        if (const char *name = item->GetName(ITEM_NAME_TYPE_PLAIN)) {
+            card.name = name;
+        }
+        card.count = item->GetNum();
+        card.limit = SpectrumLimit(item);
+        card.allowed = SpectrumAllowed(item);
+        out.items.push_back(card);
+    }
+    // The newest synthsphere first.
+    std::stable_partition(out.spheres.begin(), out.spheres.end(), [](const SphereCard &s) { return s.newest; });
+    return out;
+}
+
+bool PreviewFuse(WeaponRef weapon, int sphere_bag, int16_t delta[10], std::string &reason) {
+    CGameDataUsed *target = WeaponPtr(weapon);
+    CGameDataUsed *sphere = PlaceItem({false, sphere_bag});
+    if (!IsFusableWeapon(target) || !IsSphere(sphere)) {
+        reason = "THAT CANNOT BE SYNTHESIZED";
+        return false;
+    }
+    const int need = sphere->data.attach.spectol_value;
+    if (target->RemainFusion() < need) {
+        reason = "NOT ENOUGH SYNTHESIS POINTS";
+        return false;
+    }
+    CGameDataUsed trial;
+    trial.CopyGameData(target);
+    CGameDataUsed part;
+    part.CopyGameData(sphere);
+    int16_t before[10] = {};
+    int16_t after[10] = {};
+    trial.GetStatusParam(before);
+    AfterSpectolFusion(&trial, &part);
+    trial.GetStatusParam(after);
+    for (int i = 0; i < 10; i++) {
+        delta[i] = static_cast<int16_t>(after[i] - before[i]);
+    }
+    return true;
+}
+
+bool FuseSphere(WeaponRef weapon, int sphere_bag) {
+    int16_t     delta[10];
+    std::string reason;
+    if (!CanAct() || !PreviewFuse(weapon, sphere_bag, delta, reason)) {
+        CT_LOG_INFO(Menu, "thor: synthesis refused ({})", reason.empty() ? "not in play" : reason);
+        return false;
+    }
+    CGameDataUsed *target = WeaponPtr(weapon);
+    CGameDataUsed *sphere = PlaceItem({false, sphere_bag});
+    CGameDataUsed  part;
+    part.CopyGameData(sphere);
+    AfterSpectolFusion(target, &part);
+    sphere->DeleteNum(1);
+    CheckEnableHaveItemNum();
+    CT_LOG_INFO(Menu, "thor: fused sphere {} into {}", part.item_no, target->item_no);
+    return true;
+}
+
+bool Spectrumize(int bag, int count) {
+    CGameDataUsed *item = PlaceItem({false, bag});
+    if (!CanAct() || !SpectrumAllowed(item) || count < 1 || count > SpectrumLimit(item)) {
+        CT_LOG_INFO(Menu, "thor: spectrumize refused");
+        return false;
+    }
+    CUserDataManager *user = GetUserDataMan();
+    int               target = bag;
+    if (count != item->GetNum()) {
+        target = user->SearchSpaceUsedData();
+        if (target < 0 || target >= GetNowBagMax(ITEM_BOARD_MAIN)) {
+            CT_LOG_INFO(Menu, "thor: spectrumize refused (no free place)");
+            return false;
+        }
+    }
+    CGameDataUsed before;
+    before.CopyGameData(item);
+    if (before.used_type == USED_ITEM_TYPE_ITEM) {
+        before.data.item.num = static_cast<s16>(count);
+    } else if (before.used_type == USED_ITEM_TYPE_ATTACH) {
+        before.data.attach.num = static_cast<s16>(count);
+    }
+    const int item_no = item->item_no;
+    item->DeleteNum(count);
+    before.ToSpectolTrans(PlaceItem({false, target}), -1);
+    g_newest_sphere = target;
+    CheckEnableHaveItemNum();
+    CT_LOG_INFO(Menu, "thor: spectrumized {} x{} into bag place {}", item_no, count, target);
+    return true;
 }
 
 std::string AreaName() {

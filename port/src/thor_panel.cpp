@@ -113,9 +113,9 @@ bool  g_dragging = false;
 float g_down_x = 0, g_down_y = 0;
 float g_x = 0, g_y = 0; // the finger, in design units
 Place g_selected{false, -1};
-int   g_scroll = 0;   // first visible row
+int   g_scroll = 0;    // first visible row
 int   g_edge_held = 0; // frames a dragged item has waited at the grid's top or bottom edge
-int   g_bag_size = 0; // places in the bag, as last read
+int   g_bag_size = 0;  // places in the bag, as last read
 
 Box CellBox(int index) {
     const int row = index / kColumns - g_scroll;
@@ -389,11 +389,16 @@ struct Action {
     enum class Kind {
         Use,
         Move,
-        Discard
+        Discard,
+        Fuse,       // weapon, sphere_bag
+        Spectrumize // sphere_bag holds the bag place of the item, count how many
     };
-    Kind  kind;
-    Place from;
-    Place to;
+    Kind      kind;
+    Place     from;
+    Place     to;
+    WeaponRef weapon;
+    int       bag = -1;
+    int       count = 0;
 };
 
 std::vector<Action> g_actions;
@@ -405,6 +410,275 @@ int TabAt(float x, float y) {
         }
     }
     return -1;
+}
+
+// ---- The weapons page ---------------------------------------------------------------------------------------------
+// Left, a spindle of the character's weapons (swipe it to turn it); right, the synthspheres to drag onto a weapon, and below
+// them what the bag holds, with what Spectrumizing can turn into a synthsphere bright.
+constexpr float kSpindleX = 30.0f, kSpindleW = 480.0f;
+constexpr float kSpindleY[5] = {81, 183, 325, 667, 809};
+constexpr float kSpindleH[5] = {90, 130, 330, 130, 90};
+constexpr float kSpinStep = 110.0f; // design units of swipe that turn the spindle by one weapon
+constexpr float kListX = 560.0f, kCardW = 280.0f, kCardH = 84.0f, kListGap = 8.0f;
+constexpr int   kListRows = 4;
+constexpr float kSphereY = 84.0f, kSpectrumY = 494.0f;
+constexpr float kListSliderX = 1140.0f, kListSliderW = 64.0f;
+constexpr float kListH = kListRows * (kCardH + kListGap) - kListGap;
+constexpr Box   kDialog{170, 250, 900, 440};
+
+enum class WHit {
+    None,
+    Spindle,
+    Sphere,
+    Card,
+    SphereSlider,
+    SpectrumSlider,
+    Dialog
+};
+
+enum class Dialog {
+    None,
+    Fuse,
+    Blocked,
+    Spectrum
+};
+
+WeaponsSnapshot g_ws;        // as last drawn
+int             g_w_sel = 0; // the weapon at the spindle's centre
+float           g_w_spin = 0;
+int             g_sphere_first = 0; // first visible row of each list
+int             g_spectrum_first = 0;
+WHit            g_whit = WHit::None;
+bool            g_w_active = false;
+bool            g_w_drag = false;
+int             g_w_src = -1; // sphere index or item index under the finger
+float           g_w_down_x = 0, g_w_down_y = 0;
+
+Dialog      g_dialog = Dialog::None;
+WeaponRef   g_d_weapon;
+int         g_d_bag = -1;
+std::string g_d_reason;
+int16_t     g_d_delta[10] = {};
+int         g_d_count = 1;
+int         g_d_limit = 1;
+
+constexpr const char *kParamName[10] = {"ATK", "DUR", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"};
+
+Box SpindleBox(int offset) { return {kSpindleX, kSpindleY[offset + 2], kSpindleW, kSpindleH[offset + 2]}; }
+
+Box ListCell(float y0, int index, int first) {
+    const int row = index / 2 - first;
+    return {kListX + (index % 2) * (kCardW + kListGap), y0 + row * (kCardH + kListGap), kCardW, kCardH};
+}
+
+int ListAt(float y0, int first, int total, float x, float y) {
+    for (int i = 0; i < total; i++) {
+        const int row = i / 2 - first;
+        if (row >= 0 && row < kListRows && ListCell(y0, i, first).Contains(x, y)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int ListMaxFirst(int total) { return std::max(0, (total + 1) / 2 - kListRows); }
+
+Box ListTrack(float y0) { return {kListSliderX, y0, kListSliderW, kListH}; }
+
+Box ListThumb(float y0, int total, int first) {
+    const Box   track = ListTrack(y0);
+    const int   rows = std::max(kListRows, (total + 1) / 2);
+    const float length = std::max(60.0f, track.h * static_cast<float>(kListRows) / static_cast<float>(rows));
+    const int   most = ListMaxFirst(total);
+    const float along = most > 0 ? (track.h - length) * static_cast<float>(first) / static_cast<float>(most) : 0.0f;
+    return {track.x, track.y + along, track.w, length};
+}
+
+int ListFirstFromY(float y0, int total, int first, float y) {
+    const Box   track = ListTrack(y0);
+    const float length = ListThumb(y0, total, first).h;
+    const float span = track.h - length;
+    const int   most = ListMaxFirst(total);
+    if (span <= 0.0f || most <= 0) {
+        return 0;
+    }
+    return static_cast<int>(std::lround(std::clamp((y - track.y - length / 2.0f) / span, 0.0f, 1.0f) * static_cast<float>(most)));
+}
+
+int WeaponAt(float x, float y) {
+    for (int offset = -2; offset <= 2; offset++) {
+        const int index = g_w_sel + offset;
+        if (index >= 0 && index < static_cast<int>(g_ws.weapons.size()) && SpindleBox(offset).Contains(x, y)) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+Box DialogButton(int which) { return {kDialog.x + 40.0f + which * 440.0f, kDialog.y + kDialog.h - 120.0f, 380, 90}; } // 0 left, 1 right
+
+Box CountButton(int which) {
+    constexpr float y = 250.0f + 190.0f;
+    const float     x[3] = {360, 700, 780};
+    const float     w[3] = {110, 110, 110};
+    return {x[which], y, w[which], 80};
+}
+
+void CloseDialog() { g_dialog = Dialog::None; }
+
+// A tap or release in a dialog.
+void DialogTap(float x, float y, bool live) {
+    if (g_dialog == Dialog::Blocked) {
+        if (DialogButton(1).Contains(x, y) || DialogButton(0).Contains(x, y)) {
+            CloseDialog();
+        }
+        return;
+    }
+    if (DialogButton(0).Contains(x, y)) {
+        CloseDialog();
+        return;
+    }
+    if (g_dialog == Dialog::Spectrum && g_d_limit > 1) {
+        if (CountButton(0).Contains(x, y)) {
+            g_d_count = std::max(1, g_d_count - 1);
+        } else if (CountButton(1).Contains(x, y)) {
+            g_d_count = std::min(g_d_limit, g_d_count + 1);
+        } else if (CountButton(2).Contains(x, y)) {
+            g_d_count = g_d_limit;
+        }
+    }
+    if (DialogButton(1).Contains(x, y) && live) {
+        Action action;
+        if (g_dialog == Dialog::Fuse) {
+            action.kind = Action::Kind::Fuse;
+            action.weapon = g_d_weapon;
+            action.bag = g_d_bag;
+        } else {
+            action.kind = Action::Kind::Spectrumize;
+            action.bag = g_d_bag;
+            action.count = g_d_count;
+        }
+        g_actions.push_back(action);
+        CloseDialog();
+    }
+}
+
+// A touch on the weapons page. True when the page took it (it began on one of the page's own parts, or follows one that did),
+// false when it is the bar's: a tab or a slot button, which the common code handles.
+bool WeaponsTouch(int action, float x, float y, bool live) {
+    const int sphere_total = static_cast<int>(g_ws.spheres.size());
+    const int item_total = static_cast<int>(g_ws.items.size());
+    if (action == 0) {
+        if (TabAt(x, y) >= 0 || y >= kBar.y) {
+            return false;
+        }
+        g_w_active = true;
+        g_whit = WHit::None;
+        g_w_drag = false;
+        g_w_down_x = x;
+        g_w_down_y = y;
+        g_w_spin = 0;
+        if (g_dialog != Dialog::None) {
+            g_whit = WHit::Dialog;
+        } else if (ListTrack(kSphereY).Contains(x, y)) {
+            g_whit = WHit::SphereSlider;
+            g_sphere_first = ListFirstFromY(kSphereY, sphere_total, g_sphere_first, y);
+        } else if (ListTrack(kSpectrumY).Contains(x, y)) {
+            g_whit = WHit::SpectrumSlider;
+            g_spectrum_first = ListFirstFromY(kSpectrumY, item_total, g_spectrum_first, y);
+        } else if (const int sphere = ListAt(kSphereY, g_sphere_first, sphere_total, x, y); sphere >= 0) {
+            g_whit = WHit::Sphere;
+            g_w_src = sphere;
+        } else if (const int card = ListAt(kSpectrumY, g_spectrum_first, item_total, x, y); card >= 0) {
+            g_whit = WHit::Card;
+            g_w_src = card;
+        } else if (WeaponAt(x, y) >= 0 || (x < kSpindleX + kSpindleW + 20 && y > 60)) {
+            g_whit = WHit::Spindle;
+        }
+        g_x = x;
+        g_y = y;
+        return true;
+    }
+    if (!g_w_active) {
+        return false;
+    }
+    g_x = x;
+    g_y = y;
+    if (action == 2) {
+        switch (g_whit) {
+            case WHit::Spindle: {
+                g_w_spin += y - g_w_down_y;
+                g_w_down_y = y;
+                while (g_w_spin >= kSpinStep && g_w_sel > 0) {
+                    g_w_sel--;
+                    g_w_spin -= kSpinStep;
+                }
+                while (g_w_spin <= -kSpinStep && g_w_sel + 1 < static_cast<int>(g_ws.weapons.size())) {
+                    g_w_sel++;
+                    g_w_spin += kSpinStep;
+                }
+                break;
+            }
+            case WHit::SphereSlider:
+                g_sphere_first = ListFirstFromY(kSphereY, sphere_total, g_sphere_first, y);
+                break;
+            case WHit::SpectrumSlider:
+                g_spectrum_first = ListFirstFromY(kSpectrumY, item_total, g_spectrum_first, y);
+                break;
+            case WHit::Sphere:
+                if (!g_w_drag && std::hypot(x - g_w_down_x, y - g_w_down_y) > kDragStart) {
+                    g_w_drag = true;
+                }
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+    // Lifted (1) or cancelled.
+    if (action == 1) {
+        switch (g_whit) {
+            case WHit::Dialog:
+                DialogTap(x, y, live);
+                break;
+            case WHit::Spindle:
+                if (std::hypot(x - g_w_down_x, y - g_w_down_y) < kDragStart || std::fabs(g_w_spin) < kDragStart) {
+                    const int index = WeaponAt(x, y);
+                    if (index >= 0) {
+                        g_w_sel = index; // a tap on a neighbour turns it to the centre
+                    }
+                }
+                break;
+            case WHit::Sphere:
+                if (g_w_drag) {
+                    const int weapon = WeaponAt(x, y);
+                    if (weapon >= 0 && g_w_src >= 0 && g_w_src < sphere_total) {
+                        g_d_weapon = g_ws.weapons[weapon].ref;
+                        g_d_bag = g_ws.spheres[g_w_src].bag;
+                        g_d_reason.clear();
+                        g_dialog = PreviewFuse(g_d_weapon, g_d_bag, g_d_delta, g_d_reason) ? Dialog::Fuse : Dialog::Blocked;
+                    }
+                }
+                break;
+            case WHit::Card:
+                if (!g_w_drag && g_w_src >= 0 && g_w_src < item_total && std::hypot(x - g_w_down_x, y - g_w_down_y) < kDragStart) {
+                    const SpectrumCard &card = g_ws.items[g_w_src];
+                    if (card.allowed) {
+                        g_d_bag = card.bag;
+                        g_d_limit = card.limit;
+                        g_d_count = 1;
+                        g_dialog = Dialog::Spectrum;
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    g_w_active = false;
+    g_whit = WHit::None;
+    g_w_drag = false;
+    return true;
 }
 
 // The queued touches, turned into the bar's and the pages' own state at once (they change nothing in the game), and into
@@ -422,6 +696,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         }
         float x = 0, y = 0;
         ToDesign(event, x, y);
+        if (g_page == kPageWeapons && WeaponsTouch(event.action, x, y, items_live)) {
+            continue;
+        }
         g_x = x;
         g_y = y;
         if (event.action == 0) {
@@ -454,6 +731,8 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     g_page = g_page == g_tab_src ? -1 : g_tab_src; // the open page's tab closes it
                     CT_LOG_INFO(Menu, "thor: page {}", g_page < 0 ? "closed" : kTabName[g_page]);
                     g_selected = {false, -1};
+                    CloseDialog();
+                    g_w_active = false;
                 }
             } else if (g_hit == Hit::Slider) {
                 // already followed the finger
@@ -507,6 +786,12 @@ void ProcessTick() {
                 break;
             case Action::Kind::Discard:
                 DiscardItem(action.from);
+                break;
+            case Action::Kind::Fuse:
+                FuseSphere(action.weapon, action.bag);
+                break;
+            case Action::Kind::Spectrumize:
+                Spectrumize(action.bag, action.count);
                 break;
         }
     }
@@ -722,7 +1007,7 @@ void DrawItemsPage(const Snapshot &now) {
     Rect(kSlider, kPlate.r, kPlate.g, kPlate.b, 170);
     Frame(kSlider, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
     if (MaxScroll() > 0) {
-        const Box thumb = ThumbBox();
+        const Box  thumb = ThumbBox();
         const bool grabbed = g_hit == Hit::Slider;
         Rect({thumb.x + 6, thumb.y + 4, thumb.w - 12, thumb.h - 8}, kGoldBright.r, kGoldBright.g, kGoldBright.b, grabbed ? 255 : 200);
     }
@@ -902,6 +1187,242 @@ void DrawMapPage(const Snapshot &now) {
     }
 }
 
+// One weapon's card on the spindle. offset: how far from the centre (the centre shows everything, the rest a line).
+void DrawWeaponCard(const WeaponCard &weapon, const Box &box, int offset, bool target) {
+    const uint8_t fade = offset == 0 ? 220 : (std::abs(offset) == 1 ? 170 : 110);
+    Rect(box, kPlate.r, kPlate.g, kPlate.b, fade);
+    const Rgb edge = target ? Rgb{0xFF, 0xFF, 0xFF} : (offset == 0 ? kGoldBright : kGoldDim);
+    Frame(box, offset == 0 || target ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+    char        line[96];
+    const float icon_size = offset == 0 ? 96.0f : (std::abs(offset) == 1 ? 76.0f : 56.0f);
+    const bool  has_icon = Icon(weapon.item_no, box.x + 14, box.y + (offset == 0 ? 16 : (box.h - icon_size) / 2), icon_size);
+    const float text_x = box.x + (has_icon ? icon_size + 30.0f : 16.0f);
+    const int   per_line = std::max(6, static_cast<int>((box.x + box.w - 12 - text_x) / (offset == 0 ? 18.0f : 12.0f)));
+    std::snprintf(line, sizeof line, "%.*s", per_line, weapon.name.c_str());
+    Text(line, text_x, box.y + (offset == 0 ? 18 : box.h / 2 - 22), offset == 0 ? 3 : 2);
+    std::snprintf(line, sizeof line, "LV %d%s", weapon.level, weapon.ref.equipped ? "  EQUIPPED" : "");
+    Text(line, text_x, box.y + (offset == 0 ? 62 : box.h / 2 + 4), 2);
+    if (offset != 0) {
+        return;
+    }
+    const Box whp_bar{box.x + 16, box.y + 130, box.w - 32, 26};
+    Bar(whp_bar, weapon.whp_max > 0 ? static_cast<float>(weapon.whp) / static_cast<float>(weapon.whp_max) : 0.0f, {0xD8, 0x3A, 0x32});
+    std::snprintf(line, sizeof line, "WHP %d/%d", weapon.whp, weapon.whp_max);
+    Text(line, whp_bar.x + 8, whp_bar.y + 6, 2);
+    const Box abs_bar{box.x + 16, box.y + 164, box.w - 32, 24};
+    Bar(abs_bar, weapon.abs_max > 0 ? static_cast<float>(weapon.abs) / static_cast<float>(weapon.abs_max) : 0.0f, {0x3E, 0x8C, 0xE6});
+    std::snprintf(line, sizeof line, "ABS %d/%d", weapon.abs, weapon.abs_max);
+    Text(line, abs_bar.x + 8, abs_bar.y + 5, 2);
+    std::snprintf(line, sizeof line, "ATK %d   DUR %d", weapon.param[0], weapon.param[1]);
+    Text(line, box.x + 16, box.y + 204, 3);
+    std::snprintf(line, sizeof line, "SYNTH POINTS LEFT %d", weapon.points_left);
+    Text(line, box.x + 16, box.y + 244, 3);
+    float px = box.x + 16;
+    float py = box.y + 286;
+    for (int i = 2; i < 10; i++) {
+        if (weapon.param[i] == 0) {
+            continue;
+        }
+        std::snprintf(line, sizeof line, "%s %d", kParamName[i], weapon.param[i]);
+        Text(line, px, py, 2);
+        px += 96;
+        if (px > box.x + box.w - 90) {
+            px = box.x + 16;
+            py += 22;
+        }
+    }
+}
+
+void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted) {
+    Rect(box, kPlate.r, kPlate.g, kPlate.b, lifted ? 90 : 170);
+    const Rgb edge = sphere.newest ? kGoldBright : kGoldDim;
+    Frame(box, sphere.newest ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+    if (lifted) {
+        return;
+    }
+    char        line[64];
+    const bool  has_icon = Icon(sphere.item_no, box.x + 8, box.y + 10, 64);
+    const float text_x = box.x + (has_icon ? 82.0f : 12.0f);
+    const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / 12.0f));
+    std::snprintf(line, sizeof line, "%.*s", per_line, sphere.name.c_str());
+    Text(line, text_x, box.y + 12, 2);
+    std::snprintf(line, sizeof line, "POINTS %d  ATK %d", sphere.cost, sphere.param[0]);
+    Text(line, text_x, box.y + 38, 2);
+    if (sphere.newest) {
+        Text("NEW", text_x, box.y + 60, 2);
+    }
+}
+
+void DrawSpectrumCard(const SpectrumCard &card, const Box &box) {
+    Rect(box, kPlate.r, kPlate.g, kPlate.b, 170);
+    Frame(box, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    char        line[64];
+    const bool  has_icon = Icon(card.item_no, box.x + 8, box.y + 10, 64);
+    const float text_x = box.x + (has_icon ? 82.0f : 12.0f);
+    const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / 12.0f));
+    std::snprintf(line, sizeof line, "%.*s", per_line, card.name.c_str());
+    Text(line, text_x, box.y + 12, 2);
+    if (static_cast<int>(card.name.size()) > per_line) {
+        std::snprintf(line, sizeof line, "%.*s", per_line, card.name.c_str() + per_line);
+        Text(line, text_x, box.y + 36, 2);
+    }
+    std::snprintf(line, sizeof line, "X%d", card.count);
+    Text(line, text_x, box.y + 60, 2);
+    if (!card.allowed) {
+        Rect(box, 0, 0, 0, 150); // it cannot be turned into a synthsphere
+    }
+}
+
+void DrawListSlider(float y0, int total, int first) {
+    const Box track = ListTrack(y0);
+    Rect(track, kPlate.r, kPlate.g, kPlate.b, 170);
+    Frame(track, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    if (ListMaxFirst(total) > 0) {
+        const Box thumb = ListThumb(y0, total, first);
+        Rect({thumb.x + 6, thumb.y + 4, thumb.w - 12, thumb.h - 8}, kGoldBright.r, kGoldBright.g, kGoldBright.b, 200);
+    }
+}
+
+void DrawButton(const Box &box, const char *label, bool enabled) {
+    Rect(box, kPlate.r, kPlate.g, kPlate.b, 230);
+    const Rgb edge = enabled ? kGoldBright : kGoldDim;
+    Frame(box, 3, edge.r, edge.g, edge.b);
+    const float width = 6.0f * 3 * static_cast<float>(std::strlen(label));
+    Text(label, box.x + (box.w - width) / 2, box.y + box.h / 2 - 10, 3);
+    if (!enabled) {
+        Rect(box, 0, 0, 0, 120);
+    }
+}
+
+void DrawWeaponsPage(const Snapshot &now, bool live) {
+    g_ws = ReadWeapons();
+    if (!g_ws.valid) {
+        Text("WEAPONS CAN BE CHANGED IN DUNGEONS FOR NOW", 40, 40, 3);
+        return;
+    }
+    const int weapons = static_cast<int>(g_ws.weapons.size());
+    g_w_sel = std::clamp(g_w_sel, 0, std::max(0, weapons - 1));
+    g_sphere_first = std::clamp(g_sphere_first, 0, ListMaxFirst(static_cast<int>(g_ws.spheres.size())));
+    g_spectrum_first = std::clamp(g_spectrum_first, 0, ListMaxFirst(static_cast<int>(g_ws.items.size())));
+
+    char line[64];
+    std::snprintf(line, sizeof line, "%s'S WEAPONS", g_ws.character == 1 ? "MONICA" : "MAX");
+    Text(line, 40, 28, 4);
+    if (weapons == 0) {
+        Text("NO WEAPONS", 60, 120, 3);
+    }
+    const bool dragging_sphere = g_w_drag && g_whit == WHit::Sphere;
+    const int  over = dragging_sphere ? WeaponAt(g_x, g_y) : -1;
+    for (int offset = -2; offset <= 2; offset++) {
+        const int index = g_w_sel + offset;
+        if (index >= 0 && index < weapons) {
+            DrawWeaponCard(g_ws.weapons[index], SpindleBox(offset), offset, index == over);
+        }
+    }
+
+    Text("SYNTHSPHERES", kListX, 44, 3);
+    const int spheres = static_cast<int>(g_ws.spheres.size());
+    if (spheres == 0) {
+        Text("NONE YET - SPECTRUMIZE AN ITEM BELOW", kListX, kSphereY + 20, 2);
+    }
+    for (int i = 0; i < spheres; i++) {
+        const int row = i / 2 - g_sphere_first;
+        if (row < 0 || row >= kListRows) {
+            continue;
+        }
+        DrawSphereCard(g_ws.spheres[i], ListCell(kSphereY, i, g_sphere_first), dragging_sphere && g_w_src == i);
+    }
+    DrawListSlider(kSphereY, spheres, g_sphere_first);
+
+    Text("SPECTRUMIZE: TAP A BRIGHT ITEM", kListX, kSpectrumY - 38, 3);
+    const int items = static_cast<int>(g_ws.items.size());
+    for (int i = 0; i < items; i++) {
+        const int row = i / 2 - g_spectrum_first;
+        if (row < 0 || row >= kListRows) {
+            continue;
+        }
+        DrawSpectrumCard(g_ws.items[i], ListCell(kSpectrumY, i, g_spectrum_first));
+    }
+    DrawListSlider(kSpectrumY, items, g_spectrum_first);
+
+    if (dragging_sphere && g_w_src >= 0 && g_w_src < spheres) {
+        DrawSphereCard(g_ws.spheres[g_w_src], {g_x - kCardW / 2, g_y - kCardH / 2, kCardW, kCardH}, false);
+    }
+
+    if (g_dialog != Dialog::None) {
+        Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
+        Plate(kDialog, kGoldBright, 245);
+        const WeaponCard *weapon = nullptr;
+        for (const WeaponCard &w : g_ws.weapons) {
+            if (w.ref.equipped == g_d_weapon.equipped && w.ref.index == g_d_weapon.index) {
+                weapon = &w;
+            }
+        }
+        const SphereCard   *sphere = nullptr;
+        const SpectrumCard *item = nullptr;
+        for (const SphereCard &sp : g_ws.spheres) {
+            sphere = sp.bag == g_d_bag ? &sp : sphere;
+        }
+        for (const SpectrumCard &it : g_ws.items) {
+            item = it.bag == g_d_bag ? &it : item;
+        }
+        const float tx = kDialog.x + 40;
+        if (g_dialog == Dialog::Blocked) {
+            Text("CANNOT SYNTHESIZE", tx, kDialog.y + 40, 4);
+            Text(g_d_reason.c_str(), tx, kDialog.y + 110, 3);
+            if (weapon != nullptr && sphere != nullptr) {
+                std::snprintf(line, sizeof line, "NEEDS %d, WEAPON HAS %d", sphere->cost, weapon->points_left);
+                Text(line, tx, kDialog.y + 160, 3);
+            }
+            DrawButton(DialogButton(1), "OK", true);
+        } else if (g_dialog == Dialog::Fuse) {
+            Text("SYNTHESIZE?", tx, kDialog.y + 36, 4);
+            if (weapon != nullptr && sphere != nullptr) {
+                Icon(sphere->item_no, tx, kDialog.y + 96, 72);
+                std::snprintf(line, sizeof line, "%.40s", sphere->name.c_str());
+                Text(line, tx + 90, kDialog.y + 100, 3);
+                std::snprintf(line, sizeof line, "INTO %.34s", weapon->name.c_str());
+                Text(line, tx + 90, kDialog.y + 136, 3);
+                std::snprintf(line, sizeof line, "POINTS LEFT %d -> %d", weapon->points_left, weapon->points_left - sphere->cost);
+                Text(line, tx, kDialog.y + 192, 3);
+            }
+            float px = tx;
+            float py = kDialog.y + 240;
+            for (int i = 0; i < 10; i++) {
+                if (g_d_delta[i] == 0) {
+                    continue;
+                }
+                std::snprintf(line, sizeof line, "%s %+d", kParamName[i], g_d_delta[i]);
+                Text(line, px, py, 3);
+                px += 160;
+                if (px > kDialog.x + kDialog.w - 150) {
+                    px = tx;
+                    py += 34;
+                }
+            }
+            DrawButton(DialogButton(0), "CANCEL", true);
+            DrawButton(DialogButton(1), "SYNTHESIZE", live);
+        } else {
+            Text("SPECTRUMIZE?", tx, kDialog.y + 36, 4);
+            if (item != nullptr) {
+                Icon(item->item_no, tx, kDialog.y + 96, 72);
+                std::snprintf(line, sizeof line, "%.40s", item->name.c_str());
+                Text(line, tx + 90, kDialog.y + 100, 3);
+                Text("BECOMES A SYNTHSPHERE AT THE TOP OF THE LIST", tx + 90, kDialog.y + 140, 2);
+            }
+            if (g_d_limit > 1) {
+                DrawButton(CountButton(0), "-", true);
+                std::snprintf(line, sizeof line, "%d / %d", g_d_count, g_d_limit);
+                Text(line, 480, CountButton(0).y + 28, 3);
+                DrawButton(CountButton(1), "+", true);
+                DrawButton(CountButton(2), "MAX", true);
+            }
+            DrawButton(DialogButton(0), "CANCEL", true);
+            DrawButton(DialogButton(1), "SPECTRUMIZE", live);
+        }
+    }
+}
+
 // A page that is not built yet: its name and what it will hold.
 void DrawComingPage(const char *title, const char *line_one, const char *line_two) {
     Plate({40, 40, 1160, 140});
@@ -990,7 +1511,7 @@ void DrawPanel() {
                 DrawMapPage(now);
                 break;
             case kPageWeapons:
-                DrawComingPage("WEAPONS", "MAX'S WRENCH AND GUN, MONICA'S SWORD AND ARMLET.", "NOT BUILT YET.");
+                DrawWeaponsPage(now, in_play);
                 break;
             case kPageParty:
                 DrawComingPage("PARTY", "MAX AND MONICA, AND SWITCHING BETWEEN THEM.", "NOT BUILT YET.");

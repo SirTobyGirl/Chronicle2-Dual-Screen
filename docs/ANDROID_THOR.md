@@ -347,3 +347,20 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
 - **Nintendo layout (Android).** Once per install (marker `.nintendo_layout` beside `config.json`), `ConfigLoad` sets
   `input.glyph_device` to `switch` if it was `auto`, and binds cross/circle/square/triangle to SDL `b`/`a`/`y`/`x` where the
   player had no binding of their own, so confirm is the button labelled A. Later changes in the Controls page stay.
+
+## Weapons tab: spindle, synthspheres, Spectrumize (2026-12-16)
+
+- **Layout.** Left: a vertical spindle of the character's weapons (equipped ones and the bag's of that character's types; fishing
+  rods left out); swipe vertically to turn it, tap a neighbour to bring it to the centre. The centre card shows WHP, ABS, ATK,
+  DUR, synthesis points left and the non-zero attribute values (labelled P1..P8 until the game's names for them are mapped).
+  Right, top: the bag's synthspheres (`ITEM_DATA_SPECTOL`), drag one onto a weapon. Right, bottom: the whole bag; items retail
+  would offer Spectrumize for are bright, the rest dimmed. Both lists have a slider.
+- **Fuse.** Drop opens a confirm with the points before/after and the stat changes (`PreviewFuse`, run on copies). Confirm queues
+  `Action::Fuse`; at `ProcessTick`, `FuseSphere` calls retail's `AfterSpectolFusion(weapon, copy)` and `DeleteNum(1)` on the sphere.
+  Refused when `RemainFusion() < spectol_value` (the dialog says so).
+- **Spectrumize.** Tap a bright item: a count picker (-, +, MAX, up to retail's limit: stack size, 100, or 1 for coins). Confirm
+  queues `Action::Spectrumize`; `Spectrumize` mirrors `IsSpectolTrans` step 1: copy the item with `num = count`, `DeleteNum(count)`,
+  take the same place (whole stack) or `SearchSpaceUsedData()`, `ToSpectolTrans(place, -1)`. The new sphere is shown first, framed, "NEW".
+  Allowed when `IsSpectolTrans() && IsTrush() && IsDispTrushCommand() && CheckFishingWeapon() != 1`.
+- Both actions run only at the dungeon safe point (`CanAct()`); the confirm buttons are dimmed and ignored otherwise.
+- Verified: both builds compile. Not yet exercised on the Thor.
