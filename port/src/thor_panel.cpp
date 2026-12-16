@@ -67,9 +67,12 @@ constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // th
 constexpr Box   kHelp{40, 812, 940, 100};
 constexpr Box   kTrash{1000, 812, 200, 100};
 // The inventions page: two columns of ideas, scrolled by rows with a bar at the right edge.
-constexpr int   kIdeaRows = 12;
-constexpr float kIdeaRowH = 66.0f;
+constexpr int   kIdeaRows = 10;
+constexpr float kIdeaRowH = 76.0f;
 constexpr Box   kIdeaSlider{1160, 140, 50, kIdeaRows * kIdeaRowH - 8};
+constexpr Box   kIdeaFilter{880, 46, 300, 64};
+bool            g_hide_found = false;
+bool            g_idea_filter_down = false;
 int             g_idea_scroll = 0; // rows scrolled
 int             g_idea_total = 0;  // rows the list has, set when it is drawn
 
@@ -996,6 +999,22 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         }
         if (g_page == kPageMap && TownTouch(event.action, x, y)) {
             continue;
+        }
+        if (g_page == kPageInvent) {
+            if (event.action == 0 && kIdeaFilter.Contains(x, y)) {
+                g_idea_filter_down = true;
+                continue;
+            }
+            if (g_idea_filter_down) {
+                if (event.action == 1) {
+                    g_idea_filter_down = false;
+                    if (kIdeaFilter.Contains(x, y)) {
+                        g_hide_found = !g_hide_found;
+                        g_idea_scroll = 0;
+                    }
+                }
+                continue;
+            }
         }
         g_x = x;
         g_y = y;
@@ -2251,35 +2270,66 @@ void DrawDialog(bool live) {
 }
 
 // A page that is not built yet: its name and what it will hold.
+// Where an idea's photo point lies from the player, in the map page's own terms (its top is north), and how far.
+std::string IdeaHint(const Idea &idea, const IdeaList &list) {
+    if (!list.have_player) {
+        return {};
+    }
+    const float dx = idea.pos[0] - list.player[0];
+    const float dy = idea.pos[1] - list.player[1];
+    const float dz = idea.pos[2] - list.player[2];
+    const float flat = std::hypot(dx, dz);
+    if (flat < 600.0f && std::fabs(dy) < 300.0f) {
+        return "RIGHT AROUND YOU";
+    }
+    static const char *const kCompass[8] = {"NORTH", "NORTH-EAST", "EAST", "SOUTH-EAST", "SOUTH", "SOUTH-WEST", "WEST", "NORTH-WEST"};
+    const float              angle = std::atan2(dx, -dz); // north is -z on the map page; east is +x
+    const int                sector = (static_cast<int>(std::lround(angle / (3.14159265f / 4.0f))) + 8) % 8;
+    const char              *height = dy > 300.0f ? ", UP HIGH" : (dy < -300.0f ? ", DOWN LOW" : "");
+    const char              *how_far = flat < 1500.0f ? "NEARBY" : (flat < 4000.0f ? "A WALK AWAY" : "FAR");
+    char                     text[64];
+    std::snprintf(text, sizeof text, "%s %s%s", how_far, kCompass[sector], height);
+    return text;
+}
+
 // The inventions page: the ideas a photograph of something in this room can give, each ticked once the idea book holds it.
 void DrawInventPage() {
-    const std::vector<Idea> ideas = ReadIdeas();
-    char                    line[96];
-    int                     learned = 0;
-    for (const Idea &idea : ideas) {
-        learned += idea.state == Idea::State::Learned ? 1 : 0;
+    const IdeaList            list = ReadIdeas();
+    char                      line[96];
+    int                       learned = 0;
+    std::vector<const Idea *> shown;
+    for (const Idea &idea : list.ideas) {
+        const bool found = idea.state == Idea::State::Learned;
+        learned += found ? 1 : 0;
+        if (!(g_hide_found && found)) {
+            shown.push_back(&idea);
+        }
     }
     Plate({40, 30, 1160, 96});
     Text("IDEAS IN THIS ROOM", 64, 44, 4);
-    std::snprintf(line, sizeof line, "%d OF %d IN YOUR IDEA BOOK", learned, static_cast<int>(ideas.size()));
+    std::snprintf(line, sizeof line, "%d OF %d IN YOUR IDEA BOOK", learned, static_cast<int>(list.ideas.size()));
     Text(line, 64, 88, 2);
-    if (ideas.empty()) {
-        Text("NOTHING HERE TO TAKE A PHOTO OF.", 64, 160, 3);
+    Rect({560, 90, 20, 20}, 0xE8, 0x9A, 0x30);
+    Text("PHOTO TAKEN", 590, 90, 2);
+    DrawButton(kIdeaFilter, g_hide_found ? "SHOW FOUND" : "HIDE FOUND", true);
+    if (shown.empty()) {
+        Text(list.ideas.empty() ? "NOTHING HERE TO TAKE A PHOTO OF." : "EVERY IDEA HERE IS IN YOUR IDEA BOOK.", 64, 160, 3);
+        g_idea_total = 0;
         return;
     }
-    g_idea_total = (static_cast<int>(ideas.size()) + 1) / 2;
+    g_idea_total = (static_cast<int>(shown.size()) + 1) / 2;
     g_idea_scroll = std::clamp(g_idea_scroll, 0, IdeaMaxScroll());
-    for (int i = 0; i < static_cast<int>(ideas.size()); i++) {
+    for (int i = 0; i < static_cast<int>(shown.size()); i++) {
         const int row_no = i / 2 - g_idea_scroll;
         if (row_no < 0 || row_no >= kIdeaRows) {
             continue;
         }
-        const Idea &idea = ideas[static_cast<size_t>(i)];
+        const Idea &idea = *shown[static_cast<size_t>(i)];
         const Box   row{40.0f + 560.0f * static_cast<float>(i % 2), 140.0f + kIdeaRowH * static_cast<float>(row_no), 550, kIdeaRowH - 8};
         Plate(row);
         const bool learned_now = idea.state == Idea::State::Learned;
         // The tick box.
-        const Box check{row.x + 14, row.y + 11, 36, 36};
+        const Box check{row.x + 14, row.y + 16, 36, 36};
         Rect(check, 0x10, 0x0A, 0x04);
         Frame(check, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
         if (learned_now) {
@@ -2299,10 +2349,11 @@ void DrawInventPage() {
         }
         // A photo that the idea book does not hold yet: the name shortens to leave room for the note.
         const bool photo = idea.state == Idea::State::Photo;
-        std::snprintf(line, sizeof line, photo ? "%.15s" : "%.26s", idea.name.empty() ? "?" : idea.name.c_str());
-        Text(line, row.x + 66, row.y + 14, 3);
+        std::snprintf(line, sizeof line, "%.30s", idea.name.empty() ? "?" : idea.name.c_str());
+        Text(line, row.x + 66, row.y + 4, 3);
+        Text(IdeaHint(idea, list).c_str(), row.x + 66, row.y + 42, 2);
         if (photo) {
-            Text("PHOTO TAKEN", row.x + row.w - 150, row.y + 20, 2);
+            Rect({check.x + 9, check.y + 9, check.w - 18, check.h - 18}, 0xE8, 0x9A, 0x30); // a photo of it is carried
         }
     }
     Rect(kIdeaSlider, kPlate.r, kPlate.g, kPlate.b, 170);

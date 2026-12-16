@@ -816,12 +816,12 @@ TownModel ModelFromMap(const MapSnapshot &map) {
     return model;
 }
 
-std::vector<Idea> ReadIdeas() {
-    static CScene                                  *built_scene = nullptr;
-    static std::vector<const CMap *>                built_maps;
-    static std::vector<int>                         built_parts;
-    static std::vector<std::pair<int, std::string>> found;
-    CScene                                         *scene = GetNowLoopNo() == LOOP_DUNGEON ? DngMainScene : GetMainScene();
+IdeaList ReadIdeas() {
+    static CScene                   *built_scene = nullptr;
+    static std::vector<const CMap *> built_maps;
+    static std::vector<int>          built_parts;
+    static std::vector<Idea>         found;
+    CScene                          *scene = GetNowLoopNo() == LOOP_DUNGEON ? DngMainScene : GetMainScene();
     if (scene == nullptr || (GetNowLoopNo() != LOOP_DUNGEON && GetNowLoopNo() != LOOP_EDIT)) {
         return {};
     }
@@ -843,14 +843,22 @@ std::vector<Idea> ReadIdeas() {
             if (id <= 0 || id == 30001) {
                 return;
             }
-            for (const auto &entry : found) {
-                if (entry.first == id) {
+            for (const Idea &entry : found) {
+                if (entry.id == id) {
                     return;
                 }
             }
+            float matrix[4][4];
+            point->frame.GetLWMatrix(matrix);
             char name[64] = {};
             GetPhotoNameStr(id, std::span<char>(name, sizeof name));
-            found.emplace_back(id, name);
+            Idea idea;
+            idea.id = id;
+            idea.name = name;
+            for (int a = 0; a < 3; a++) {
+                idea.pos[a] = matrix[3][a];
+            }
+            found.push_back(std::move(idea));
         };
         for (int i = 0; i < scene->map_num && i < 4; i++) {
             CMap *map = PeekMap(scene, i);
@@ -862,32 +870,40 @@ std::vector<Idea> ReadIdeas() {
                 Add(point);
             }
             for (int p = 0; p < map->place_parts_max; p++) {
-                CFuncPointMngr *manager = &map->place_parts[p].func_point_mngr;
-                if (map->place_parts[p].name[0] == 0) {
+                CMapParts *parts = &map->place_parts[p];
+                if (parts->name[0] == 0) {
                     continue;
                 }
-                manager->GetStart(FUNC_POINT_INVENT);
-                while (CFuncPoint *point = manager->Get()) {
+                parts->func_point_mngr.GetStart(FUNC_POINT_INVENT);
+                while (CFuncPoint *point = parts->func_point_mngr.Get()) {
+                    point->frame.SetReference(&parts->frame);
                     Add(point);
+                    point->frame.DeleteReference();
                 }
             }
         }
         CT_LOG_INFO(Menu, "thor: {} ideas in this room", found.size());
     }
-    std::vector<Idea> ideas;
-    CInventUserData  *book = GetInventUserDataPtr();
-    for (const auto &entry : found) {
-        Idea idea;
-        idea.id = entry.first;
-        idea.name = entry.second;
+    IdeaList         list;
+    CInventUserData *book = GetInventUserDataPtr();
+    for (const Idea &entry : found) {
+        Idea idea = entry;
         if (book != nullptr && book->CheckNetaFlag(idea.id) >= 0) {
             idea.state = Idea::State::Learned;
         } else if (book != nullptr && book->CheckNetaFlagHavePhoto(idea.id) >= 0) {
             idea.state = Idea::State::Photo;
         }
-        ideas.push_back(std::move(idea));
+        list.ideas.push_back(std::move(idea));
     }
-    return ideas;
+    if (CCharacter2 *chara = PeekCharacter(scene, scene->player_chara)) {
+        float position[4];
+        chara->GetPosition(position);
+        for (int a = 0; a < 3; a++) {
+            list.player[a] = position[a];
+        }
+        list.have_player = true;
+    }
+    return list;
 }
 
 std::string AreaName() {

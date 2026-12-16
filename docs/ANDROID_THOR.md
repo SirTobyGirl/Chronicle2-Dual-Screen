@@ -468,3 +468,12 @@ came from the panel clearing the player slot. `CheckInventItem`'s `teigi_buffer`
 
 Not verified on the Thor: the tick itself (the test save's idea book is empty); dungeon rooms (the dungeon scene is read
 through `DngMainScene`, untested).
+
+### Hints and the found filter
+
+Each idea row shows a hint: where its photo point lies from the player (`RIGHT AROUND YOU`, or `NEARBY` / `A WALK AWAY` / `FAR`
+plus a compass word, and `UP HIGH` / `DOWN LOW` for a height difference over 300). North is the top of the map page
+(-z in world space, +x east), checked against the town map in Palm Brinks. The point's position comes from the func point's
+local-to-world matrix (placed parts are referenced to their own frame first). The game has no written hints, so these are
+derived, not authored. An orange square in the tick box marks a carried photo that is not in the idea book yet. The
+HIDE FOUND / SHOW FOUND button in the header filters out the ticked ideas (UI state only; not saved anywhere).

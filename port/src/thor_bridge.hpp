@@ -157,9 +157,16 @@ struct Idea {
     int         id = 0;
     std::string name;
     State       state = State::Missing; // Photo: a carried photo shows it but the idea book does not hold it yet
+    float       pos[3] = {};            // where the photo point sits in the map
 };
 
-std::vector<Idea> ReadIdeas();
+struct IdeaList {
+    std::vector<Idea> ideas;
+    bool              have_player = false;
+    float             player[3] = {};
+};
+
+IdeaList ReadIdeas();
 
 // A place an item can sit: a bag cell or one of the active-item slots.
 struct Place {
