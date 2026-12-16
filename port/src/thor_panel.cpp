@@ -736,6 +736,110 @@ void DrawItemsPage(const Snapshot &now) {
     Text("TRASH", kTrash.x + 28, kTrash.y + 60, 3);
 }
 
+// The floor map, drawn from the automap grid: the cells the game's mini map has revealed, with their walls, the healing
+// point, the ways in and out, and the player. Outside a dungeon, the area's name.
+void DrawMapPage(const Snapshot &now) {
+    char line[96];
+    if (now.valid) {
+        std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
+        Text(line, 40, 24, 4);
+    }
+    const MapSnapshot map = ReadMap();
+    if (!map.valid) {
+        if (now.valid) {
+            Text("NO FLOOR MAP HERE", 40, 90, 3);
+        } else {
+            const std::string area = AreaName();
+            Text("AREA", 40, 24, 4);
+            std::snprintf(line, sizeof line, "%.40s", area.empty() ? "UNKNOWN" : area.c_str());
+            Text(line, 40, 90, 5);
+        }
+        return;
+    }
+    {
+        int seen = 0;
+        int drawn = 0;
+        for (const MapSnapshot::Cell &c : map.cells) {
+            seen += c.seen ? 1 : 0;
+            drawn += c.kind != MapSnapshot::Empty ? 1 : 0;
+        }
+        CT_LOG_DEBUG_LIMIT(std::chrono::seconds(2), Menu, "thor: map {}x{} cells, {} with parts, {} seen, player at {:.1f},{:.1f}", map.width, map.height, drawn, seen, map.player_x, map.player_z);
+    }
+    const Box   area{30, 80, 1180, 830};
+    const float cell = std::floor(std::min(area.w / static_cast<float>(map.width), area.h / static_cast<float>(map.height)));
+    const float left = area.x + (area.w - cell * static_cast<float>(map.width)) / 2.0f;
+    const float top = area.y + (area.h - cell * static_cast<float>(map.height)) / 2.0f;
+    auto        Colour = [](MapSnapshot::Kind kind) {
+        switch (kind) {
+            case MapSnapshot::Corridor:
+                return Rgb{0x9A, 0x82, 0x5A};
+            case MapSnapshot::Door:
+                return Rgb{0xC8, 0x48, 0x38};
+            case MapSnapshot::Healing:
+                return Rgb{0x44, 0xC8, 0x68};
+            case MapSnapshot::Way:
+                return Rgb{0x58, 0x98, 0xE8};
+            default:
+                return Rgb{0x7E, 0x5E, 0x36};
+        }
+    };
+    for (int z = 0; z < map.height; z++) {
+        for (int x = 0; x < map.width; x++) {
+            const MapSnapshot::Cell &c = map.cells[static_cast<size_t>(z) * map.width + x];
+            if (c.kind == MapSnapshot::Empty || c.hidden || (!c.seen && !map.dimmed_unseen)) {
+                continue;
+            }
+            const Box     box{left + cell * static_cast<float>(x), top + cell * static_cast<float>(z), cell, cell};
+            const Rgb     colour = Colour(c.kind);
+            const uint8_t alpha = c.seen ? 235 : 90;
+            Rect(box, colour.r, colour.g, colour.b, alpha);
+            const float t = std::max(2.0f, cell / 12.0f);
+            const Rgb   wall = kGoldBright;
+            if (c.walls & 1) {
+                Rect({box.x, box.y, t, box.h}, wall.r, wall.g, wall.b, alpha);
+            }
+            if (c.walls & 2) {
+                Rect({box.x, box.y, box.w, t}, wall.r, wall.g, wall.b, alpha);
+            }
+            if (c.walls & 4) {
+                Rect({box.x + box.w - t, box.y, t, box.h}, wall.r, wall.g, wall.b, alpha);
+            }
+            if (c.walls & 8) {
+                Rect({box.x, box.y + box.h - t, box.w, t}, wall.r, wall.g, wall.b, alpha);
+            }
+        }
+    }
+    // The player, a square that blinks, over the cell they stand in (a cell's centre is its whole number).
+    static int blink = 0;
+    blink = (blink + 1) % 40;
+    const float px = left + cell * (map.player_x + 0.5f);
+    const float pz = top + cell * (map.player_z + 0.5f);
+    const float size = std::max(14.0f, cell * 0.6f);
+    const Box   marker{px - size / 2, pz - size / 2, size, size};
+    Rect(marker, 0xFF, 0xFF, 0xFF, blink < 28 ? 255 : 120);
+    Frame(marker, 3, 0, 0, 0);
+
+    // The key.
+    const struct {
+        MapSnapshot::Kind kind;
+        const char       *name;
+    } key[] = {
+        {MapSnapshot::Corridor, "PATH"  },
+        {MapSnapshot::Room,     "ROOM"  },
+        {MapSnapshot::Door,     "DOOR"  },
+        {MapSnapshot::Healing,  "HEAL"  },
+        {MapSnapshot::Way,      "STAIRS"}
+    };
+
+    float key_x = 700;
+    for (const auto &entry : key) {
+        const Rgb colour = Colour(entry.kind);
+        Rect({key_x, 36, 22, 22}, colour.r, colour.g, colour.b, 255);
+        Text(entry.name, key_x + 30, 38, 2);
+        key_x += 30 + 12.0f * static_cast<float>(std::strlen(entry.name)) + 22;
+    }
+}
+
 // A page that is not built yet: its name and what it will hold.
 void DrawComingPage(const char *title, const char *line_one, const char *line_two) {
     Plate({40, 40, 1160, 140});
@@ -821,7 +925,7 @@ void DrawPanel() {
                 DrawItemsPage(now);
                 break;
             case kPageMap:
-                DrawComingPage("MAP", "THE FLOOR MAP, OR THE AREA'S NAME OUTSIDE A DUNGEON.", "NOT BUILT YET.");
+                DrawMapPage(now);
                 break;
             case kPageWeapons:
                 DrawComingPage("WEAPONS", "MAX'S WRENCH AND GUN, MONICA'S SWORD AND ARMLET.", "NOT BUILT YET.");

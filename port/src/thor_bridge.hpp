@@ -2,6 +2,7 @@
 // here, so the panel never touches the decompiled structures directly (CLAUDE.md, "Live Game-State Safety Rules").
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,37 @@ struct Snapshot {
     // The bag (retail's item board), one entry per place; unfilled places have filled == false.
     std::vector<ActiveSlot> bag;
 };
+
+// The floor map the dungeon has revealed, read from the automap grid (the cells the game's own mini map draws).
+struct MapSnapshot {
+    enum Kind : uint8_t {
+        Empty,
+        Corridor,
+        Room,
+        Door,
+        Healing,
+        Way // a way in or out of the floor
+    };
+
+    struct Cell {
+        Kind    kind = Empty;
+        uint8_t walls = 0;      // bit 0 west, 1 north, 2 east, 3 south
+        bool    seen = false;   // revealed on the mini map
+        bool    hidden = false; // the mini map never draws it
+    };
+
+    bool              valid = false; // a dungeon with a floor map the player can see
+    int               width = 0;
+    int               height = 0;
+    bool              dimmed_unseen = false;      // the floor's items show unexplored rooms (dimmed)
+    float             player_x = 0, player_z = 0; // in cells, a cell's centre at its whole number
+    std::vector<Cell> cells;
+};
+
+MapSnapshot ReadMap();
+
+// The town's own name for where the player is, for the map page outside a dungeon; empty if there is none.
+std::string AreaName();
 
 // A place an item can sit: a bag cell or one of the active-item slots.
 struct Place {

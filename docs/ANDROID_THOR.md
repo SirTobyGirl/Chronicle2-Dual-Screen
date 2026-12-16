@@ -322,3 +322,15 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
 - **Log:** `thor: page <name>` when a page opens or closes. Checked on the Thor by tapping the bar over adb: all four built tabs,
   the closed toggle, the greyed tabs ignored, and a bag-to-slot drag reaching the bridge. How it looks is the user's to judge: a lower-display screenshot over adb
   returns the system's panel, not ours.
+
+## Map tab (2026-12-16)
+- **Dungeon:** `thor::ReadMap()` (thor_bridge) reads `AutoMapGen`: `GridCells()` (kind, wall, visible, attr), `grid_w/h`, `cell_w/cell_d`,
+  `minimap_enable`, and the player from `MainChara__2->position / cell size` (a cell's centre is its whole number). The page draws
+  the cells the game's mini map has revealed, as flat colour with their walls: path, room, door (red), healing point (green),
+  way in/out (blue); unexplored cells show dimmed only when the floor says so (`MINIMAP_REVEAL_ROOMS`); a blinking white square
+  is the player. Boss floors have no map (`boss_map`), and the page says so. Not drawn yet: monster, treasure and geostone symbols.
+- **Outside a dungeon:** `AreaName()` is the town scene's map file name (`GetMainScene()->GetMapName`, e.g. `s32`), which is
+  not a friendly name. The real names are in `mapname.mes` / the world-map tables (`WMAP_POS_DATA::name`, `spi_wmappos_tbl`),
+  loaded only when the world-map menu is built; mapping them is the next step for towns.
+- **Checked on the Thor:** the page opens, and a debug line (`thor: map ...`) shows what it read: a 14x14 grid, 86 cells with parts,
+  3 seen at the start of the floor, the player on a seen cell. Not yet checked: how it looks, or after exploring.

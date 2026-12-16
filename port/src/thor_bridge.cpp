@@ -3,6 +3,7 @@
 #include <map>
 
 #include "actionchara.hpp"
+#include "automap.hpp"
 #include "dng_main.hpp"
 #include "gamedata.hpp"
 #include "log/log.hpp"
@@ -102,6 +103,61 @@ Snapshot ReadSnapshot() {
     snapshot.selected = DngStatus.active_item;
     snapshot.valid = true;
     return snapshot;
+}
+
+MapSnapshot ReadMap() {
+    MapSnapshot map;
+    if (!InDungeon() || BattleAreaScene == nullptr || MainChara__2 == nullptr || BattleAreaScene->boss_map != 0) {
+        return map;
+    }
+    const auto  cells = AutoMapGen.GridCells();
+    const int   w = AutoMapGen.grid_w;
+    const int   h = AutoMapGen.grid_h;
+    const float cell_w = AutoMapGen.cell_w;
+    const float cell_d = AutoMapGen.cell_d;
+    if (cells.empty() || w <= 0 || h <= 0 || static_cast<int>(cells.size()) < w * h || !(cell_w > 0.0f) || !(cell_d > 0.0f) ||
+        !AutoMapGen.minimap_enable) {
+        return map;
+    }
+    map.width = w;
+    map.height = h;
+    map.cells.resize(static_cast<size_t>(w) * h);
+    for (int i = 0; i < w * h; i++) {
+        const CAutoMapParts &in = cells[i];
+        MapSnapshot::Cell   &out = map.cells[i];
+        if (in.kind & AUTOMAP_KIND_HEALING) {
+            out.kind = MapSnapshot::Healing;
+        } else if (in.kind & AUTOMAP_KIND_ROAD_END) {
+            out.kind = MapSnapshot::Way;
+        } else if (in.kind & AUTOMAP_KIND_DOOR) {
+            out.kind = MapSnapshot::Door;
+        } else if (in.kind & (AUTOMAP_KIND_ROOM | AUTOMAP_KIND_ROOM_ALT | AUTOMAP_KIND_ENTRANCE | AUTOMAP_KIND_STEP | AUTOMAP_KIND_PART)) {
+            out.kind = MapSnapshot::Room;
+        } else if (in.kind & AUTOMAP_KIND_ROAD) {
+            out.kind = MapSnapshot::Corridor;
+        }
+        out.walls = static_cast<uint8_t>(((in.wall & AUTOMAP_WALL_NEG_X) ? 1 : 0) | ((in.wall & AUTOMAP_WALL_NEG_Z) ? 2 : 0) |
+                                         ((in.wall & AUTOMAP_WALL_POS_X) ? 4 : 0) | ((in.wall & AUTOMAP_WALL_POS_Z) ? 8 : 0));
+        out.seen = in.visible != 0;
+        out.hidden = (in.attr & AUTOMAP_ATTR_HIDE) != 0;
+    }
+    map.dimmed_unseen = (BattleAreaScene->minimap_reveal & MINIMAP_REVEAL_ROOMS) != 0;
+    map.player_x = MainChara__2->position[0] / cell_w;
+    map.player_z = MainChara__2->position[2] / cell_d;
+    map.valid = true;
+    return map;
+}
+
+std::string AreaName() {
+    if (GetNowLoopNo() != LOOP_EDIT) {
+        return {};
+    }
+    CScene *scene = GetMainScene();
+    if (scene == nullptr || scene->active_map < 0) {
+        return {};
+    }
+    const char *name = scene->GetMapName(scene->active_map);
+    return name != nullptr ? name : "";
 }
 
 bool InDungeon() { return GetNowLoopNo() == LOOP_DUNGEON; }
