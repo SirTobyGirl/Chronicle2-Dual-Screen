@@ -689,6 +689,9 @@ constexpr Box kZoomIn{1030, 110, 80, 70};
 constexpr Box kZoomOut{1120, 110, 80, 70};
 constexpr Box kViewReset{1030, 190, 170, 56};
 
+constexpr Box kFlatToggle{1030, 846, 170, 56};
+bool          g_map_flat = false; // the dungeon map as the flat grid
+
 float g_view_yaw = 0.0f;
 float g_view_pitch = 1.0f; // from the horizontal; pi/2 looks straight down
 float g_view_zoom = 2.0f;
@@ -725,7 +728,9 @@ bool TownTouch(int action, float x, float y) {
         return true;
     }
     if (action == 1 && !g_view_drag) {
-        if (kZoomIn.Contains(x, y)) {
+        if (kFlatToggle.Contains(x, y) && kFlatToggle.Contains(g_view_down_x, g_view_down_y) && InDungeon()) {
+            g_map_flat = !g_map_flat;
+        } else if (kZoomIn.Contains(x, y)) {
             g_view_zoom = std::min(12.0f, g_view_zoom * 1.4f);
         } else if (kZoomOut.Contains(x, y)) {
             g_view_zoom = std::max(0.7f, g_view_zoom / 1.4f);
@@ -1119,6 +1124,8 @@ void DrawItemsPage(const Snapshot &now) {
     Text("TRASH", kTrash.x + 28, kTrash.y + 60, 3);
 }
 
+void DrawButton(const Box &box, const char *label, bool enabled);
+
 // Draws the town model into kTownView. All in design units, then through the same mapping as the rectangles.
 void DrawTownView(const TownModel &town) {
     const float               sx = g_scale_x.load();
@@ -1242,7 +1249,11 @@ void DrawTownView(const TownModel &town) {
             const float k = t.shade / 255.0f;
             const float lift = 0.75f + 0.5f * height; // higher ground a little lighter
             uint8_t     r, g, b;
-            if (t.wall) {
+            if (t.tinted) {
+                r = static_cast<uint8_t>(t.rgb[0] * k);
+                g = static_cast<uint8_t>(t.rgb[1] * k);
+                b = static_cast<uint8_t>(t.rgb[2] * k);
+            } else if (t.wall) {
                 r = static_cast<uint8_t>(std::min(255.0f, 150.0f * k * lift));
                 g = static_cast<uint8_t>(std::min(255.0f, 120.0f * k * lift));
                 b = static_cast<uint8_t>(std::min(255.0f, 92.0f * k * lift));
@@ -1271,12 +1282,28 @@ void DrawTownView(const TownModel &town) {
             continue;
         }
         const P     foot = Project(mark.x, mark.y, mark.z);
-        const P     top = Project(mark.x, mark.y + 200.0f, mark.z);
-        const float size = 22.0f;
+        const P     top = Project(mark.x, mark.y + town.pole, mark.z);
+        const float size = mark.kind == TownModel::Mark::Door || mark.kind == TownModel::Mark::Ladder ? 22.0f : 18.0f;
         if (!kTownView.Contains(foot.x, foot.y)) {
             continue;
         }
-        const Rgb colour = mark.kind == TownModel::Mark::Door ? Rgb{0xFF, 0x9A, 0x20} : Rgb{0x58, 0xA8, 0xFF};
+        Rgb colour = mark.kind == TownModel::Mark::Door ? Rgb{0xFF, 0x9A, 0x20} : Rgb{0x58, 0xA8, 0xFF};
+        switch (mark.kind) {
+            case TownModel::Mark::Monster:
+                colour = {0xFF, 0x30, 0x30};
+                break;
+            case TownModel::Mark::Treasure:
+                colour = {0xFF, 0xC0, 0x20};
+                break;
+            case TownModel::Mark::Circle:
+                colour = {0xFF, 0xFF, 0x30};
+                break;
+            case TownModel::Mark::Geostone:
+                colour = {0xFF, 0x40, 0xD8};
+                break;
+            default:
+                break;
+        }
         Rect({foot.x - 2, std::min(foot.y, top.y), 4, std::fabs(top.y - foot.y)}, colour.r, colour.g, colour.b);
         const Box diamond{top.x - size / 2, top.y - size / 2, size, size};
         Rect(diamond, colour.r, colour.g, colour.b, blink < 35 ? 255 : 170);
@@ -1289,7 +1316,7 @@ void DrawTownView(const TownModel &town) {
 
     // The player: an arrow along the way they face.
     const float fx = std::sin(town.heading), fz = std::cos(town.heading);
-    const P     tip = Project(town.player[0] + fx * 100.0f, town.player[1], town.player[2] + fz * 100.0f);
+    const P     tip = Project(town.player[0] + fx * town.arrow, town.player[1], town.player[2] + fz * town.arrow);
     float       dx = tip.x - ox, dy = tip.y - oy;
     const float len = std::max(0.001f, std::hypot(dx, dy));
     dx /= len;
@@ -1305,8 +1332,8 @@ void DrawTownView(const TownModel &town) {
     // Controls.
     for (const auto &entry : {
              std::pair<Box, const char *>{kZoomIn,    "+"    },
-                {kZoomOut,   "-"    },
-                {kViewReset, "RESET"}
+             {kZoomOut,   "-"    },
+             {kViewReset, "RESET"}
     }) {
         Rect(entry.first, kPlate.r, kPlate.g, kPlate.b, 220);
         Frame(entry.first, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b);
@@ -1367,67 +1394,73 @@ void DrawMapPage(const Snapshot &now) {
                 return Rgb{0x7E, 0x5E, 0x36};
         }
     };
-    for (int z = 0; z < map.height; z++) {
-        for (int x = 0; x < map.width; x++) {
-            const MapSnapshot::Cell &c = map.cells[static_cast<size_t>(z) * map.width + x];
-            if (c.kind == MapSnapshot::Empty || c.hidden || (!c.seen && !map.dimmed_unseen)) {
+    g_view_live = true;
+    if (!g_map_flat) {
+        DrawTownView(ModelFromMap(map));
+    } else {
+        for (int z = 0; z < map.height; z++) {
+            for (int x = 0; x < map.width; x++) {
+                const MapSnapshot::Cell &c = map.cells[static_cast<size_t>(z) * map.width + x];
+                if (c.kind == MapSnapshot::Empty || c.hidden || (!c.seen && !map.dimmed_unseen)) {
+                    continue;
+                }
+                const Box     box{left + cell * static_cast<float>(x), top + cell * static_cast<float>(z), cell, cell};
+                const Rgb     colour = Colour(c.kind);
+                const uint8_t alpha = c.seen ? 235 : 90;
+                Rect(box, colour.r, colour.g, colour.b, alpha);
+                const float t = std::max(2.0f, cell / 12.0f);
+                const Rgb   wall = kGoldBright;
+                if (c.walls & 1) {
+                    Rect({box.x, box.y, t, box.h}, wall.r, wall.g, wall.b, alpha);
+                }
+                if (c.walls & 2) {
+                    Rect({box.x, box.y, box.w, t}, wall.r, wall.g, wall.b, alpha);
+                }
+                if (c.walls & 4) {
+                    Rect({box.x + box.w - t, box.y, t, box.h}, wall.r, wall.g, wall.b, alpha);
+                }
+                if (c.walls & 8) {
+                    Rect({box.x, box.y + box.h - t, box.w, t}, wall.r, wall.g, wall.b, alpha);
+                }
+            }
+        }
+        // What the game's mini map would show: monsters, treasure boxes, the geostone, circles (all of them with the crystal).
+        static int blink = 0;
+        blink = (blink + 1) % 40;
+        for (const MapSnapshot::Symbol &symbol : map.symbols) {
+            if (symbol.kind == MapSnapshot::Symbol::MonsterBlink && blink >= 20) {
                 continue;
             }
-            const Box     box{left + cell * static_cast<float>(x), top + cell * static_cast<float>(z), cell, cell};
-            const Rgb     colour = Colour(c.kind);
-            const uint8_t alpha = c.seen ? 235 : 90;
-            Rect(box, colour.r, colour.g, colour.b, alpha);
-            const float t = std::max(2.0f, cell / 12.0f);
-            const Rgb   wall = kGoldBright;
-            if (c.walls & 1) {
-                Rect({box.x, box.y, t, box.h}, wall.r, wall.g, wall.b, alpha);
+            const float size = std::max(12.0f, cell * 0.3f);
+            const float sx = left + cell * (symbol.x + 0.5f);
+            const float sz = top + cell * (symbol.z + 0.5f);
+            const Box   dot{sx - size / 2, sz - size / 2, size, size};
+            Rgb         colour{0xFF, 0x30, 0x30};
+            switch (symbol.kind) {
+                case MapSnapshot::Symbol::Treasure:
+                    colour = {0xFF, 0xB0, 0x20};
+                    break;
+                case MapSnapshot::Symbol::Circle:
+                    colour = {0xFF, 0xFF, 0x30};
+                    break;
+                case MapSnapshot::Symbol::Geostone:
+                    colour = {0xFF, 0x40, 0xD8};
+                    break;
+                default:
+                    break;
             }
-            if (c.walls & 2) {
-                Rect({box.x, box.y, box.w, t}, wall.r, wall.g, wall.b, alpha);
-            }
-            if (c.walls & 4) {
-                Rect({box.x + box.w - t, box.y, t, box.h}, wall.r, wall.g, wall.b, alpha);
-            }
-            if (c.walls & 8) {
-                Rect({box.x, box.y + box.h - t, box.w, t}, wall.r, wall.g, wall.b, alpha);
-            }
+            Rect(dot, colour.r, colour.g, colour.b, 255);
+            Frame(dot, 2, 0, 0, 0);
         }
+        // The player, a square that blinks, over the cell they stand in (a cell's centre is its whole number).
+        const float px = left + cell * (map.player_x + 0.5f);
+        const float pz = top + cell * (map.player_z + 0.5f);
+        const float size = std::max(14.0f, cell * 0.6f);
+        const Box   marker{px - size / 2, pz - size / 2, size, size};
+        Rect(marker, 0xFF, 0xFF, 0xFF, blink < 28 ? 255 : 120);
+        Frame(marker, 3, 0, 0, 0);
     }
-    // What the game's mini map would show: monsters, treasure boxes, the geostone, circles (all of them with the crystal).
-    static int blink = 0;
-    blink = (blink + 1) % 40;
-    for (const MapSnapshot::Symbol &symbol : map.symbols) {
-        if (symbol.kind == MapSnapshot::Symbol::MonsterBlink && blink >= 20) {
-            continue;
-        }
-        const float size = std::max(12.0f, cell * 0.3f);
-        const float sx = left + cell * (symbol.x + 0.5f);
-        const float sz = top + cell * (symbol.z + 0.5f);
-        const Box   dot{sx - size / 2, sz - size / 2, size, size};
-        Rgb         colour{0xFF, 0x30, 0x30};
-        switch (symbol.kind) {
-            case MapSnapshot::Symbol::Treasure:
-                colour = {0xFF, 0xB0, 0x20};
-                break;
-            case MapSnapshot::Symbol::Circle:
-                colour = {0xFF, 0xFF, 0x30};
-                break;
-            case MapSnapshot::Symbol::Geostone:
-                colour = {0xFF, 0x40, 0xD8};
-                break;
-            default:
-                break;
-        }
-        Rect(dot, colour.r, colour.g, colour.b, 255);
-        Frame(dot, 2, 0, 0, 0);
-    }
-    // The player, a square that blinks, over the cell they stand in (a cell's centre is its whole number).
-    const float px = left + cell * (map.player_x + 0.5f);
-    const float pz = top + cell * (map.player_z + 0.5f);
-    const float size = std::max(14.0f, cell * 0.6f);
-    const Box   marker{px - size / 2, pz - size / 2, size, size};
-    Rect(marker, 0xFF, 0xFF, 0xFF, blink < 28 ? 255 : 120);
-    Frame(marker, 3, 0, 0, 0);
+    DrawButton(kFlatToggle, g_map_flat ? "3D" : "FLAT", true);
 
     // The key.
     const struct {

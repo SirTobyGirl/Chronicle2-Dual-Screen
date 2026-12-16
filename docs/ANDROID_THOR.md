@@ -377,3 +377,8 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   ladders, a white arrow for the player along its heading. Drag turns/tilts; +, -, RESET buttons.
 - Unverified: look, performance, whether heading is the right way round, whether every door is flagged as a door.
   The log line `thor: town model of <map>: N triangles, M marks` says what was found.
+
+- **Dungeon 3D map.** `ModelFromMap(MapSnapshot)` extrudes the automap grid into the same `TownModel` (a tinted floor quad per
+  revealed cell in the flat map's colours, gold wall quads 0.6 cell high along the wall flags, monsters/boxes/circles/geostone as
+  poles with diamonds, the player's arrow from `MainChara__2` rotation), drawn by `DrawTownView`. The FLAT/3D button (bottom
+  right of the Map page, dungeons only) switches back to the flat grid. Unverified on device (the Thor was not connected).

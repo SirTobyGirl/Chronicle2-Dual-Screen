@@ -95,16 +95,22 @@ bool CaptureSymbol(const float *position, int symbol);
 // game walks on, with the doors and other event points and the player.
 struct TownModel {
     struct Tri {
-        float   v[9];  // three corners, x y z each (the game's world units; y is up)
-        uint8_t shade; // 0..255, from how much the surface faces up
-        bool    wall;  // a steep surface
+        float   v[9];           // three corners, x y z each (the game's world units; y is up)
+        uint8_t shade;          // 0..255, from how much the surface faces up
+        bool    wall;           // a steep surface
+        bool    tinted = false; // uses rgb instead of the town colours
+        uint8_t rgb[3] = {};
     };
 
     struct Mark {
         enum Kind : uint8_t {
             Door,
             Ladder,
-            Event
+            Event,
+            Monster,
+            Treasure,
+            Circle,
+            Geostone
         };
 
         Kind        kind = Event;
@@ -119,7 +125,13 @@ struct TownModel {
     std::vector<Mark> marks;
     float             player[3] = {};
     float             heading = 0; // radians about y
+    float             pole = 200;  // height of a marker's pole, and length of the player's arrow, in world units
+    float             arrow = 100;
 };
+
+// The same kind of model for a dungeon floor: its grid extruded into floors and walls (one world unit a cell, cell (i, j)
+// covering i..i+1, j..j+1), with the symbols the map shows.
+TownModel ModelFromMap(const MapSnapshot &map);
 
 // Rebuilds when the map changes; the player is refreshed at every call. Draw-time only (not at ProcessTick).
 const TownModel &ReadTown();

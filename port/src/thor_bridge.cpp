@@ -513,6 +513,125 @@ const TownModel &ReadTown() {
     return model;
 }
 
+TownModel ModelFromMap(const MapSnapshot &map) {
+    TownModel model;
+    if (!map.valid) {
+        return model;
+    }
+    model.name = "DUNGEON";
+    model.pole = 1.1f;
+    model.arrow = 0.6f;
+    model.min[0] = model.min[1] = model.min[2] = 0.0f;
+    model.max[0] = static_cast<float>(map.width);
+    model.max[1] = 0.6f;
+    model.max[2] = static_cast<float>(map.height);
+    constexpr float kWall = 0.6f;
+    auto            Quad = [&](const float (&p)[4][3], bool wall, uint8_t r, uint8_t g, uint8_t b, uint8_t shade) {
+        for (int t = 0; t < 2; t++) {
+            TownModel::Tri tri;
+            const int      idx[3] = {0, t == 0 ? 1 : 2, t == 0 ? 2 : 3};
+            for (int k = 0; k < 3; k++) {
+                for (int a = 0; a < 3; a++) {
+                    tri.v[k * 3 + a] = p[idx[k]][a];
+                }
+            }
+            tri.wall = wall;
+            tri.shade = shade;
+            tri.tinted = true;
+            tri.rgb[0] = r;
+            tri.rgb[1] = g;
+            tri.rgb[2] = b;
+            model.tris.push_back(tri);
+        }
+    };
+    for (int z = 0; z < map.height; z++) {
+        for (int x = 0; x < map.width; x++) {
+            const MapSnapshot::Cell &c = map.cells[static_cast<size_t>(z) * map.width + x];
+            if (c.kind == MapSnapshot::Empty || c.hidden || (!c.seen && !map.dimmed_unseen)) {
+                continue;
+            }
+            uint8_t r = 0x9A, g = 0x82, b = 0x5A;
+            switch (c.kind) {
+                case MapSnapshot::Room:
+                    r = 0x7E, g = 0x5E, b = 0x36;
+                    break;
+                case MapSnapshot::Door:
+                    r = 0xC8, g = 0x48, b = 0x38;
+                    break;
+                case MapSnapshot::Healing:
+                    r = 0x44, g = 0xC8, b = 0x68;
+                    break;
+                case MapSnapshot::Way:
+                    r = 0x58, g = 0x98, b = 0xE8;
+                    break;
+                default:
+                    break;
+            }
+            if (!c.seen) {
+                r /= 2, g /= 2, b /= 2; // an unexplored room the floor's map item shows
+            }
+            const float x0 = static_cast<float>(x), x1 = x0 + 1.0f, z0 = static_cast<float>(z), z1 = z0 + 1.0f;
+            const float floor[4][3] = {
+                {x0, 0, z0},
+                {x1, 0, z0},
+                {x1, 0, z1},
+                {x0, 0, z1}
+            };
+            Quad(floor, false, r, g, b, 255);
+            auto Wall = [&](float ax, float az, float bx, float bz, uint8_t shade) {
+                const float w[4][3] = {
+                    {ax, 0,     az},
+                    {bx, 0,     bz},
+                    {bx, kWall, bz},
+                    {ax, kWall, az}
+                };
+                Quad(w, true, 0xE0, 0xB8, 0x58, shade);
+            };
+            if (c.walls & 1) {
+                Wall(x0, z0, x0, z1, 190);
+            }
+            if (c.walls & 2) {
+                Wall(x0, z0, x1, z0, 150);
+            }
+            if (c.walls & 4) {
+                Wall(x1, z0, x1, z1, 190);
+            }
+            if (c.walls & 8) {
+                Wall(x0, z1, x1, z1, 150);
+            }
+        }
+    }
+    for (const MapSnapshot::Symbol &symbol : map.symbols) {
+        TownModel::Mark mark;
+        switch (symbol.kind) {
+            case MapSnapshot::Symbol::Treasure:
+                mark.kind = TownModel::Mark::Treasure;
+                break;
+            case MapSnapshot::Symbol::Circle:
+                mark.kind = TownModel::Mark::Circle;
+                break;
+            case MapSnapshot::Symbol::Geostone:
+                mark.kind = TownModel::Mark::Geostone;
+                break;
+            default:
+                mark.kind = TownModel::Mark::Monster;
+                break;
+        }
+        mark.x = symbol.x + 0.5f;
+        mark.z = symbol.z + 0.5f;
+        model.marks.push_back(mark);
+    }
+    model.player[0] = map.player_x + 0.5f;
+    model.player[2] = map.player_z + 0.5f;
+    if (MainChara__2 != nullptr) {
+        float rotation[4];
+        MainChara__2->GetRotation(rotation);
+        model.heading = rotation[1];
+    }
+    model.valid = !model.tris.empty();
+    return model;
+}
+
 std::string AreaName() {
     if (GetNowLoopNo() != LOOP_EDIT) {
         return {};
