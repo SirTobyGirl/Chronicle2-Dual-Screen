@@ -548,6 +548,30 @@ void AppendSpinners(TownModel &model) {
     }
 }
 
+// CScene::GetMap/GetCharacter wipe a slot whose resources are momentarily retired, which the pause menus cause while
+// they rebuild the scene. The lower screen reads every frame, so it must only peek and never clear anything.
+CMap *PeekMap(CScene *scene, int index) {
+    if (index < 0 || index >= scene->map_num || index >= 4) {
+        return nullptr;
+    }
+    CSceneMap &slot = scene->map[index];
+    return slot.status != 0 && slot.ResourcesLive() ? slot.map : nullptr;
+}
+
+const char *PeekMapName(CScene *scene, int index) {
+    if (index < 0 || index >= scene->map_num || index >= 4 || !scene->map[index].ResourcesLive()) {
+        return nullptr;
+    }
+    return scene->map[index].name;
+}
+
+CCharacter2 *PeekCharacter(CScene *scene, int index) {
+    if (index < 0 || index >= scene->chara_num || index >= 128) {
+        return nullptr;
+    }
+    return scene->chara[index].GetCharacterView().Get();
+}
+
 } // namespace
 
 const TownModel &ReadTown() {
@@ -559,7 +583,7 @@ const TownModel &ReadTown() {
         model.valid = false;
         return model;
     }
-    CMap *map = scene->GetMap(scene->active_map);
+    CMap *map = PeekMap(scene, scene->active_map);
     if (map == nullptr) {
         model.valid = false;
         return model;
@@ -572,7 +596,7 @@ const TownModel &ReadTown() {
         model.baked.reset();
         model.fixed_tris = 0;
         model.valid = false;
-        if (const char *name = scene->GetMapName(scene->active_map)) {
+        if (const char *name = PeekMapName(scene, scene->active_map)) {
             model.name = name;
         }
         const float big = 1.0e6f;
@@ -659,7 +683,7 @@ const TownModel &ReadTown() {
         }
         AppendSpinners(model);
     }
-    if (CCharacter2 *chara = scene->GetCharacter(scene->player_chara)) {
+    if (CCharacter2 *chara = PeekCharacter(scene, scene->player_chara)) {
         float position[4];
         float rotation[4];
         chara->GetPosition(position);
@@ -799,7 +823,7 @@ std::string AreaName() {
     if (scene == nullptr || scene->active_map < 0) {
         return {};
     }
-    const char *name = scene->GetMapName(scene->active_map);
+    const char *name = PeekMapName(scene, scene->active_map);
     return name != nullptr ? name : "";
 }
 
