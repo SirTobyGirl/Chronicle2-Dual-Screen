@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -17,6 +19,7 @@
 #include "platform/datapacks.hpp"
 #include "platform/overlay.hpp"
 #include "thor_bridge.hpp"
+#include "thor_idea_hints.hpp"
 #include "video/movie_playback.hpp"
 
 namespace thor {
@@ -67,14 +70,18 @@ constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // th
 constexpr Box   kHelp{40, 812, 940, 100};
 constexpr Box   kTrash{1000, 812, 200, 100};
 // The inventions page: two columns of ideas, scrolled by rows with a bar at the right edge.
-constexpr int   kIdeaRows = 10;
-constexpr float kIdeaRowH = 76.0f;
-constexpr Box   kIdeaSlider{1160, 140, 50, kIdeaRows * kIdeaRowH - 8};
-constexpr Box   kIdeaFilter{880, 46, 300, 64};
-bool            g_hide_found = false;
-bool            g_idea_filter_down = false;
-int             g_idea_scroll = 0; // rows scrolled
-int             g_idea_total = 0;  // rows the list has, set when it is drawn
+constexpr int                    kIdeaRows = 10;
+constexpr float                  kIdeaRowH = 76.0f;
+constexpr Box                    kIdeaSlider{1160, 140, 50, kIdeaRows * kIdeaRowH - 8};
+constexpr Box                    kIdeaFilter{880, 46, 300, 64};
+bool                             g_hide_found = false;
+std::vector<std::pair<Box, int>> g_idea_rows;       // each ideas row on screen with its idea, for taps
+int                              g_idea_popup = -1; // the idea whose hint is open, or -1
+int                              g_idea_press = -1; // the idea a finger went down on
+float                            g_idea_down_x = 0, g_idea_down_y = 0;
+bool                             g_idea_filter_down = false;
+int                              g_idea_scroll = 0; // rows scrolled
+int                              g_idea_total = 0;  // rows the list has, set when it is drawn
 
 int IdeaMaxScroll() { return std::max(0, g_idea_total - kIdeaRows); }
 
@@ -1001,6 +1008,37 @@ void HandleTouches(const Snapshot &now, bool items_live) {
             continue;
         }
         if (g_page == kPageInvent) {
+            if (g_idea_popup >= 0 && TabAt(x, y) < 0) {
+                if (event.action == 1) {
+                    g_idea_popup = -1; // a tap anywhere closes the hint
+                }
+                continue;
+            }
+            if (g_idea_popup < 0 && event.action == 0 && !kIdeaFilter.Contains(x, y) && !kIdeaSlider.Contains(x, y)) {
+                g_idea_press = -1;
+                for (const auto &row : g_idea_rows) {
+                    if (row.first.Contains(x, y)) {
+                        g_idea_press = row.second;
+                    }
+                }
+                if (g_idea_press >= 0) {
+                    g_idea_down_x = x;
+                    g_idea_down_y = y;
+                    continue;
+                }
+            }
+            if (g_idea_press >= 0 && event.action != 0) {
+                if (event.action == 1) {
+                    for (const auto &row : g_idea_rows) {
+                        if (row.second == g_idea_press && row.first.Contains(x, y) && std::hypot(x - g_idea_down_x, y - g_idea_down_y) <= kDragStart) {
+                            g_idea_popup = g_idea_press;
+                            CT_LOG_INFO(Menu, "thor: hint of idea {} opened", g_idea_popup);
+                        }
+                    }
+                    g_idea_press = -1;
+                }
+                continue;
+            }
             if (event.action == 0 && kIdeaFilter.Contains(x, y)) {
                 g_idea_filter_down = true;
                 continue;
@@ -1055,6 +1093,7 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     g_page = g_page == g_tab_src ? -1 : g_tab_src; // the open page's tab closes it
                     CT_LOG_INFO(Menu, "thor: page {}", g_page < 0 ? "closed" : kTabName[g_page]);
                     g_selected = {false, -1};
+                    g_idea_popup = g_idea_press = -1;
                     CloseDialog();
                     CloseMenu();
                     g_w_active = false;
@@ -2270,6 +2309,108 @@ void DrawDialog(bool live) {
 }
 
 // A page that is not built yet: its name and what it will hold.
+// The written hints (the community list of where each idea is), found by the idea's name.
+std::string HintKey(const char *text) {
+    std::string key;
+    for (const char *c = text; *c != 0; c++) {
+        if (std::isalnum(static_cast<unsigned char>(*c))) {
+            key += static_cast<char>(std::tolower(static_cast<unsigned char>(*c)));
+        }
+    }
+    return key;
+}
+
+const std::vector<const IdeaHintRow *> &WrittenHints(const std::string &name) {
+    static std::map<std::string, std::vector<const IdeaHintRow *>> table;
+    static bool                                                    built = false;
+    static const std::vector<const IdeaHintRow *>                  none;
+    if (!built) {
+        built = true;
+        for (const IdeaHintRow &row : IdeaHintRows()) {
+            table[HintKey(row.name)].push_back(&row);
+        }
+    }
+    const auto found = table.find(HintKey(name.c_str()));
+    return found != table.end() ? found->second : none;
+}
+
+std::string Upper(std::string text) {
+    for (char &c : text) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+std::vector<std::string> Wrap(const std::string &text, size_t columns) {
+    std::vector<std::string> lines;
+    std::string              current;
+    size_t                   start = 0;
+    while (start < text.size()) {
+        size_t end = text.find(' ', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        const std::string word = text.substr(start, end - start);
+        if (!current.empty() && current.size() + 1 + word.size() > columns) {
+            lines.push_back(current);
+            current.clear();
+        }
+        current += (current.empty() ? "" : " ") + word;
+        start = end + 1;
+    }
+    if (!current.empty()) {
+        lines.push_back(current);
+    }
+    return lines;
+}
+
+std::string IdeaHint(const Idea &idea, const IdeaList &list);
+
+// The open hint: the idea's name, where the list says to find it and where it lies from the player.
+void DrawIdeaPopup(const IdeaList &list) {
+    const Idea *idea = nullptr;
+    for (const Idea &candidate : list.ideas) {
+        if (candidate.id == g_idea_popup) {
+            idea = &candidate;
+        }
+    }
+    if (idea == nullptr) {
+        g_idea_popup = -1;
+        return;
+    }
+    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
+    const Box box{70, 130, 1100, 700};
+    Rect(box, 0x1C, 0x10, 0x08);
+    Plate(box);
+    Frame(box, 4, kGoldBright.r, kGoldBright.g, kGoldBright.b);
+    Text(Upper(idea->name).c_str(), box.x + 30, box.y + 24, 5);
+    float       y = box.y + 92;
+    const auto &hints = WrittenHints(idea->name);
+    if (hints.empty()) {
+        Text("NO WRITTEN HINT FOR THIS ONE.", box.x + 30, y, 3);
+        y += 50;
+    }
+    for (size_t i = 0; i < hints.size() && i < 3; i++) {
+        const IdeaHintRow &row = *hints[i];
+        Text(Upper(row.area).c_str(), box.x + 30, y, 3);
+        if (row.missable) {
+            Text("CAN BE LOST FOR GOOD", box.x + 640, y + 4, 2);
+        }
+        y += 44;
+        for (const std::string &line : Wrap(Upper(row.text), 50)) {
+            Text(line.c_str(), box.x + 30, y, 3);
+            y += 38;
+        }
+        y += 16;
+    }
+    const std::string where = IdeaHint(*idea, list);
+    if (!where.empty()) {
+        Text("FROM WHERE YOU STAND", box.x + 30, box.y + box.h - 100, 2);
+        Text(where.c_str(), box.x + 30, box.y + box.h - 66, 3);
+    }
+    Text("TAP TO CLOSE", box.x + box.w - 200, box.y + box.h - 40, 2);
+}
+
 // Where an idea's photo point lies from the player, in the map page's own terms (its top is north), and how far.
 std::string IdeaHint(const Idea &idea, const IdeaList &list) {
     if (!list.have_player) {
@@ -2311,13 +2452,16 @@ void DrawInventPage() {
     Text(line, 64, 88, 2);
     Rect({560, 90, 20, 20}, 0xE8, 0x9A, 0x30);
     Text("PHOTO TAKEN", 590, 90, 2);
+    Text("TAP FOR A HINT", 610, 52, 2);
     DrawButton(kIdeaFilter, g_hide_found ? "SHOW FOUND" : "HIDE FOUND", true);
     if (shown.empty()) {
         Text(list.ideas.empty() ? "NOTHING HERE TO TAKE A PHOTO OF." : "EVERY IDEA HERE IS IN YOUR IDEA BOOK.", 64, 160, 3);
         g_idea_total = 0;
+        g_idea_rows.clear();
         return;
     }
     g_idea_total = (static_cast<int>(shown.size()) + 1) / 2;
+    g_idea_rows.clear();
     g_idea_scroll = std::clamp(g_idea_scroll, 0, IdeaMaxScroll());
     for (int i = 0; i < static_cast<int>(shown.size()); i++) {
         const int row_no = i / 2 - g_idea_scroll;
@@ -2327,6 +2471,8 @@ void DrawInventPage() {
         const Idea &idea = *shown[static_cast<size_t>(i)];
         const Box   row{40.0f + 560.0f * static_cast<float>(i % 2), 140.0f + kIdeaRowH * static_cast<float>(row_no), 550, kIdeaRowH - 8};
         Plate(row);
+        PressTint(row);
+        g_idea_rows.emplace_back(row, idea.id);
         const bool learned_now = idea.state == Idea::State::Learned;
         // The tick box.
         const Box check{row.x + 14, row.y + 16, 36, 36};
@@ -2363,6 +2509,9 @@ void DrawInventPage() {
         const float along = (kIdeaSlider.h - length) * static_cast<float>(g_idea_scroll) / static_cast<float>(IdeaMaxScroll());
         Rect({kIdeaSlider.x + 6, kIdeaSlider.y + along + 4, kIdeaSlider.w - 12, length - 8}, kGoldBright.r, kGoldBright.g, kGoldBright.b,
              g_hit == Hit::Slider ? 255 : 200);
+    }
+    if (g_idea_popup >= 0) {
+        DrawIdeaPopup(list);
     }
 }
 

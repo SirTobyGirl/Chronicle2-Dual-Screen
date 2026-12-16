@@ -477,3 +477,13 @@ plus a compass word, and `UP HIGH` / `DOWN LOW` for a height difference over 300
 local-to-world matrix (placed parts are referenced to their own frame first). The game has no written hints, so these are
 derived, not authored. An orange square in the tick box marks a carried photo that is not in the idea book yet. The
 HIDE FOUND / SHOW FOUND button in the header filters out the ticked ideas (UI state only; not saved anywhere).
+
+### Written hints
+
+Tapping an idea row opens a hint card: the idea's name, then where the community list of Dark Chronicle's ideas says to find
+it (area, text, and a note when it can be lost for good as the story goes on), then the live direction from the player. The
+list is `scripts/data/dark_cloud_2_ideas_and_scoops.csv`; `scripts/gen_idea_hints.py` turns its 156 `Idea` rows (scoops are
+left out: they are taken of enemies, not places) into `port/src/thor_idea_hints.cpp`, which is compiled in. Rows are matched
+to the game's own idea names by lower-cased letters and digits; 148 of the 156 match (the rest are named differently in the
+game, e.g. "Show Window" is "Window" there) and show the direction only. A name that appears in several areas lists each one.
+The CSV is a fan-written guide, not game data, so it is the one piece of non-retail content shipped in the repo.
