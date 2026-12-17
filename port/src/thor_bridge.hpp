@@ -85,6 +85,7 @@ struct MapSnapshot {
     int                 height = 0;
     bool                dimmed_unseen = false;      // the floor's items show unexplored rooms (dimmed)
     float               player_x = 0, player_z = 0; // in cells, a cell's centre at its whole number
+    float               cell_w = 1, cell_d = 1;     // a cell's size in the game's world units
     std::vector<Cell>   cells;
 };
 
@@ -153,11 +154,16 @@ struct TownModel {
     float                                 heading = 0; // radians about y
     float                                 pole = 200;  // height of a marker's pole, and length of the player's arrow, in world units
     float                                 arrow = 100;
+    float                                 unit = 1; // the model's unit in the game's world units (a dungeon model counts in cells)
 };
 
 // The same kind of model for a dungeon floor: its grid extruded into floors and walls (one world unit a cell, cell (i, j)
 // covering i..i+1, j..j+1), with the symbols the map shows.
 TownModel ModelFromMap(const MapSnapshot &map);
+
+// The same, with the floor's textured model in place of the extruded grid once it is ready (and only where the floor has
+// been explored); the grid until then.
+TownModel ModelFromFloor(const MapSnapshot &map);
 
 // Rebuilds when the map changes; the player is refreshed at every call. Draw-time only (not at ProcessTick).
 const TownModel &ReadTown();

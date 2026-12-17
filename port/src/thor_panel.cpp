@@ -886,15 +886,25 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
 // ---- The town view --------------------------------------------------------------------------------------------------
 // Outside a dungeon the map page shows the shape of the town the player is in: the game's own floor and wall triangles seen
 // from above at a tilt, the doors marked and the player at the middle. Drag to turn and tilt it; the buttons zoom.
-constexpr Box kTownView{20, 96, 1200, 810};
-constexpr Box kZoomIn{1030, 110, 80, 70};
-constexpr Box kZoomOut{1120, 110, 80, 70};
-constexpr Box kViewReset{1030, 190, 170, 56};
+// A dungeon page gives the top of the page to the medal strip, so the view starts lower there (g_view_dy).
+float g_view_dy = 0.0f;
+
+inline Box TownView() { return {20, 96 + g_view_dy, 1200, 810 - g_view_dy}; }
+
+inline Box ZoomInBox() { return {1030, 110 + g_view_dy, 80, 70}; }
+
+inline Box ZoomOutBox() { return {1120, 110 + g_view_dy, 80, 70}; }
+
+inline Box ViewResetBox() { return {1030, 190 + g_view_dy, 170, 56}; }
 
 constexpr Box kFlatToggle{1030, 846, 170, 56};
-bool          g_map_flat = false;   // the dungeon map as the flat grid
-bool          g_roof_cut = true;    // a baked map: whatever is over the player's head is left out
-bool          g_view_baked = false; // the view on show is a baked map
+
+// The roof toggle takes the flat toggle's place in a town, and sits beside it in a dungeon.
+inline Box RoofToggle() { return InDungeon() ? Box{850, 846, 170, 56} : Box{1030, 846, 170, 56}; }
+
+bool g_map_flat = false;   // the dungeon map as the flat grid
+bool g_roof_cut = true;    // a baked map: whatever is over the player's head is left out
+bool g_view_baked = false; // the view on show is a baked map
 
 float g_view_yaw = 0.0f;
 float g_view_pitch = 1.0f; // from the horizontal; pi/2 looks straight down
@@ -922,8 +932,8 @@ bool TownTouch(int action, float x, float y) {
         if (std::hypot(x - g_view_down_x, y - g_view_down_y) > kDragStart) {
             g_view_drag = true;
         }
-        if (g_view_drag && !kZoomIn.Contains(g_view_down_x, g_view_down_y) && !kZoomOut.Contains(g_view_down_x, g_view_down_y) &&
-            !kViewReset.Contains(g_view_down_x, g_view_down_y)) {
+        if (g_view_drag && !ZoomInBox().Contains(g_view_down_x, g_view_down_y) && !ZoomOutBox().Contains(g_view_down_x, g_view_down_y) &&
+            !ViewResetBox().Contains(g_view_down_x, g_view_down_y)) {
             g_view_yaw -= (x - g_view_x) * 0.006f;
             g_view_pitch = std::clamp(g_view_pitch + (y - g_view_y) * 0.004f, 0.35f, 1.5f);
         }
@@ -934,13 +944,13 @@ bool TownTouch(int action, float x, float y) {
     if (action == 1 && !g_view_drag) {
         if (kFlatToggle.Contains(x, y) && kFlatToggle.Contains(g_view_down_x, g_view_down_y) && InDungeon()) {
             g_map_flat = !g_map_flat;
-        } else if (kFlatToggle.Contains(x, y) && kFlatToggle.Contains(g_view_down_x, g_view_down_y) && g_view_baked) {
+        } else if (RoofToggle().Contains(x, y) && RoofToggle().Contains(g_view_down_x, g_view_down_y) && g_view_baked) {
             g_roof_cut = !g_roof_cut;
-        } else if (kZoomIn.Contains(x, y)) {
+        } else if (ZoomInBox().Contains(x, y)) {
             g_view_zoom = std::min(12.0f, g_view_zoom * 1.4f);
-        } else if (kZoomOut.Contains(x, y)) {
+        } else if (ZoomOutBox().Contains(x, y)) {
             g_view_zoom = std::max(0.7f, g_view_zoom / 1.4f);
-        } else if (kViewReset.Contains(x, y)) {
+        } else if (ViewResetBox().Contains(x, y)) {
             g_view_yaw = 0.0f;
             g_view_pitch = 1.0f;
             g_view_zoom = 2.0f;
@@ -1501,7 +1511,7 @@ void DrawItemsPage(const Snapshot &now) {
 
 void DrawButton(const Box &box, const char *label, bool enabled);
 
-// Draws the town model into kTownView. All in design units, then through the same mapping as the rectangles.
+// Draws the town model into TownView(). All in design units, then through the same mapping as the rectangles.
 void DrawTownView(const TownModel &town) {
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
@@ -1533,7 +1543,7 @@ void DrawTownView(const TownModel &town) {
     const bool  textured = town.baked && atlas_texture != gfx::kNullTexture;
     const float atlas_size = town.baked ? static_cast<float>(town.baked->atlas_size) : 1.0f;
 
-    Rect(kTownView, 0x10, 0x14, 0x18);
+    Rect(TownView(), 0x10, 0x14, 0x18);
 
     // The camera: yaw about the vertical, a pitch from the horizontal, centred on the player.
     const float yaw = g_view_yaw;
@@ -1541,9 +1551,9 @@ void DrawTownView(const TownModel &town) {
     const float cy = std::cos(yaw), sny = std::sin(yaw);
     const float cp = std::cos(pitch), sp = std::sin(pitch);
     const float extent = std::max(1.0f, std::max(town.max[0] - town.min[0], town.max[2] - town.min[2]));
-    const float scale = std::min(kTownView.w, kTownView.h) / extent * g_view_zoom;
-    const float ox = kTownView.x + kTownView.w / 2;
-    const float oy = kTownView.y + kTownView.h / 2;
+    const float scale = std::min(TownView().w, TownView().h) / extent * g_view_zoom;
+    const float ox = TownView().x + TownView().w / 2;
+    const float oy = TownView().y + TownView().h / 2;
 
     struct P {
         float x, y, depth;
@@ -1575,7 +1585,7 @@ void DrawTownView(const TownModel &town) {
         const float px = town.player[0], py = town.player[1], pz = town.player[2];
         for (const TownModel::Tri &t : town.tris) {
             const float cy3 = (t.v[1] + t.v[4] + t.v[7]) / 3.0f;
-            if (cy3 < py + 60.0f || cy3 >= cut_y) {
+            if (cy3 < py + 60.0f / town.unit || cy3 >= cut_y) {
                 continue;
             }
             // Is the player's spot, seen from above, inside this triangle?
@@ -1602,7 +1612,7 @@ void DrawTownView(const TownModel &town) {
     for (auto &bin : bins) {
         bin.clear();
     }
-    const float x0 = kTownView.x, x1 = kTownView.x + kTownView.w, y0 = kTownView.y, y1 = kTownView.y + kTownView.h;
+    const float x0 = TownView().x, x1 = TownView().x + TownView().w, y0 = TownView().y, y1 = TownView().y + TownView().h;
     for (uint32_t i = 0; i < town.tris.size(); i++) {
         const TownModel::Tri &t = town.tris[i];
         const P               a = WithUv(Project(t.v[0], t.v[1], t.v[2]), t.uv[0] * atlas_size, t.uv[1] * atlas_size);
@@ -1612,7 +1622,7 @@ void DrawTownView(const TownModel &town) {
             (a.y > y1 && b.y > y1 && c.y > y1)) {
             continue;
         }
-        if (cut_y < 1.0e29f && (t.v[1] + t.v[4] + t.v[7]) / 3.0f > town.player[1] + 60.0f) {
+        if (cut_y < 1.0e29f && (t.v[1] + t.v[4] + t.v[7]) / 3.0f > town.player[1] + 60.0f / town.unit) {
             // Under a roof: the roof and ceiling faces over the player's head are left out; the walls stay.
             const float ax = t.v[3] - t.v[0], ay = t.v[4] - t.v[1], az = t.v[5] - t.v[2];
             const float bx = t.v[6] - t.v[0], by = t.v[7] - t.v[1], bz = t.v[8] - t.v[2];
@@ -1719,7 +1729,7 @@ void DrawTownView(const TownModel &town) {
         const P     foot = Project(mark.x, mark.y, mark.z);
         const P     top = Project(mark.x, mark.y + town.pole, mark.z);
         const float size = mark.kind == TownModel::Mark::Door || mark.kind == TownModel::Mark::Ladder ? 22.0f : 18.0f;
-        if (!kTownView.Contains(foot.x, foot.y)) {
+        if (!TownView().Contains(foot.x, foot.y)) {
             continue;
         }
         Rgb colour = mark.kind == TownModel::Mark::Door ? Rgb{0xFF, 0x9A, 0x20} : Rgb{0x58, 0xA8, 0xFF};
@@ -1763,21 +1773,21 @@ void DrawTownView(const TownModel &town) {
     gfx::DrawState             arrow_state;
     gfx::Draw2D(gfx::Primitive::Triangles, arrow, {}, arrow_state);
 
-    Frame(kTownView, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    Frame(TownView(), 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
     // Controls.
     for (const auto &entry : {
-             std::pair<Box, const char *>{kZoomIn,    "+"    },
-             {kZoomOut,   "-"    },
-             {kViewReset, "RESET"}
+             std::pair<Box, const char *>{ZoomInBox(),    "+"    },
+             {ZoomOutBox(),   "-"    },
+             {ViewResetBox(), "RESET"}
     }) {
         Rect(entry.first, kPlate.r, kPlate.g, kPlate.b, 220);
         PressTint(entry.first);
         Frame(entry.first, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b);
         Text(entry.second, entry.first.x + entry.first.w / 2 - 9.0f * static_cast<float>(std::strlen(entry.second)), entry.first.y + entry.first.h / 2 - 10, 3);
     }
-    Text("DRAG TO TURN", kTownView.x + 14, kTownView.y + kTownView.h - 34, 2);
+    Text("DRAG TO TURN", TownView().x + 14, TownView().y + TownView().h - 34, 2);
     if (textured) {
-        DrawButton(kFlatToggle, g_roof_cut ? "ROOF CUT" : "ROOF ON", true);
+        DrawButton(RoofToggle(), g_roof_cut ? "ROOF CUT" : "ROOF ON", true);
     }
 }
 
@@ -1797,27 +1807,21 @@ void DrawMedalStrip() {
     if (!medals.valid) {
         return;
     }
-    constexpr float kCellW = 200.0f;
-    float           x = 1210.0f;
+    // A row of its own under the title, three cells across, with big text.
+    constexpr float kCellW = 390.0f, kGap = 10.0f;
+    float           x = 30.0f - (kCellW + kGap);
     auto            Cell = [&](const char *top, const char *bottom, Rgb colour, bool have) {
-        x -= kCellW + 8.0f;
-        const Box box{x, 6, kCellW, 74};
+        x += kCellW + kGap;
+        const Box box{x, 82, kCellW, 84};
         Plate(box);
-        Text(top, box.x + 10, box.y + 4, 2);
-        Text(bottom, box.x + 10, box.y + 30, 3);
-        Rect({box.x + 4, box.y + box.h - 7, box.w - 8, 4}, colour.r, colour.g, colour.b);
+        Text(top, box.x + 12, box.y + 6, 2);
+        Text(bottom, box.x + 12, box.y + 30, 4);
+        Rect({box.x + 4, box.y + box.h - 8, box.w - 8, 5}, colour.r, colour.g, colour.b);
         if (have) {
             Frame(box, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b); // a medal already earned
         }
     };
     char text[48];
-    std::snprintf(text, sizeof text, "%d", medals.enemies);
-    Cell("ENEMIES LEFT", medals.enemies > 0 ? text : "CLEARED", {0xE8, 0xE0, 0xC8}, false);
-    if (medals.has_condition) {
-        const Rgb         colour = medals.broken ? Rgb{0xE0, 0x3A, 0x32} : Rgb{0x4C, 0xB0, 0x50};
-        const std::string bottom = medals.timed && !medals.broken ? Clock(medals.timed_left) : (medals.broken ? "BROKEN" : "ON TRACK");
-        Cell(medals.condition.c_str(), bottom.c_str(), colour, medals.condition_have);
-    }
     if (medals.has_fast) {
         const bool        missed = medals.fast_left < 0.0f;
         const Rgb         colour = missed ? Rgb{0xE0, 0x3A, 0x32} : (medals.fast_left < 30.0f ? Rgb{0xE8, 0x9A, 0x30} : Rgb{0x4C, 0xB0, 0x50});
@@ -1825,11 +1829,19 @@ void DrawMedalStrip() {
         std::snprintf(text, sizeof text, "CLEAR IN %s", Clock(medals.fast_target).c_str());
         Cell(text, bottom.c_str(), colour, medals.fast_have);
     }
+    if (medals.has_condition) {
+        const Rgb         colour = medals.broken ? Rgb{0xE0, 0x3A, 0x32} : Rgb{0x4C, 0xB0, 0x50};
+        const std::string bottom = medals.timed && !medals.broken ? Clock(medals.timed_left) : (medals.broken ? "BROKEN" : "ON TRACK");
+        Cell(medals.condition.c_str(), bottom.c_str(), colour, medals.condition_have);
+    }
+    std::snprintf(text, sizeof text, "%d", medals.enemies);
+    Cell("ENEMIES LEFT", medals.enemies > 0 ? text : "CLEARED", {0xE8, 0xE0, 0xC8}, false);
 }
 
 void DrawMapPage(const Snapshot &now) {
     char line[96];
     g_view_live = false;
+    g_view_dy = now.valid ? 80.0f : 0.0f;
     if (now.valid) {
         std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
         Text(line, 40, 24, 4);
@@ -1838,7 +1850,7 @@ void DrawMapPage(const Snapshot &now) {
     const MapSnapshot map = ReadMap();
     if (!map.valid) {
         if (now.valid) {
-            Text("NO FLOOR MAP HERE", 40, 90, 3);
+            Text("NO FLOOR MAP HERE", 40, 180, 3);
         } else {
             const TownModel &town = ReadTown();
             std::snprintf(line, sizeof line, "%.40s", town.name.empty() ? "UNKNOWN" : town.name.c_str());
@@ -1860,7 +1872,7 @@ void DrawMapPage(const Snapshot &now) {
         }
         CT_LOG_DEBUG_LIMIT(std::chrono::seconds(2), Menu, "thor: map {}x{} cells, {} with parts, {} seen, {} symbols, player at {:.1f},{:.1f}", map.width, map.height, drawn, seen, map.symbols.size(), map.player_x, map.player_z);
     }
-    const Box   area{30, 80, 1180, 830};
+    const Box   area{30, 176, 1180, 734};
     const float cell = std::floor(std::min(area.w / static_cast<float>(map.width), area.h / static_cast<float>(map.height)));
     const float left = area.x + (area.w - cell * static_cast<float>(map.width)) / 2.0f;
     const float top = area.y + (area.h - cell * static_cast<float>(map.height)) / 2.0f;
@@ -1880,7 +1892,7 @@ void DrawMapPage(const Snapshot &now) {
     };
     g_view_live = true;
     if (!g_map_flat) {
-        DrawTownView(ModelFromMap(map));
+        DrawTownView(ModelFromFloor(map));
     } else {
         for (int z = 0; z < map.height; z++) {
             for (int x = 0; x < map.width; x++) {

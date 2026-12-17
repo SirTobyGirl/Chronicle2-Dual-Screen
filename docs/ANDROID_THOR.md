@@ -514,3 +514,11 @@ Starlight Canyon, Ocean's Roar Cave, Mount Gundor, Moon Flower Palace, Zelmite M
 Brinks by its map name (`m01`); other towns are not matched yet. In Starlight Canyon the banner also says the time of day
 (`CMap::GetNowTime`) for the sun and moon photos. It does not know which scoops are already in the book (scoop names are not
 tied to scoop ids in the data read so far), so the banner shows even when they are all taken.
+
+## Dungeon floors on the textured 3D map, bigger medal strip
+- The medal strip is a row of its own under the floor title (three 390x84 cells, size-4 text); the map view starts below it
+  (`g_view_dy`, `TownView()` etc. are functions now). The ROOF toggle sits left of FLAT in a dungeon.
+- `thor::ModelFromFloor` places the baked kit's parts (the baker's `Baked::parts`, no placements for a floor) at each live
+  `CMapParts` (`place_parts[p].frame.GetLWMatrix`), keeps only triangles over explored cells (all of them with the floor's
+  map item) and scales world units to cells. The grid model remains as the fallback while the bake is not ready.
+  The view is framed on the explored part. Verified on the Thor: Underground Channel floor 2 shows the textured room.

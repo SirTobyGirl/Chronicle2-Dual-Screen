@@ -174,6 +174,8 @@ MapSnapshot ReadMap() {
         out.seen = in.visible != 0;
         out.hidden = (in.attr & AUTOMAP_ATTR_HIDE) != 0;
     }
+    map.cell_w = cell_w;
+    map.cell_d = cell_d;
     map.dimmed_unseen = (BattleAreaScene->minimap_reveal & MINIMAP_REVEAL_ROOMS) != 0;
     map.player_x = MainChara__2->position[0] / cell_w;
     map.player_z = MainChara__2->position[2] / cell_d;
@@ -921,6 +923,122 @@ TownModel ModelFromMap(const MapSnapshot &map) {
     }
     model.valid = !model.tris.empty();
     return model;
+}
+
+TownModel ModelFromFloor(const MapSnapshot &map) {
+    TownModel base = ModelFromMap(map);
+    if (!map.valid || DngMainScene == nullptr) {
+        return base;
+    }
+    CScene     *scene = DngMainScene;
+    CMap       *live = PeekMap(scene, scene->active_map);
+    const char *name = PeekMapName(scene, scene->active_map);
+    if (live == nullptr || name == nullptr) {
+        return base;
+    }
+    const auto         baked = mapbake::Get(name);
+    static std::string logged;
+    if (!baked || baked->parts.empty()) {
+        if (logged != name) {
+            logged = name;
+            CT_LOG_INFO(Menu, "thor: floor model of {}: {}", name, baked ? "the baked map has no parts" : "not baked yet (or no scene file)");
+        }
+        return base;
+    }
+    int seen = 0;
+    for (const MapSnapshot::Cell &c : map.cells) {
+        seen += c.seen ? 1 : 0;
+    }
+    static const CMap                 *built_for = nullptr;
+    static int                         built_parts = -1, built_seen = -1;
+    static bool                        built_dimmed = false;
+    static const mapbake::Baked       *built_baked = nullptr;
+    static std::vector<TownModel::Tri> tris;
+    if (live != built_for || live->place_parts_num != built_parts || seen != built_seen || map.dimmed_unseen != built_dimmed || baked.get() != built_baked) {
+        built_for = live;
+        built_parts = live->place_parts_num;
+        built_seen = seen;
+        built_dimmed = map.dimmed_unseen;
+        built_baked = baked.get();
+        tris.clear();
+        int         used = 0, missing = 0;
+        std::string missing_names;
+        for (int p = 0; p < live->place_parts_max; p++) {
+            CMapParts *parts = &live->place_parts[p];
+            if (parts->name[0] == 0 || parts->GetShow() == 0) {
+                continue;
+            }
+            const int part_index = baked->PartIndex(parts->name);
+            if (part_index < 0) {
+                if (missing++ < 6) {
+                    missing_names += std::string(parts->name) + " ";
+                }
+                continue;
+            }
+            float matrix[4][4];
+            parts->frame.GetLWMatrix(matrix);
+            float placement[12];
+            for (int r = 0; r < 3; r++) {
+                for (int c = 0; c < 3; c++) {
+                    placement[r * 4 + c] = matrix[c][r];
+                }
+                placement[r * 4 + 3] = matrix[3][r];
+            }
+            used++;
+            std::vector<TownModel::Tri> piece;
+            for (const mapbake::Instance &instance : baked->parts[static_cast<size_t>(part_index)].instances) {
+                float m[12];
+                mapbake::Multiply(placement, instance.m, m);
+                EmitBaked(piece, baked->models[static_cast<size_t>(instance.model)], m);
+            }
+            for (TownModel::Tri &t : piece) {
+                // Only where the floor has been explored (all of it with the floor's map item).
+                const float cx = (t.v[0] + t.v[3] + t.v[6]) / 3.0f / map.cell_w;
+                const float cz = (t.v[2] + t.v[5] + t.v[8]) / 3.0f / map.cell_d;
+                const int   ix = static_cast<int>(std::floor(cx + 0.5f));
+                const int   iz = static_cast<int>(std::floor(cz + 0.5f));
+                const bool  inside = ix >= 0 && iz >= 0 && ix < map.width && iz < map.height;
+                if (!map.dimmed_unseen && !(inside && map.cells[static_cast<size_t>(iz) * map.width + ix].seen)) {
+                    continue;
+                }
+                for (int k = 0; k < 3; k++) {
+                    t.v[k * 3] = t.v[k * 3] / map.cell_w + 0.5f;
+                    t.v[k * 3 + 1] = t.v[k * 3 + 1] / map.cell_w;
+                    t.v[k * 3 + 2] = t.v[k * 3 + 2] / map.cell_d + 0.5f;
+                }
+                tris.push_back(t);
+            }
+        }
+        CT_LOG_INFO(Menu, "thor: floor model of {}: {} of {} parts baked, {} triangles shown{}{}", name, used, used + missing, tris.size(),
+                    missing > 0 ? ", missing: " : "", missing_names);
+    }
+    if (tris.empty()) {
+        return base;
+    }
+    base.tris = tris;
+    base.baked = baked;
+    base.fixed_tris = tris.size();
+    base.unit = map.cell_w;
+    if (MainChara__2 != nullptr) {
+        base.player[1] = MainChara__2->position[1] / map.cell_w;
+    }
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (const TownModel::Tri &t : base.tris) {
+        for (int k = 0; k < 3; k++) {
+            for (int a = 0; a < 3; a++) {
+                lo[a] = std::min(lo[a], t.v[k * 3 + a]);
+                hi[a] = std::max(hi[a], t.v[k * 3 + a]);
+            }
+        }
+    }
+    // Frame the explored part (at least a few cells across), not the whole grid.
+    for (int a = 0; a < 3; a++) {
+        const float centre = (lo[a] + hi[a]) / 2.0f;
+        const float half = std::max((hi[a] - lo[a]) / 2.0f, a == 1 ? 0.0f : 3.0f);
+        base.min[a] = centre - half;
+        base.max[a] = centre + half;
+    }
+    return base;
 }
 
 IdeaList ReadIdeas() {
