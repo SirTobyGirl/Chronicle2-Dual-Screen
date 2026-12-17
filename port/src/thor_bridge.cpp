@@ -1164,7 +1164,9 @@ PartySnapshot ReadParty() {
     for (int c = 0; c < 2; c++) {
         PartyMember      &member = party.member[c];
         const CHARA_DATA &data = user->chara_data[c];
-        member.active = user->GetActiveChrNo() == c;
+        const int         form = user->GetActiveChrNo(); // 0 Max, 1 Monica, 2 ridepod, 3 monster
+        member.active = (form == USER_CHARA_MAX || form == USER_CHARA_ROBO ? 0 : 1) == c;
+        member.in_form = member.active && form >= USER_CHARA_ROBO;
         member.hp = static_cast<int>(data.hp.now);
         member.max_hp = static_cast<int>(data.hp.max);
         for (int i = 0; i < 2; i++) {
@@ -1187,8 +1189,19 @@ PartySnapshot ReadParty() {
         const int state = user->CheckQuickChange(c, &reason);
         member.unlocked = (user->GetEnableCharaChangeFlag() & (1 << c)) != 0;
         if (member.active) {
+            const int alt = c == 0 ? USER_CHARA_ROBO : USER_CHARA_MONSTER;
+            if (busy) {
+                member.why_form = "WAIT";
+            } else if (ChangeSetUnit(DNG_CHANGE_UNIT_RIDE) >= 0) {
+                member.can_form = true;
+            } else if (!member.in_form && !(user->CheckQuickChange(alt, nullptr) & QUICK_CHANGE_STATE_IN_PARTY)) {
+                member.why_form = c == 0 ? "NO RIDEPOD YET" : "NO BADGES YET";
+            } else {
+                member.why_form = "NOT NOW";
+            }
             continue;
         }
+        member.why_form = "SWITCH FIRST";
         const u16 floor_flags = GetMainScene() != nullptr ? GetMainScene()->battle_area.floor_status : 0;
         if (!member.unlocked) {
             member.why_not = (floor_flags & (c == 0 ? DNG_FLOOR_DISABLE_MAX : DNG_FLOOR_DISABLE_MONICA)) ? "NOT ON THIS FLOOR" : "NOT IN THE PARTY YET";
@@ -1202,6 +1215,8 @@ PartySnapshot ReadParty() {
             member.why_not = "NOT NOW";
         } else if (busy) {
             member.why_not = "WAIT";
+        } else if (form >= USER_CHARA_ROBO) {
+            member.why_not = c == 0 ? "LEAVE THE MONSTER" : "LEAVE THE RIDEPOD";
         } else {
             member.can_switch = true;
         }
@@ -1210,11 +1225,12 @@ PartySnapshot ReadParty() {
     return party;
 }
 
-bool SwitchCharacter() {
+namespace {
+bool StartChange(int kind) {
     if (!CanAct() || GetBattleCharaInfo() == nullptr || GetBattleCharaInfo()->GetNowHp_i() <= 0) {
         return false;
     }
-    const int unit = ChangeSetUnit(DNG_CHANGE_UNIT_PARTNER); // refuses while the last change's effect plays
+    const int unit = ChangeSetUnit(kind); // refuses while the last change's effect plays
     if (unit < 0) {
         return false;
     }
@@ -1230,9 +1246,14 @@ bool SwitchCharacter() {
     WarningGage2.warning[1] = false;
     WarningGage2.warning[2] = false;
     LockOnModel.pos[3] = 0.0f;
-    CT_LOG_INFO(Menu, "thor: switch to character {}", unit);
+    CT_LOG_INFO(Menu, "thor: change to unit {}", unit);
     return true;
 }
+} // namespace
+
+bool SwitchCharacter() { return StartChange(DNG_CHANGE_UNIT_PARTNER); }
+
+bool ChangeForm() { return StartChange(DNG_CHANGE_UNIT_RIDE); }
 
 bool InPlay() {
     if (GetNowLoopNo() != LOOP_DUNGEON || DngStatus.mode != DNG_STATUS_FIELD || DngStatus.eye_view != 0) {

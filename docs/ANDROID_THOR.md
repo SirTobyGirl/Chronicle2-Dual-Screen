@@ -535,3 +535,14 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
 - Verified on the Thor (Underground Channel floor 3, Monica temporarily unlocked through a local test edit that is not
   committed): Max to Monica and back, top screen and both panels follow, no crash. Towns (EditLoop quick change) and the
   ridepod / monster change (`DNG_CHANGE_UNIT_RIDE`) are not wired yet.
+
+### Ridepod and monster forms on the Party tab
+- Each card has a second button: Max's RIDEPOD, Monica's MONSTER (and LEAVE RIDEPOD / LEAVE MONSTER while in the form).
+  `thor::ChangeForm()` runs `ChangeSetUnit(DNG_CHANGE_UNIT_RIDE)` and the same hand-over as `SwitchCharacter()` (both go
+  through `StartChange`). `ReadParty()` takes the form into account: the card of the character whose form is being played
+  stays PLAYING ("IN RIDEPOD" / "MONSTER"), and the partner switch is refused while in a form ("LEAVE THE RIDEPOD"),
+  as the stick buttons do. The other character's form button says "SWITCH FIRST".
+- Reasons shown when the form is not available: "NO RIDEPOD YET", "NO BADGES YET", "NOT NOW", "WAIT".
+- Verified only as far as the request: on the test save (no built ridepod) the button queued the change (`thor: change to
+  unit 2`), the character-change menu ran and closed without changing, and play went on normally. Entering and leaving a
+  real ridepod and the monster form needs a save that owns them: **not yet confirmed on the Thor**.

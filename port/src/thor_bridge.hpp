@@ -340,6 +340,10 @@ struct PartyMember {
     Weapon      weapon[2];
     bool        can_switch = false;
     std::string why_not; // when not: a short reason
+    // The second form: Max's ridepod, Monica's monster. in_form: being played as it now.
+    bool        in_form = false;
+    bool        can_form = false; // the stick button would enter it (or leave it, when in it)
+    std::string why_form;
 };
 
 struct PartySnapshot {
@@ -349,9 +353,13 @@ struct PartySnapshot {
 
 PartySnapshot ReadParty();
 
-// Switches to the other of Max and Monica the way the stick button does (retail's own ChangeSetUnit check, then the same
+// Switches to the other of Max and Monica the way the left stick button does (retail's own ChangeSetUnit check, then the same
 // hand-over to the character-change menu the dungeon loop runs). Needs CanAct(); ProcessTick only. False when refused.
 bool SwitchCharacter();
+
+// Enters or leaves the ridepod (Max) or the monster form (Monica) the way the right stick button does: the same
+// ChangeSetUnit check and hand-over, with DNG_CHANGE_UNIT_RIDE. Same gate and call point as SwitchCharacter.
+bool ChangeForm();
 
 // Whether the dungeon is in play (the lower screen shows the panel): a free-roaming floor, no eye view, no pause. Unlike
 // CanAct() this stays true while the character is mid-action (attacking, being hit), so the panel does not flicker.

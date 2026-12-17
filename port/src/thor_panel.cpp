@@ -59,6 +59,8 @@ constexpr int kPageParty = 3;
 // The Party tab's cards and switch buttons.
 Box PartyCard(int c) { return {40, 30.0f + 450.0f * static_cast<float>(c), 1160, 420}; }
 
+Box PartyFormBox(int c) { return {PartyCard(c).x + 470, PartyCard(c).y + 20, 320, 100}; }
+
 Box PartySwitchBox(int c) { return {PartyCard(c).x + 810, PartyCard(c).y + 20, 330, 100}; }
 
 int g_party_press = -1; // the switch button a finger went down on
@@ -1032,10 +1034,17 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                 if (event.action == 0 && PartySwitchBox(c).Contains(x, y)) {
                     g_party_press = c;
                 }
+                if (event.action == 0 && PartyFormBox(c).Contains(x, y)) {
+                    g_party_press = 2 + c;
+                }
             }
             if (g_party_press != -1 && event.action != 0) {
-                if (event.action == 1 && PartySwitchBox(g_party_press).Contains(x, y)) {
-                    g_actions.push_back({Action::Kind::Switch, {}, {}});
+                const bool form = g_party_press >= 2;
+                const Box  hit = form ? PartyFormBox(g_party_press - 2) : PartySwitchBox(g_party_press);
+                if (event.action == 1 && hit.Contains(x, y)) {
+                    Action action{Action::Kind::Switch, {}, {}};
+                    action.count = form ? 1 : 0;
+                    g_actions.push_back(action);
                 }
                 g_party_press = -1;
                 continue;
@@ -1208,7 +1217,11 @@ void ProcessTick() {
                 Spectrumize(action.bag, action.count);
                 break;
             case Action::Kind::Switch:
-                SwitchCharacter();
+                if (action.count == 1) {
+                    ChangeForm();
+                } else {
+                    SwitchCharacter();
+                }
                 break;
         }
     }
@@ -2746,10 +2759,25 @@ void DrawPartyPage(bool live) {
         Plate(card, member.active ? kGoldBright : kGoldDim, 200);
         Text(kName[c], card.x + 24, card.y + 20, 5);
         const Box button = PartySwitchBox(c);
+        // The second form: Max's ridepod, Monica's monster.
+        {
+            const Box   form = PartyFormBox(c);
+            const char *label = member.in_form ? (c == 0 ? "LEAVE RIDEPOD" : "LEAVE MONSTER") : (c == 0 ? "RIDEPOD" : "MONSTER");
+            if (member.can_form && live) {
+                DrawButton(form, label, true);
+            } else {
+                const char *why = member.can_form ? "WAIT" : member.why_form.c_str();
+                Rect(form, 0x10, 0x0A, 0x06, 230);
+                Frame(form, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+                Text(label, form.x + (form.w - 13.0f * static_cast<float>(std::strlen(label))) / 2, form.y + 18, 2);
+                Text(why, form.x + (form.w - 13.0f * static_cast<float>(std::strlen(why))) / 2, form.y + 58, 2);
+            }
+        }
         if (member.active) {
             Rect(button, 0x1C, 0x2C, 0x18, 230);
             Frame(button, 3, 0x4C, 0xB0, 0x50);
-            Text("PLAYING", button.x + (button.w - 21.0f * 7) / 2, button.y + 36, 3);
+            const char *playing = member.in_form ? (c == 0 ? "IN RIDEPOD" : "MONSTER") : "PLAYING";
+            Text(playing, button.x + (button.w - 21.0f * static_cast<float>(std::strlen(playing))) / 2, button.y + 36, 3);
         } else {
             const bool enabled = member.can_switch && live;
             if (enabled) {
