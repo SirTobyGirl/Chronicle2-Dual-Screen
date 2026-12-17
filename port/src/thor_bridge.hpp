@@ -322,6 +322,37 @@ bool MoveItem(Place from, Place to);
 // not the last of its kind), and the throwing away of the whole stack. Same gate and call point as UseActiveItem.
 bool CanDiscard(Place place);
 
+// Max and Monica as the Party tab shows them: health, the two weapons and whether retail would let the player switch to
+// them now (it asks the same question as the stick-button quick change: unlocked, alive, not stopped or turned to stone,
+// not sealed off on this floor).
+struct PartyMember {
+    struct Weapon {
+        bool        filled = false;
+        int         item_no = 0;
+        std::string name;
+        int         whp = 0, whp_max = 0;
+        int         abs = 0, abs_max = 0;
+    };
+
+    bool        unlocked = false; // has joined the party
+    bool        active = false;   // the one being played
+    int         hp = 0, max_hp = 0;
+    Weapon      weapon[2];
+    bool        can_switch = false;
+    std::string why_not; // when not: a short reason
+};
+
+struct PartySnapshot {
+    bool        valid = false; // in a dungeon
+    PartyMember member[2];     // Max, Monica
+};
+
+PartySnapshot ReadParty();
+
+// Switches to the other of Max and Monica the way the stick button does (retail's own ChangeSetUnit check, then the same
+// hand-over to the character-change menu the dungeon loop runs). Needs CanAct(); ProcessTick only. False when refused.
+bool SwitchCharacter();
+
 // Whether the dungeon is in play (the lower screen shows the panel): a free-roaming floor, no eye view, no pause. Unlike
 // CanAct() this stays true while the character is mid-action (attacking, being hit), so the panel does not flicker.
 bool InPlay();

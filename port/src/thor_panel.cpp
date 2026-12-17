@@ -55,6 +55,14 @@ constexpr int kPageItems = 0;
 constexpr int kPageMap = 1;
 constexpr int kPageWeapons = 2;
 constexpr int kPageParty = 3;
+
+// The Party tab's cards and switch buttons.
+Box PartyCard(int c) { return {40, 30.0f + 450.0f * static_cast<float>(c), 1160, 420}; }
+
+Box PartySwitchBox(int c) { return {PartyCard(c).x + 810, PartyCard(c).y + 20, 330, 100}; }
+
+int g_party_press = -1; // the switch button a finger went down on
+
 constexpr int kPageInvent = 5;
 
 // The items page: the bag grid, scrolled by rows with the two buttons beside it, the help text and the trash.
@@ -453,6 +461,7 @@ struct Action {
         RemoveActive, // from: the slot
         BuildUp,      // weapon, count = the option
         Fuse,         // weapon, sphere_bag
+        Switch,       // to the other of Max and Monica
         Spectrumize   // sphere_bag holds the bag place of the item, count how many
     };
     Kind      kind;
@@ -1018,6 +1027,23 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         if (g_page == kPageMap && TownTouch(event.action, x, y)) {
             continue;
         }
+        if (g_page == kPageParty) {
+            for (int c = 0; c < 2; c++) {
+                if (event.action == 0 && PartySwitchBox(c).Contains(x, y)) {
+                    g_party_press = c;
+                }
+            }
+            if (g_party_press != -1 && event.action != 0) {
+                if (event.action == 1 && PartySwitchBox(g_party_press).Contains(x, y)) {
+                    g_actions.push_back({Action::Kind::Switch, {}, {}});
+                }
+                g_party_press = -1;
+                continue;
+            }
+            if (g_party_press != -1) {
+                continue;
+            }
+        }
         if (g_page == kPageInvent) {
             if (g_idea_popup != -1 && TabAt(x, y) < 0) {
                 if (event.action == 1) {
@@ -1180,6 +1206,9 @@ void ProcessTick() {
                 break;
             case Action::Kind::Spectrumize:
                 Spectrumize(action.bag, action.count);
+                break;
+            case Action::Kind::Switch:
+                SwitchCharacter();
                 break;
         }
     }
@@ -2698,6 +2727,73 @@ void DrawInventPage(const Snapshot &now) {
     }
 }
 
+// ---- The Party tab: Max and Monica, and one tap to switch ----------------------------------------------------------------
+
+void DrawPartyPage(bool live) {
+    const PartySnapshot party = ReadParty();
+    if (!party.valid) {
+        Text("THE PARTY CAN BE SWITCHED IN DUNGEONS", 40, 40, 3);
+        return;
+    }
+    static const char *const kName[2] = {"MAX", "MONICA"};
+    static const char *const kHand[2][2] = {
+        {"WRENCH", "GUN"   },
+        {"SWORD",  "ARMLET"}
+    };
+    for (int c = 0; c < 2; c++) {
+        const PartyMember &member = party.member[c];
+        const Box          card = PartyCard(c);
+        Plate(card, member.active ? kGoldBright : kGoldDim, 200);
+        Text(kName[c], card.x + 24, card.y + 20, 5);
+        const Box button = PartySwitchBox(c);
+        if (member.active) {
+            Rect(button, 0x1C, 0x2C, 0x18, 230);
+            Frame(button, 3, 0x4C, 0xB0, 0x50);
+            Text("PLAYING", button.x + (button.w - 21.0f * 7) / 2, button.y + 36, 3);
+        } else {
+            const bool enabled = member.can_switch && live;
+            if (enabled) {
+                DrawButton(button, "SWITCH", true);
+            } else {
+                // Why not, in the button's place.
+                const char *why = member.can_switch ? "WAIT" : member.why_not.c_str();
+                Rect(button, 0x10, 0x0A, 0x06, 230);
+                Frame(button, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+                Text(why, button.x + (button.w - 13.0f * static_cast<float>(std::strlen(why))) / 2, button.y + 40, 2);
+            }
+        }
+        // Health.
+        char line[64];
+        std::snprintf(line, sizeof line, "HP %d/%d", member.hp, member.max_hp);
+        const Box hp_bar{card.x + 24, card.y + 130, card.w - 48, 40};
+        Bar(hp_bar, member.max_hp > 0 ? static_cast<float>(member.hp) / static_cast<float>(member.max_hp) : 0.0f, {0x3C, 0xB0, 0x48});
+        Text(line, hp_bar.x + 12, hp_bar.y + 8, 3);
+        // The two weapons.
+        for (int w = 0; w < 2; w++) {
+            const PartyMember::Weapon &weapon = member.weapon[w];
+            const Box                  row{card.x + 24 + 570.0f * static_cast<float>(w), card.y + 190, 550, 210};
+            Rect(row, 0x08, 0x05, 0x03, 150);
+            Frame(row, 2, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+            Text(kHand[c][w], row.x + 14, row.y + 10, 2);
+            if (!weapon.filled) {
+                Text("NONE", row.x + 14, row.y + 70, 3);
+                continue;
+            }
+            Icon(weapon.item_no, row.x + 14, row.y + 44, 84);
+            std::snprintf(line, sizeof line, "%.18s", weapon.name.c_str());
+            Text(line, row.x + 114, row.y + 50, 3);
+            std::snprintf(line, sizeof line, "WHP %d/%d", weapon.whp, weapon.whp_max);
+            const Box whp_bar{row.x + 14, row.y + 120, row.w - 28, 30};
+            Bar(whp_bar, weapon.whp_max > 0 ? static_cast<float>(weapon.whp) / static_cast<float>(weapon.whp_max) : 0.0f, {0xD8, 0x3A, 0x32});
+            Text(line, whp_bar.x + 10, whp_bar.y + 4, 2);
+            std::snprintf(line, sizeof line, "ABS %d/%d", weapon.abs, weapon.abs_max);
+            const Box abs_bar{row.x + 14, row.y + 162, row.w - 28, 30};
+            Bar(abs_bar, weapon.abs_max > 0 ? static_cast<float>(weapon.abs) / static_cast<float>(weapon.abs_max) : 0.0f, {0x38, 0x88, 0xE0});
+            Text(line, abs_bar.x + 10, abs_bar.y + 4, 2);
+        }
+    }
+}
+
 void DrawComingPage(const char *title, const char *line_one, const char *line_two) {
     Plate({40, 40, 1160, 140});
     Text(title, 70, 70, 5);
@@ -2788,7 +2884,7 @@ void DrawPanel() {
                 DrawWeaponsPage(now, in_play);
                 break;
             case kPageParty:
-                DrawComingPage("PARTY", "MAX AND MONICA, AND SWITCHING BETWEEN THEM.", "NOT BUILT YET.");
+                DrawPartyPage(in_play);
                 break;
             case kPageInvent:
                 DrawInventPage(now);

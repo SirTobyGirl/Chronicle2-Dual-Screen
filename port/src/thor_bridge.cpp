@@ -1154,6 +1154,86 @@ std::string AreaName() {
 
 bool InDungeon() { return GetNowLoopNo() == LOOP_DUNGEON; }
 
+PartySnapshot ReadParty() {
+    PartySnapshot     party;
+    CUserDataManager *user = GetUserDataMan();
+    if (GetNowLoopNo() != LOOP_DUNGEON || user == nullptr) {
+        return party;
+    }
+    const bool busy = !CanAct();
+    for (int c = 0; c < 2; c++) {
+        PartyMember      &member = party.member[c];
+        const CHARA_DATA &data = user->chara_data[c];
+        member.active = user->GetActiveChrNo() == c;
+        member.hp = static_cast<int>(data.hp.now);
+        member.max_hp = static_cast<int>(data.hp.max);
+        for (int i = 0; i < 2; i++) {
+            const CGameDataUsed &held = data.equip[i];
+            PartyMember::Weapon &weapon = member.weapon[i];
+            if (held.item_no == 0) {
+                continue;
+            }
+            weapon.filled = true;
+            weapon.item_no = held.item_no;
+            if (const char *name = const_cast<CGameDataUsed &>(held).GetName(ITEM_NAME_TYPE_PLAIN)) {
+                weapon.name = name;
+            }
+            weapon.whp = static_cast<int>(held.data.weapon.whp.now);
+            weapon.whp_max = static_cast<int>(held.data.weapon.whp.max);
+            weapon.abs = static_cast<int>(held.data.weapon.abs.now);
+            weapon.abs_max = static_cast<int>(held.data.weapon.abs.max);
+        }
+        int       reason = 0;
+        const int state = user->CheckQuickChange(c, &reason);
+        member.unlocked = (user->GetEnableCharaChangeFlag() & (1 << c)) != 0;
+        if (member.active) {
+            continue;
+        }
+        const u16 floor_flags = GetMainScene() != nullptr ? GetMainScene()->battle_area.floor_status : 0;
+        if (!member.unlocked) {
+            member.why_not = (floor_flags & (c == 0 ? DNG_FLOOR_DISABLE_MAX : DNG_FLOOR_DISABLE_MONICA)) ? "NOT ON THIS FLOOR" : "NOT IN THE PARTY YET";
+        } else if (!(reason & CHARA_CHANGE_REASON_ALIVE)) {
+            member.why_not = "DOWN";
+        } else if (!(reason & CHARA_CHANGE_REASON_STATUS_OK)) {
+            member.why_not = "CANNOT MOVE";
+        } else if (reason & CHARA_CHANGE_REASON_FLOOR_LIMITED) {
+            member.why_not = "NOT ON THIS FLOOR";
+        } else if (!(state & QUICK_CHANGE_STATE_ENABLED)) {
+            member.why_not = "NOT NOW";
+        } else if (busy) {
+            member.why_not = "WAIT";
+        } else {
+            member.can_switch = true;
+        }
+    }
+    party.valid = true;
+    return party;
+}
+
+bool SwitchCharacter() {
+    if (!CanAct() || GetBattleCharaInfo() == nullptr || GetBattleCharaInfo()->GetNowHp_i() <= 0) {
+        return false;
+    }
+    const int unit = ChangeSetUnit(DNG_CHANGE_UNIT_PARTNER); // refuses while the last change's effect plays
+    if (unit < 0) {
+        return false;
+    }
+    // What the dungeon loop does when the stick button asks for the change (DngMainKey), at the same point in the tick.
+    VoiceUnit.StopVoice(10);
+    MenuArg.param[0] = unit;
+    MenuArg.open_type = MENU_OPEN_MAIN_CHARA_BG_DUNGEON;
+    DngStatus.mode = DNG_STATUS_MENU;
+    DngMainScene->fade.ResetFade();
+    BattleAreaScene->SetStatusBarNow(0);
+    MainChara__2->RemoveThrowItem();
+    WarningGage2.warning[0] = false;
+    WarningGage2.warning[1] = false;
+    WarningGage2.warning[2] = false;
+    LockOnModel.pos[3] = 0.0f;
+    CT_LOG_INFO(Menu, "thor: switch to character {}", unit);
+    return true;
+}
+
 bool InPlay() {
     if (GetNowLoopNo() != LOOP_DUNGEON || DngStatus.mode != DNG_STATUS_FIELD || DngStatus.eye_view != 0) {
         return false;

@@ -522,3 +522,16 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   `CMapParts` (`place_parts[p].frame.GetLWMatrix`), keeps only triangles over explored cells (all of them with the floor's
   map item) and scales world units to cells. The grid model remains as the fallback while the bake is not ready.
   The view is framed on the explored part. Verified on the Thor: Underground Channel floor 2 shows the textured room.
+
+## Party tab (Max / Monica switch)
+- `thor::ReadParty()` shows both characters: HP, and the two weapons each (WHP/ABS) read straight from
+  `CUserDataManager::chara_data[c]` (`equip[CHARA_EQUIP_MELEE/SUB]`), so the other character's gear is visible too.
+- Whether a switch is allowed is retail's own answer: `CheckQuickChange(c, &reason)` (party membership, `chara_change`
+  flags, the floor's `DNG_FLOOR_DISABLE_MAX/MONICA` seals, alive, not stopped or stone). The button shows the reason in its
+  place when not ("NOT IN THE PARTY YET", "NOT ON THIS FLOOR", "DOWN", "CANNOT MOVE", "WAIT").
+- `thor::SwitchCharacter()` (ProcessTick, needs `CanAct()`) does what `DngMainKey` does for L3: `ChangeSetUnit(
+  DNG_CHANGE_UNIT_PARTNER)` (refuses while the last change effect plays), then the same hand-over to
+  `MENU_OPEN_MAIN_CHARA_BG_DUNGEON`. The port's own quick-change loader and effect then run, so it looks like the stick press.
+- Verified on the Thor (Underground Channel floor 3, Monica temporarily unlocked through a local test edit that is not
+  committed): Max to Monica and back, top screen and both panels follow, no crash. Towns (EditLoop quick change) and the
+  ridepod / monster change (`DNG_CHANGE_UNIT_RIDE`) are not wired yet.
