@@ -74,6 +74,10 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 - **Towns and areas:** titled with the game's own area name (for example "Palm Brinks"), and a **textured 3D map** baked on the device from the game's own models and textures (for example Palm
   Brinks and Channel Entrance). Drag to turn, plus and minus zoom, a reset button, the player's arrow and door and ladder
   markers. Doors that never open (decorative ones) are not marked.
+- **Rendered with the depth buffer**, each texture kept whole, repeating and mip-mapped: no flicker as the view turns, no
+  squashed textures, no shimmer when zoomed out.
+- **Townspeople:** every NPC standing on the map is a cyan marker on a pole, live as they walk, with a CITIZENS count by the
+  title. No names yet.
 - **Roof cut-away:** under a roof the view cuts it away so interiors show (ROOF CUT / ROOF ON button).
 - **Spinners:** scene-animated parts such as the Channel Entrance water wheels turn at the game's own rate.
 - Baking runs on a worker thread, so the map appears a moment after the area loads and never stalls the game.
