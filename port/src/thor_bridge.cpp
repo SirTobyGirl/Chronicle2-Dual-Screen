@@ -682,7 +682,10 @@ const TownModel &ReadTown() {
             mark.y = matrix[3][1];
             mark.z = matrix[3][2];
             const uint32_t flag = point->event.flag;
-            if (flag & (FUNC_EVENT_DOOR | FUNC_EVENT_ED_DOOR | FUNC_EVENT_CLOSE_DOOR)) {
+            if (flag & FUNC_EVENT_CLOSE_DOOR) {
+                return; // a door that only shakes ("won't open"): scenery, not a way in
+            }
+            if (flag & (FUNC_EVENT_DOOR | FUNC_EVENT_ED_DOOR)) {
                 mark.kind = TownModel::Mark::Door;
             } else if (flag & (FUNC_EVENT_LADDER_BOTTOM | FUNC_EVENT_LADDER_TOP)) {
                 mark.kind = TownModel::Mark::Ladder;

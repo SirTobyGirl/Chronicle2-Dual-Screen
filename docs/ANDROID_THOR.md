@@ -553,3 +553,8 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   ASCII. If the game has no title for the map the page falls back to the map's file name.
 - Verified on the Thor: "PALM BRINKS" (map 10) and "CHANNEL ENTRANCE" (map 22) in place of M01 and D01E01. Other towns and
   the sub-areas of map 10 are not checked.
+
+### Doors that do not open are not marked
+- `FUNC_EVENT_CLOSE_DOOR` ("close_door" in the map script) is a door that only plays the "won't open" motion
+  (`editevent.cpp`: the point's event is replaced by a fixed one). The town model no longer marks them. Palm Brinks went
+  from about 35 door markers to 7. Doors that are locked by story state rather than by kind are still marked.
