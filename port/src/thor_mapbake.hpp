@@ -7,14 +7,21 @@
 
 // The lower screen's 3D map: a small textured model of a map, made on the device from the game's own converted data
 // (the user's disc). Nothing here is shipped: the pieces are read from the data the app already holds, put where the map's
-// scene file places them, and their textures shrunk into one atlas. Ported from scripts/bake_map.py (the prototype that
+// scene file places them, and their pictures kept apart (each repeats where the model's coordinates run past 1). Ported from scripts/bake_map.py (the prototype that
 // shows the result as a picture on the PC); the file format that script writes is not used on the device, the model is made
 // in memory on a worker thread.
 namespace thor::mapbake {
 
 struct Vertex {
     float x, y, z;
-    float u, v; // 0..1 across the atlas
+    float u, v;         // the model's own texture coordinates (they may run past 1: the picture repeats)
+    int   texture = -1; // index into Baked::textures, the same for a triangle's three corners
+};
+
+// One of the map's pictures, as the game's converted data holds it (larger than 256 on a side are halved down to that).
+struct Texture {
+    uint32_t             width = 0, height = 0;
+    std::vector<uint8_t> rgba; // RGBA8
 };
 
 struct Model {
@@ -62,8 +69,7 @@ struct Baked {
     std::vector<Placement> placements; // a fixed map's; a dungeon floor has none (the game places its parts)
     std::vector<Spinner>   spinners;
     std::vector<Mark>      marks;
-    uint32_t               atlas_size = 0;
-    std::vector<uint8_t>   atlas; // RGBA8, atlas_size squared
+    std::vector<Texture>   textures;
 
     int PartIndex(const std::string &name) const;
 };

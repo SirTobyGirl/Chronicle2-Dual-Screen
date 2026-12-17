@@ -1569,21 +1569,68 @@ void DrawTownView(const TownModel &town) {
         };
     };
 
-    // A baked model draws from its atlas, made into a texture the first time and when the model changes.
-    static gfx::TextureHandle          atlas_texture = gfx::kNullTexture;
-    static const thor::mapbake::Baked *atlas_for = nullptr;
-    if (town.baked && atlas_for != town.baked.get()) {
-        atlas_for = town.baked.get();
-        gfx::TextureDesc desc;
-        desc.width = desc.logical_width = town.baked->atlas_size;
-        desc.height = desc.logical_height = town.baked->atlas_size;
-        atlas_texture = gfx::CreateTexture(desc);
-        if (atlas_texture != gfx::kNullTexture) {
-            gfx::UpdateTextureNow(atlas_texture, 0, 0, 0, town.baked->atlas_size, town.baked->atlas_size, town.baked->atlas.data());
+    // A baked model draws from its pictures, each made into a texture (with its mip levels) the first time and when the
+    // model changes.
+    static std::vector<gfx::TextureHandle> pictures;
+    static std::vector<bool>               translucent; // a black shadow picture: not drawn
+    static const thor::mapbake::Baked     *pictures_for = nullptr;
+    if (town.baked.get() != pictures_for) {
+        for (gfx::TextureHandle old : pictures) {
+            if (old != gfx::kNullTexture) {
+                gfx::DestroyTexture(old);
+            }
+        }
+        pictures.clear();
+        translucent.clear();
+        pictures_for = town.baked.get();
+        if (town.baked) {
+            for (const thor::mapbake::Texture &picture : town.baked->textures) {
+                gfx::TextureHandle handle = gfx::kNullTexture;
+                if (picture.width != 0) {
+                    uint32_t levels = 1;
+                    for (uint32_t size = std::max(picture.width, picture.height); size > 1 && levels < 8; size /= 2) {
+                        levels++;
+                    }
+                    gfx::TextureDesc desc;
+                    desc.width = desc.logical_width = picture.width;
+                    desc.height = desc.logical_height = picture.height;
+                    desc.mip_levels = levels;
+                    handle = gfx::CreateTexture(desc);
+                    if (handle != gfx::kNullTexture) {
+                        std::vector<uint8_t> level = picture.rgba;
+                        uint32_t             w = picture.width, h = picture.height;
+                        for (uint32_t mip = 0; mip < levels; mip++) {
+                            gfx::UpdateTextureNow(handle, mip, 0, 0, w, h, level.data());
+                            const uint32_t       nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
+                            std::vector<uint8_t> next(static_cast<size_t>(nw) * nh * 4);
+                            for (uint32_t y = 0; y < nh; y++) {
+                                for (uint32_t x = 0; x < nw; x++) {
+                                    const uint32_t x1 = std::min(w - 1, x * 2 + 1), y1 = std::min(h - 1, y * 2 + 1);
+                                    for (int c = 0; c < 4; c++) {
+                                        const uint32_t sum = level[(static_cast<size_t>(y * 2) * w + x * 2) * 4 + c] + level[(static_cast<size_t>(y * 2) * w + x1) * 4 + c] +
+                                                             level[(static_cast<size_t>(y1) * w + x * 2) * 4 + c] + level[(static_cast<size_t>(y1) * w + x1) * 4 + c];
+                                        next[(static_cast<size_t>(y) * nw + x) * 4 + c] = static_cast<uint8_t>(sum / 4);
+                                    }
+                                }
+                            }
+                            level.swap(next);
+                            w = nw;
+                            h = nh;
+                        }
+                    }
+                }
+                pictures.push_back(handle);
+                // Pure black shadow pictures (soft blobs under things) would only darken a map; they are left out.
+                uint64_t colour_sum = 0;
+                for (size_t k = 0; k + 3 < picture.rgba.size(); k += 4) {
+                    colour_sum += picture.rgba[k] + picture.rgba[k + 1] + picture.rgba[k + 2];
+                }
+                const bool partial = colour_sum / std::max<uint64_t>(1, picture.rgba.size() / 4) < 24;
+                translucent.push_back(partial);
+            }
         }
     }
-    const bool  textured = town.baked && atlas_texture != gfx::kNullTexture;
-    const float atlas_size = town.baked ? static_cast<float>(town.baked->atlas_size) : 1.0f;
+    const bool textured = town.baked && !pictures.empty();
 
     Rect(TownView(), 0x10, 0x14, 0x18);
 
@@ -1611,14 +1658,13 @@ void DrawTownView(const TownModel &town) {
         return P{ox + scale * rx, oy + scale * (rz * sp - dy * cp), rz * cp + dy * sp};
     };
 
-    // Depth range, for sorting the triangles far to near in a few hundred bins.
+    // Depth range, to give each triangle a depth the renderer's depth buffer can compare (1 near, 0 far).
     float dmin = 1e30f, dmax = -1e30f;
     for (int c = 0; c < 8; c++) {
         const P p = Project((c & 1) ? town.max[0] : town.min[0], (c & 2) ? town.max[1] : town.min[1], (c & 4) ? town.max[2] : town.min[2]);
         dmin = std::min(dmin, p.depth);
         dmax = std::max(dmax, p.depth);
     }
-    constexpr int kBins = 384;
 
     // Standing under a roof or a ceiling, the map leaves out everything from that height up, so the inside shows.
     float cut_y = 1e30f;
@@ -1639,29 +1685,32 @@ void DrawTownView(const TownModel &town) {
         }
     }
 
-    struct Item {
-        uint32_t tri;
-        P        a, b, c;
-    };
+    // The model is drawn with the renderer's depth buffer: every triangle goes in as it comes, one draw for each picture, and
+    // the nearest surface wins whatever the order (so nothing flickers as the view turns). The picture repeats where the
+    // model's coordinates run past 1, and cut-out texels (leaves, railings) are dropped by the alpha test.
+    const auto             ToLogicalX = [&](float x) { return (x * sx - m.offset_x) / m.scale_x; };
+    const auto             ToLogicalY = [&](float y) { return (y * sy - m.offset_y) / m.scale_y; };
+    const gfx::LogicalRect view{ToLogicalX(TownView().x), ToLogicalY(TownView().y), (TownView().w * sx) / m.scale_x, (TownView().h * sy) / m.scale_y};
+    const uint8_t          no_colour[4] = {0, 0, 0, 0};
+    gfx::Clear(false, no_colour, true, 0.0f, &view);
 
-    auto WithUv = [](P p, float u, float v) {
-        p.u = u;
-        p.v = v;
-        return p;
-    };
-
-    static std::vector<std::vector<Item>> bins(kBins);
-    for (auto &bin : bins) {
-        bin.clear();
+    const size_t                                   batches = pictures.size() + 1; // the last: faces with no picture
+    static std::vector<std::vector<gfx::Vertex2D>> batch;
+    batch.resize(batches);
+    for (auto &entry : batch) {
+        entry.clear();
+    }
+    float low = 1e30f, high = -1e30f;
+    for (const TownModel::Tri &t : town.tris) {
+        low = std::min(low, std::min(t.v[1], std::min(t.v[4], t.v[7])));
+        high = std::max(high, std::max(t.v[1], std::max(t.v[4], t.v[7])));
     }
     const float x0 = TownView().x, x1 = TownView().x + TownView().w, y0 = TownView().y, y1 = TownView().y + TownView().h;
-    for (uint32_t i = 0; i < town.tris.size(); i++) {
-        const TownModel::Tri &t = town.tris[i];
-        const P               a = WithUv(Project(t.v[0], t.v[1], t.v[2]), t.uv[0] * atlas_size, t.uv[1] * atlas_size);
-        const P               b = WithUv(Project(t.v[3], t.v[4], t.v[5]), t.uv[2] * atlas_size, t.uv[3] * atlas_size);
-        const P               c = WithUv(Project(t.v[6], t.v[7], t.v[8]), t.uv[4] * atlas_size, t.uv[5] * atlas_size);
-        if ((a.x < x0 && b.x < x0 && c.x < x0) || (a.x > x1 && b.x > x1 && c.x > x1) || (a.y < y0 && b.y < y0 && c.y < y0) ||
-            (a.y > y1 && b.y > y1 && c.y > y1)) {
+    const float span = std::max(1.0f, dmax - dmin);
+    for (const TownModel::Tri &t : town.tris) {
+        const P corner[3] = {Project(t.v[0], t.v[1], t.v[2]), Project(t.v[3], t.v[4], t.v[5]), Project(t.v[6], t.v[7], t.v[8])};
+        if ((corner[0].x < x0 && corner[1].x < x0 && corner[2].x < x0) || (corner[0].x > x1 && corner[1].x > x1 && corner[2].x > x1) ||
+            (corner[0].y < y0 && corner[1].y < y0 && corner[2].y < y0) || (corner[0].y > y1 && corner[1].y > y1 && corner[2].y > y1)) {
             continue;
         }
         if (cut_y < 1.0e29f && (t.v[1] + t.v[4] + t.v[7]) / 3.0f > town.player[1] + 60.0f / town.unit) {
@@ -1674,92 +1723,74 @@ void DrawTownView(const TownModel &town) {
                 continue;
             }
         }
-        const float depth = (a.depth + b.depth + c.depth) / 3.0f;
-        const int   bin = std::clamp(static_cast<int>((depth - dmin) / std::max(1.0f, dmax - dmin) * (kBins - 1)), 0, kBins - 1);
-        bins[bin].push_back({i, a, b, c});
+        const bool  has_picture = textured && t.texture >= 0 && static_cast<size_t>(t.texture) < pictures.size() && pictures[static_cast<size_t>(t.texture)] != gfx::kNullTexture;
+        const float height = high > low ? (std::min(t.v[1], std::min(t.v[4], t.v[7])) - low) / (high - low) : 0.0f;
+        const float k = t.shade / 255.0f;
+        const float lift = 0.75f + 0.5f * height; // higher ground a little lighter
+        uint8_t     r, g, b;
+        if (has_picture) {
+            r = g = b = t.shade;
+        } else if (t.tinted) {
+            r = static_cast<uint8_t>(t.rgb[0] * k);
+            g = static_cast<uint8_t>(t.rgb[1] * k);
+            b = static_cast<uint8_t>(t.rgb[2] * k);
+        } else if (t.wall) {
+            r = static_cast<uint8_t>(std::min(255.0f, 150.0f * k * lift));
+            g = static_cast<uint8_t>(std::min(255.0f, 120.0f * k * lift));
+            b = static_cast<uint8_t>(std::min(255.0f, 92.0f * k * lift));
+        } else {
+            r = static_cast<uint8_t>(std::min(255.0f, 74.0f * k * lift));
+            g = static_cast<uint8_t>(std::min(255.0f, 142.0f * k * lift));
+            b = static_cast<uint8_t>(std::min(255.0f, 116.0f * k * lift));
+        }
+        float texel_w = 1.0f, texel_h = 1.0f;
+        if (has_picture) {
+            const thor::mapbake::Texture &picture = town.baked->textures[static_cast<size_t>(t.texture)];
+            texel_w = static_cast<float>(picture.width);
+            texel_h = static_cast<float>(picture.height);
+        }
+        auto &out = batch[has_picture ? static_cast<size_t>(t.texture) : pictures.size()];
+        for (int c = 0; c < 3; c++) {
+            gfx::Vertex2D vertex = Logical(corner[c].x, corner[c].y, r, g, b, t.uv[c * 2] * texel_w, t.uv[c * 2 + 1] * texel_h);
+            vertex.z = 0.02f + 0.96f * std::clamp((corner[c].depth - dmin) / span, 0.0f, 1.0f);
+            if (!has_picture) {
+                vertex.z = std::max(0.001f, vertex.z - 0.006f); // plain faces sit just behind a picture at the same place
+            }
+            out.push_back(vertex);
+        }
+    }
+    for (size_t index = 0; index < batches; index++) {
+        if (batch[index].empty() || (index < pictures.size() && translucent[index])) {
+            continue;
+        }
+        gfx::DrawState      state;
+        gfx::TextureBinding binding;
+        state.depth_test = gfx::DepthTest::GEqual;
+        state.depth_write = true;
+        state.scissor = true;
+        state.scissor_rect = view;
+        if (index < pictures.size()) {
+            binding.texture = pictures[index];
+            binding.wrap_u = binding.wrap_v = gfx::Wrap::Repeat;
+            state.alpha_test = true;
+            state.alpha_func = gfx::AlphaFunc::GEqual;
+            state.alpha_ref = 0x20;
+        }
+        gfx::Draw2D(gfx::Primitive::Triangles, batch[index], binding, state);
     }
 
-    // Clip a polygon to the view (Sutherland-Hodgman) and fan it into triangles.
-    std::vector<gfx::Vertex2D> out;
-    auto                       Flush = [&]() {
-        if (!out.empty()) {
-            gfx::DrawState      state;
-            gfx::TextureBinding binding;
-            if (textured) {
-                binding.texture = atlas_texture;
-                state.blend = true;
-            }
-            gfx::Draw2D(gfx::Primitive::Triangles, out, binding, state);
-            out.clear();
+    // The townspeople, where they are now: a cyan marker on a short pole.
+    for (const TownModel::Mark &citizen : town.citizens) {
+        const P foot = Project(citizen.x, citizen.y, citizen.z);
+        const P top = Project(citizen.x, citizen.y + town.pole * 0.6f, citizen.z);
+        if (!TownView().Contains(foot.x, foot.y)) {
+            continue;
         }
-    };
-    auto ClipEdge = [](std::vector<P> &poly, int edge, float limit) {
-        std::vector<P> result;
-        const size_t   n = poly.size();
-        for (size_t i = 0; i < n; i++) {
-            const P   &cur = poly[i];
-            const P   &prev = poly[(i + n - 1) % n];
-            auto       Value = [&](const P &p) { return edge < 2 ? p.x : p.y; };
-            const bool cur_in = (edge % 2 == 0) ? Value(cur) >= limit : Value(cur) <= limit;
-            const bool prev_in = (edge % 2 == 0) ? Value(prev) >= limit : Value(prev) <= limit;
-            if (cur_in != prev_in) {
-                const float k = (limit - Value(prev)) / (Value(cur) - Value(prev));
-                result.push_back({prev.x + (cur.x - prev.x) * k, prev.y + (cur.y - prev.y) * k, 0, prev.u + (cur.u - prev.u) * k, prev.v + (cur.v - prev.v) * k});
-            }
-            if (cur_in) {
-                result.push_back(cur);
-            }
-        }
-        poly = std::move(result);
-    };
-    std::vector<P> poly;
-    float          low = 1e30f, high = -1e30f;
-    for (const TownModel::Tri &t : town.tris) {
-        low = std::min(low, std::min(t.v[1], std::min(t.v[4], t.v[7])));
-        high = std::max(high, std::max(t.v[1], std::max(t.v[4], t.v[7])));
+        Rect({foot.x - 2, std::min(foot.y, top.y), 4, std::fabs(top.y - foot.y)}, 0x70, 0xFF, 0xFF);
+        const Box dot{top.x - 11, top.y - 11, 22, 22};
+        Rect(dot, 0x70, 0xFF, 0xFF);
+        Frame(dot, 3, 0, 0, 0);
     }
-    for (const auto &bin : bins) {
-        for (const Item &item : bin) {
-            const TownModel::Tri &t = town.tris[item.tri];
-            poly.assign({item.a, item.b, item.c});
-            ClipEdge(poly, 0, x0);
-            ClipEdge(poly, 1, x1);
-            ClipEdge(poly, 2, y0);
-            ClipEdge(poly, 3, y1);
-            if (poly.size() < 3) {
-                continue;
-            }
-            const float height = high > low ? (std::min(t.v[1], std::min(t.v[4], t.v[7])) - low) / (high - low) : 0.0f;
-            const float k = t.shade / 255.0f;
-            const float lift = 0.75f + 0.5f * height; // higher ground a little lighter
-            uint8_t     r, g, b;
-            if (t.tinted) {
-                r = static_cast<uint8_t>(t.rgb[0] * k);
-                g = static_cast<uint8_t>(t.rgb[1] * k);
-                b = static_cast<uint8_t>(t.rgb[2] * k);
-            } else if (t.wall) {
-                r = static_cast<uint8_t>(std::min(255.0f, 150.0f * k * lift));
-                g = static_cast<uint8_t>(std::min(255.0f, 120.0f * k * lift));
-                b = static_cast<uint8_t>(std::min(255.0f, 92.0f * k * lift));
-            } else {
-                r = static_cast<uint8_t>(std::min(255.0f, 74.0f * k * lift));
-                g = static_cast<uint8_t>(std::min(255.0f, 142.0f * k * lift));
-                b = static_cast<uint8_t>(std::min(255.0f, 116.0f * k * lift));
-            }
-            if (textured) {
-                r = g = b = t.shade;
-            }
-            for (size_t i = 1; i + 1 < poly.size(); i++) {
-                out.push_back(Logical(poly[0].x, poly[0].y, r, g, b, poly[0].u, poly[0].v));
-                out.push_back(Logical(poly[i].x, poly[i].y, r, g, b, poly[i].u, poly[i].v));
-                out.push_back(Logical(poly[i + 1].x, poly[i + 1].y, r, g, b, poly[i + 1].u, poly[i + 1].v));
-            }
-            if (out.size() > 30000) {
-                Flush();
-            }
-        }
-    }
-    Flush();
 
     // The doors and ladders, with a pole so they stand out over the roofs.
     static int blink = 0;
@@ -1905,6 +1936,12 @@ void DrawMapPage(const Snapshot &now) {
             g_view_live = town.valid;
             if (town.valid) {
                 DrawTownView(town);
+            }
+            if (town.valid) {
+                char count[48];
+                std::snprintf(count, sizeof count, "CITIZENS %d", static_cast<int>(town.citizens.size()));
+                Rect({800, 36, 22, 22}, 0x70, 0xFF, 0xFF);
+                Text(count, 830, 38, 2);
             }
         }
         return;

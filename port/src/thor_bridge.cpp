@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <map>
 
 #include "actionchara.hpp"
@@ -30,6 +31,7 @@
 #include "sysmes.hpp"
 #include "thor_mapbake.hpp"
 #include "userdata.hpp"
+#include "villagermngr.hpp"
 
 // Retail's text-code converter (menucommon.cpp), which the pause menu runs a map's title through.
 void ConvertFontCode(char *source, char *destination);
@@ -507,6 +509,7 @@ void EmitBaked(std::vector<TownModel::Tri> &out, const mapbake::Model &model, co
             tri.v[k * 3 + 2] = p[k][2];
             tri.uv[k * 2] = v.u;
             tri.uv[k * 2 + 1] = v.v;
+            tri.texture = v.texture;
         }
         const float ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2];
         const float bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bz = p[2][2] - p[0][2];
@@ -515,6 +518,10 @@ void EmitBaked(std::vector<TownModel::Tri> &out, const mapbake::Model &model, co
         const float up = length > 1.0e-6f ? std::fabs(ny) / length : 1.0f;
         tri.wall = up < 0.5f;
         tri.shade = static_cast<uint8_t>(std::clamp(150.0f + 105.0f * up, 0.0f, 255.0f));
+        if (tri.texture < 0) {
+            tri.tinted = true; // a face with no picture: plain stone
+            tri.rgb[0] = 0x8A, tri.rgb[1] = 0x80, tri.rgb[2] = 0x70;
+        }
         out.push_back(tri);
     }
 }
@@ -731,6 +738,42 @@ const TownModel &ReadTown() {
             model.player[a] = position[a];
         }
         model.heading = rotation[1];
+    }
+    // The other characters of the scene: the townspeople, where they stand now.
+    model.citizens.clear();
+    for (int i = 0; i < scene->chara_num && i < 128; i++) {
+        if (i == scene->player_chara) {
+            continue;
+        }
+        CCharacter2 *chara = PeekCharacter(scene, i);
+        if (chara == nullptr) {
+            continue;
+        }
+        if (chara->show == 0 || chara->draw_off != 0) {
+            continue; // not drawn: a spare slot or a hidden character
+        }
+        float position[4];
+        chara->GetPosition(position);
+        // Spare slots sit at the origin or far off the map; only those standing on the map are shown.
+        const float margin = 0.05f * std::max(model.max[0] - model.min[0], model.max[2] - model.min[2]);
+        if ((position[0] == 0.0f && position[2] == 0.0f) || position[0] < model.min[0] - margin || position[0] > model.max[0] + margin ||
+            position[2] < model.min[2] - margin || position[2] > model.max[2] + margin) {
+            continue;
+        }
+        TownModel::Mark mark;
+        mark.kind = TownModel::Mark::Citizen;
+        mark.x = position[0];
+        mark.y = position[1];
+        mark.z = position[2];
+        mark.target = std::string(chara->name, strnlen(chara->name, sizeof chara->name));
+        model.citizens.push_back(mark);
+    }
+    {
+        std::string summary;
+        for (const TownModel::Mark &c : model.citizens) {
+            summary += std::format(" [{} {:.0f},{:.0f}]", c.target, c.x, c.z);
+        }
+        CT_LOG_DEBUG_LIMIT(std::chrono::seconds(3), Menu, "thor: {} citizens:{}", model.citizens.size(), summary);
     }
     return model;
 }

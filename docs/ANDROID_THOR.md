@@ -558,3 +558,18 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
 - `FUNC_EVENT_CLOSE_DOOR` ("close_door" in the map script) is a door that only plays the "won't open" motion
   (`editevent.cpp`: the point's event is replaced by a fixed one). The town model no longer marks them. Palm Brinks went
   from about 35 door markers to 7. Doors that are locked by story state rather than by kind are still marked.
+
+## New map renderer, and the townspeople
+- **Renderer:** the 3D map no longer sorts triangles by hand and squeezes every picture into one small atlas. The baker keeps
+  each picture whole (halved to at most 256 a side, with its alpha; `Baked::textures`, `Vertex::texture`, UVs unclamped), the
+  panel makes each into a texture with a mip chain, and `DrawTownView` draws every triangle with the renderer's own depth
+  buffer: `Clear` of depth in the view's rectangle, `DepthTest::GEqual`, depth written, a scissor for the view, one `Draw2D`
+  per picture, `Wrap::Repeat`, alpha test for cut-out texels. Nearest surface wins whatever the order, so nothing flickers as
+  the view turns or the player moves (two frames taken a second apart are byte-identical), repeating textures are right
+  (the old atlas clamped UVs to 0..1), and mips stop the shimmer when zoomed out.
+- Pure-black shadow pictures (average colour under 24) are not drawn: they were the black patches over the streets.
+  Faces with no picture (position-only helper hulls) are still left out.
+- **Townspeople:** `TownModel::citizens` is refreshed at every `ReadTown()`: every scene character except the player's slot
+  that is shown (`CObject::show`, `draw_off`) and standing on the map (spare slots sit at the origin or far off). Drawn as
+  cyan markers on short poles, with "CITIZENS n" beside the title. Palm Brinks: 6, and they move as the game moves them.
+  The characters carry no names the panel can use (`CCharacter2::name` is empty for most), so there are no labels yet.

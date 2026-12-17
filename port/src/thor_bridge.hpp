@@ -123,7 +123,8 @@ struct TownModel {
         bool    wall;           // a steep surface
         bool    tinted = false; // uses rgb instead of the town colours
         uint8_t rgb[3] = {};
-        float   uv[6] = {}; // when the model is baked: the atlas coordinates (0..1) of each corner
+        float   uv[6] = {};   // when the model is baked: the texture coordinates of each corner (past 1, the picture repeats)
+        int     texture = -1; // and the picture, an index into baked->textures
     };
 
     struct Mark {
@@ -134,7 +135,8 @@ struct TownModel {
             Monster,
             Treasure,
             Circle,
-            Geostone
+            Geostone,
+            Citizen
         };
 
         Kind        kind = Event;
@@ -147,7 +149,8 @@ struct TownModel {
     float             min[3] = {}, max[3] = {};
     std::vector<Tri>  tris;
     std::vector<Mark> marks;
-    // Once the map's baked model is ready its textured triangles replace the collision ones, drawn from this atlas.
+    std::vector<Mark> citizens; // the townspeople, where they are now (refreshed at every call)
+    // Once the map's baked model is ready its textured triangles replace the collision ones, drawn from its pictures.
     std::shared_ptr<const mapbake::Baked> baked;
     size_t                                fixed_tris = 0; // the triangles that never move; the rest are the turning pieces'
     float                                 player[3] = {};

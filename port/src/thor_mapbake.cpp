@@ -400,36 +400,6 @@ struct Gltf {
     }
 };
 
-// Shrinks an RGBA picture to tile x tile by averaging the source texels each one covers.
-void Shrink(const std::vector<uint8_t> &src, uint32_t w, uint32_t h, uint32_t tile, uint8_t *dest, uint32_t dest_stride) {
-    for (uint32_t ty = 0; ty < tile; ty++) {
-        for (uint32_t tx = 0; tx < tile; tx++) {
-            const uint32_t x0 = tx * w / tile, x1 = std::max(x0 + 1, (tx + 1) * w / tile);
-            const uint32_t y0 = ty * h / tile, y1 = std::max(y0 + 1, (ty + 1) * h / tile);
-            uint32_t       sum[4] = {0, 0, 0, 0}, n = 0, opaque = 0;
-            for (uint32_t y = y0; y < y1 && y < h; y++) {
-                for (uint32_t x = x0; x < x1 && x < w; x++) {
-                    const uint8_t *p = &src[(static_cast<size_t>(y) * w + x) * 4];
-                    if (p[3] > 20) { // texels with alpha are the picture's holes; leave them out of the colour
-                        sum[0] += p[0], sum[1] += p[1], sum[2] += p[2];
-                        opaque++;
-                    }
-                    n++;
-                }
-            }
-            uint8_t *d = dest + (static_cast<size_t>(ty) * dest_stride + tx) * 4;
-            if (opaque * 2 < n || opaque == 0) {
-                d[0] = d[1] = d[2] = d[3] = 0;
-            } else {
-                d[0] = static_cast<uint8_t>(sum[0] / opaque);
-                d[1] = static_cast<uint8_t>(sum[1] / opaque);
-                d[2] = static_cast<uint8_t>(sum[2] / opaque);
-                d[3] = 255;
-            }
-        }
-    }
-}
-
 std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     Files files;
     if (!files.Build()) {
@@ -602,48 +572,48 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
         }
     }
 
-    uint32_t tile = 16, row = 32;
-    for (const auto &option : {
-             std::pair<uint32_t, uint32_t>{64, 8 },
-             {32, 16},
-             {16, 32}
-    }) {
-        if (textures.size() <= option.second * option.second) {
-            tile = option.first;
-            row = option.second;
-            break;
-        }
-    }
-    baked->atlas_size = tile * row;
-    baked->atlas.assign(static_cast<size_t>(baked->atlas_size) * baked->atlas_size * 4, 0);
-    for (size_t i = 0; i < textures.size() && i < static_cast<size_t>(row) * row; i++) {
+    // Each picture is kept whole (halved down to at most 256 a side) with its alpha, for the panel to repeat and filter.
+    baked->textures.resize(textures.size());
+    for (size_t i = 0; i < textures.size(); i++) {
         std::vector<uint8_t> png, rgba;
         uint32_t             w = 0, h = 0;
         std::string          error;
         if (!files.Read(textures[i], png) || !datapacks::DecodePng(png, w, h, rgba, error) || w == 0 || h == 0) {
             continue;
         }
-        const uint32_t ox = static_cast<uint32_t>(i % row) * tile, oy = static_cast<uint32_t>(i / row) * tile;
-        Shrink(rgba, w, h, tile, baked->atlas.data() + (static_cast<size_t>(oy) * baked->atlas_size + ox) * 4, baked->atlas_size);
+        while (w > 256 || h > 256) {
+            const uint32_t       nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
+            std::vector<uint8_t> half(static_cast<size_t>(nw) * nh * 4);
+            for (uint32_t y = 0; y < nh; y++) {
+                for (uint32_t x = 0; x < nw; x++) {
+                    for (int c = 0; c < 4; c++) {
+                        const uint32_t x1 = std::min(w - 1, x * 2 + 1), y1 = std::min(h - 1, y * 2 + 1);
+                        const uint32_t sum = rgba[(static_cast<size_t>(y * 2) * w + x * 2) * 4 + c] + rgba[(static_cast<size_t>(y * 2) * w + x1) * 4 + c] +
+                                             rgba[(static_cast<size_t>(y1) * w + x * 2) * 4 + c] + rgba[(static_cast<size_t>(y1) * w + x1) * 4 + c];
+                        half[(static_cast<size_t>(y) * nw + x) * 4 + c] = static_cast<uint8_t>(sum / 4);
+                    }
+                }
+            }
+            rgba.swap(half);
+            w = nw;
+            h = nh;
+        }
+        baked->textures[i].width = w;
+        baked->textures[i].height = h;
+        baked->textures[i].rgba = std::move(rgba);
     }
-    const float size = static_cast<float>(baked->atlas_size);
     baked->models.resize(raw.size());
     for (size_t i = 0; i < raw.size(); i++) {
         for (const RawTri &t : raw[i].tris) {
-            if (t.texture < 0 || static_cast<size_t>(t.texture) >= static_cast<size_t>(row) * row) {
-                continue; // no picture to show
+            if (t.texture < 0 || static_cast<size_t>(t.texture) >= baked->textures.size() || baked->textures[static_cast<size_t>(t.texture)].width == 0) {
+                continue; // no picture to show (collision hulls and helper planes)
             }
             for (int k = 0; k < 3; k++) {
                 Vertex v;
                 v.x = t.pos[k][0], v.y = t.pos[k][1], v.z = t.pos[k][2];
-                if (t.texture >= 0 && static_cast<size_t>(t.texture) < static_cast<size_t>(row) * row) {
-                    const float u = std::clamp(t.uv[k][0], 0.0f, 1.0f) * 0.96f + 0.02f;
-                    const float w = std::clamp(t.uv[k][1], 0.0f, 1.0f) * 0.96f + 0.02f;
-                    v.u = (static_cast<float>(t.texture % static_cast<int>(row)) * static_cast<float>(tile) + u * static_cast<float>(tile)) / size;
-                    v.v = (static_cast<float>(t.texture / static_cast<int>(row)) * static_cast<float>(tile) + w * static_cast<float>(tile)) / size;
-                } else {
-                    v.u = v.v = 0.0f; // texel 0 of the atlas: transparent, so an untextured face is left out
-                }
+                v.u = t.uv[k][0];
+                v.v = t.uv[k][1];
+                v.texture = t.texture;
                 baked->models[i].verts.push_back(v);
             }
         }
