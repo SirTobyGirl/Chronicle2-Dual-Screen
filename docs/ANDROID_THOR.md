@@ -605,3 +605,6 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   loaded slot's name into a bake key ("m01+m05"); `mapbake::Get` bakes each and merges them (`BakeMaps`: model, texture,
   part and spinner indices offset, placements unchanged, the scene files share the world's coordinates). Verified on the Thor:
   in the park the map shows the park's ground, lake, pier, spire and its townspeople; the log reads "scene maps m01+m05".
+- Stitched up front: the town loop (editloop.cpp, the sub-map loads) streams m02..m05 (map numbers 11..14) off m01, so
+  for m01 the map bakes m01+m02+m03+m04+m05 at once and the whole of Palm Brinks is one map from the start. Any other area
+  a town streams in is kept once seen (it stays after the game lets it go). Long area titles drop to size 3.

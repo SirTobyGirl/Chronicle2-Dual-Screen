@@ -6,6 +6,7 @@
 #include <cstring>
 #include <format>
 #include <map>
+#include <set>
 
 #include "actionchara.hpp"
 #include "automap.hpp"
@@ -726,12 +727,27 @@ const TownModel &ReadTown() {
     // The baked, textured model replaces the collision triangles once the worker thread has made it.
     // Every map the scene holds: a town streams its next area (a park, a square) into another slot as the player nears it,
     // without making it the active map.
-    std::string bake_key = model.name;
+    // The game lets an area go again once the player has walked out of it; the map keeps every area seen while in this town.
+    static std::string           seen_for;
+    static std::set<std::string> seen;
+    if (seen_for != model.name) {
+        seen_for = model.name;
+        seen.clear();
+        // Palm Brinks streams four areas off its main map as the player walks up to them (the town loop's sub-map loads:
+        // m02 to m05, map numbers 11 to 14): the map has them all from the start, as one town.
+        if (model.name == "m01") {
+            seen = {"m02", "m03", "m04", "m05"};
+        }
+    }
     for (int m = 0; m < scene->map_num && m < 4; m++) {
         const char *other = m != scene->active_map && PeekMap(scene, m) != nullptr ? PeekMapName(scene, m) : nullptr;
-        if (other != nullptr && other[0] != '\0') {
-            bake_key += std::string("+") + other;
+        if (other != nullptr && other[0] != '\0' && model.name != other) {
+            seen.insert(other);
         }
+    }
+    std::string bake_key = model.name;
+    for (const std::string &other : seen) {
+        bake_key += "+" + other;
     }
     static std::string logged_key;
     if (bake_key != logged_key) {

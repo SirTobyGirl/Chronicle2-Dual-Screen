@@ -2010,7 +2010,7 @@ void DrawMapPage(const Snapshot &now) {
             }
             std::snprintf(line, sizeof line, "%.34s", title.c_str());
             Text("AREA", 40, 24, 4);
-            Text(line, 260, 24, 4);
+            Text(line, 260, title.size() > 18 ? 30 : 24, title.size() > 18 ? 3 : 4); // a long name must clear the citizens' count
             g_view_live = town.valid;
             if (town.valid) {
                 DrawTownView(town);
