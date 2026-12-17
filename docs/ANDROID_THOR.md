@@ -592,9 +592,16 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   there is (218 shown, 1 hidden, same as the live `place_parts`), and the black patches stay black with hidden placements, plain
   faces and black pictures all drawn. They are most likely the other area maps (m02..m08) streamed in at the gates.
 
-## Palm Brinks black areas: checked, nothing is there
+## Palm Brinks black areas (first look; wrong, see below)
 - `CMap::GetPoly` over the whole map gives 1632 collision polygons, all of them already in the parts' collision (the same
   1632, x -3702..2744, z -943..2214): the game has no walkable surface in the black regions of the loaded map. The map file
   holds 219 placements, all baked (the pack's three unused models are not placements), and the collision floor drawn
   underneath fills only the river and one small patch. So the black is void between the town and the ring of cliff wall, not
   geometry the baker missed; the other areas (Channel Entrance and so on) are separate maps reached through doors and exits.
+
+## Palm Brinks black areas: streamed maps
+- The black areas are other maps the town streams into a second scene map slot as the player walks towards them, without
+  making them the active map: m04 (seen on the way through town) and m05, Palm Brinks Park. `ReadTown()` now joins every
+  loaded slot's name into a bake key ("m01+m05"); `mapbake::Get` bakes each and merges them (`BakeMaps`: model, texture,
+  part and spinner indices offset, placements unchanged, the scene files share the world's coordinates). Verified on the Thor:
+  in the park the map shows the park's ground, lake, pier, spire and its townspeople; the log reads "scene maps m01+m05".

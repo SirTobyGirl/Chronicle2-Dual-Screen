@@ -661,6 +661,54 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     return baked;
 }
 
+// Several maps the scene holds at once (a town streams its next area in beside it): one model of them all. The scene files
+// share the world's coordinates, so their placements go together unchanged; only the indices move.
+std::shared_ptr<const Baked> BakeMaps(const std::string &names) {
+    auto   merged = std::make_shared<Baked>();
+    size_t start = 0;
+    while (start <= names.size()) {
+        const size_t      end = std::min(names.find('+', start), names.size());
+        const std::string name = names.substr(start, end - start);
+        start = end + 1;
+        if (name.empty()) {
+            continue;
+        }
+        const std::shared_ptr<const Baked> one = BakeMap(name);
+        if (!one) {
+            continue;
+        }
+        const int models = static_cast<int>(merged->models.size());
+        const int textures = static_cast<int>(merged->textures.size());
+        const int parts = static_cast<int>(merged->parts.size());
+        const int spinners = static_cast<int>(merged->spinners.size());
+        for (Model model : one->models) {
+            for (Vertex &v : model.verts) {
+                v.texture = v.texture >= 0 ? v.texture + textures : -1;
+            }
+            merged->models.push_back(std::move(model));
+        }
+        merged->textures.insert(merged->textures.end(), one->textures.begin(), one->textures.end());
+        for (Part part : one->parts) {
+            for (Instance &instance : part.instances) {
+                instance.model += models;
+                instance.spinner = instance.spinner >= 0 ? instance.spinner + spinners : -1;
+            }
+            merged->parts.push_back(std::move(part));
+        }
+        merged->spinners.insert(merged->spinners.end(), one->spinners.begin(), one->spinners.end());
+        for (Placement placement : one->placements) {
+            placement.part += parts;
+            merged->placements.push_back(placement);
+        }
+        merged->marks.insert(merged->marks.end(), one->marks.begin(), one->marks.end());
+        merged->map += merged->map.empty() ? name : "+" + name;
+    }
+    if (merged->models.empty()) {
+        return nullptr;
+    }
+    return merged;
+}
+
 struct State {
     bool                         started = false;
     std::shared_ptr<const Baked> result;
@@ -679,7 +727,7 @@ std::shared_ptr<const Baked> Get(const std::string &map) {
         std::thread([map] {
             std::shared_ptr<const Baked> made;
             try {
-                made = BakeMap(map);
+                made = map.find('+') == std::string::npos ? BakeMap(map) : BakeMaps(map);
             } catch (const std::exception &e) {
                 CT_LOG_WARN(Menu, "thor: baking map {} failed: {}", map, e.what());
             }

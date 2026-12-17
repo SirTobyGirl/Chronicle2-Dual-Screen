@@ -724,7 +724,21 @@ const TownModel &ReadTown() {
         CT_LOG_INFO(Menu, "thor: town model of {}: {} triangles, {} marks", model.name, model.tris.size(), model.marks.size());
     }
     // The baked, textured model replaces the collision triangles once the worker thread has made it.
-    if (const auto baked = mapbake::Get(model.name); baked && !baked->placements.empty()) {
+    // Every map the scene holds: a town streams its next area (a park, a square) into another slot as the player nears it,
+    // without making it the active map.
+    std::string bake_key = model.name;
+    for (int m = 0; m < scene->map_num && m < 4; m++) {
+        const char *other = m != scene->active_map && PeekMap(scene, m) != nullptr ? PeekMapName(scene, m) : nullptr;
+        if (other != nullptr && other[0] != '\0') {
+            bake_key += std::string("+") + other;
+        }
+    }
+    static std::string logged_key;
+    if (bake_key != logged_key) {
+        logged_key = bake_key;
+        CT_LOG_INFO(Menu, "thor: scene maps {}", bake_key);
+    }
+    if (const auto baked = mapbake::Get(bake_key); baked && !baked->placements.empty()) {
         if (model.baked != baked) {
             ApplyBaked(model, baked);
         }
