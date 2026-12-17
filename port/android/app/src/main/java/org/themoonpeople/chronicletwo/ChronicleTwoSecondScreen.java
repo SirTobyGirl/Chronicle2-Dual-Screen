@@ -87,10 +87,31 @@ final class ChronicleTwoSecondScreen implements DisplayManager.DisplayListener, 
                     // own window whenever the lower screen is touched (CLAUDE.md constraint 5).
                     getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                    final boolean[] pinchState = new boolean[1];
                     SurfaceView view = new SurfaceView(getContext());
                     view.setOnTouchListener((v, event) -> {
                         // One finger drives the panel. The window is not focusable, so this never moves the game's input.
                         int action = event.getActionMasked();
+                        // Two fingers pinch (zoom) and drag (move) the map: 10 distance apart, 11 midpoint, 12 lifted.
+                        if (action == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2) {
+                            ChronicleTwoActivity.nativeSecondTouch(MotionEvent.ACTION_CANCEL, event.getX(0), event.getY(0), v.getWidth(), v.getHeight());
+                            pinchState[0] = true;
+                        }
+                        if (pinchState[0]) {
+                            if (event.getPointerCount() >= 2 && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_POINTER_DOWN)) {
+                                float dx = event.getX(0) - event.getX(1);
+                                float dy = event.getY(0) - event.getY(1);
+                                ChronicleTwoActivity.nativeSecondTouch(10, (float) Math.hypot(dx, dy), 0, v.getWidth(), v.getHeight());
+                                ChronicleTwoActivity.nativeSecondTouch(11, (event.getX(0) + event.getX(1)) / 2, (event.getY(0) + event.getY(1)) / 2,
+                                        v.getWidth(), v.getHeight());
+                            } else if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                                ChronicleTwoActivity.nativeSecondTouch(12, 0, 0, v.getWidth(), v.getHeight());
+                                if (action != MotionEvent.ACTION_POINTER_UP) {
+                                    pinchState[0] = false;
+                                }
+                            }
+                            return true; // the fingers belong to the pinch until all are up
+                        }
                         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP
                                 || action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_CANCEL) {
                             ChronicleTwoActivity.nativeSecondTouch(action, event.getX(), event.getY(), v.getWidth(), v.getHeight());

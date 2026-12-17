@@ -579,3 +579,15 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   game holds no readable names for any, so the markers cannot be labelled from the CSV. Instead the CITIZENS label opens a
   roster over the map: `scripts/data/dark_cloud_2_npcs.csv` -> `scripts/gen_npc_hints.py` -> `port/src/thor_npc_hints.cpp`
   (`NpcRow`), listing the people of the area named by the game's area title, with their usual spot. Cyan square = can join.
+
+## Named townspeople, pinch and pan
+- The game names its townspeople: scene character slots 8..63 hold them and `scene->chara[i].chara_no` through `GetNPCName`
+  gives the name (the one ClsMes::StepNpcName floats over them: Giles, Fournet, Magenne, Cocos in Palm Brinks). Markers carry
+  that name. The CSV is only the recruit list (they are different people), so it stays as the "who is here" roster.
+  Slots 122/123 are spare characters parked far off the map and are skipped.
+- Two fingers: the Java touch listener sends 10 (distance apart), 11 (midpoint), 12 (lifted) while two pointers are down and
+  cancels the one-finger gesture; the panel zooms by the change in distance and moves the view by the midpoint's travel
+  (`g_view_pan_*`, RESET clears it). One finger still turns the view.
+- The black areas of Palm Brinks are not drawn because m01 has no geometry there: the scene file's 219 placements are all
+  there is (218 shown, 1 hidden, same as the live `place_parts`), and the black patches stay black with hidden placements, plain
+  faces and black pictures all drawn. They are most likely the other area maps (m02..m08) streamed in at the gates.

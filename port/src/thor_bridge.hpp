@@ -139,6 +139,7 @@ struct TownModel {
             Citizen
         };
 
+        int         slot = -1; // scene character slot of a citizen
         Kind        kind = Event;
         float       x = 0, y = 0, z = 0;
         std::string target; // where a door leads, when the point names it

@@ -920,6 +920,11 @@ bool g_view_baked = false; // the view on show is a baked map
 float g_view_yaw = 0.0f;
 float g_view_pitch = 1.0f; // from the horizontal; pi/2 looks straight down
 float g_view_zoom = 2.0f;
+float g_view_pan_x = 0.0f; // the view moved by two fingers, in design units
+float g_view_pan_y = 0.0f;
+float g_pinch_span = 0.0f; // two fingers are down: their distance apart, as last seen (0: not pinching)
+float g_pinch_x = 0.0f, g_pinch_y = 0.0f;
+bool  g_pinch_pan = false;
 bool  g_npc_list = false;  // the roster of the area's townspeople is open over the map
 bool  g_view_live = false; // the town view was drawn this frame, so it takes touches
 bool  g_view_active = false;
@@ -970,6 +975,7 @@ bool TownTouch(int action, float x, float y) {
             g_view_yaw = 0.0f;
             g_view_pitch = 1.0f;
             g_view_zoom = 2.0f;
+            g_view_pan_x = g_view_pan_y = 0.0f;
         }
     }
     g_view_active = false;
@@ -992,6 +998,25 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         }
         float x = 0, y = 0;
         ToDesign(event, x, y);
+        // Two fingers on the map (from the Java side): 10 their distance apart (x), 11 their midpoint, 12 they lifted.
+        if (event.action >= 10) {
+            if (event.action == 10 && g_view_live) {
+                if (g_pinch_span > 1.0f && event.x > 1.0f) {
+                    g_view_zoom = std::clamp(g_view_zoom * event.x / g_pinch_span, 0.7f, 12.0f);
+                }
+                g_pinch_span = event.x;
+            } else if (event.action == 11 && g_view_live) {
+                if (g_pinch_pan) {
+                    g_view_pan_x = std::clamp(g_view_pan_x + x - g_pinch_x, -1200.0f, 1200.0f);
+                    g_view_pan_y = std::clamp(g_view_pan_y + y - g_pinch_y, -900.0f, 900.0f);
+                }
+                g_pinch_x = x, g_pinch_y = y, g_pinch_pan = true;
+            } else if (event.action == 12) {
+                g_pinch_span = 0.0f;
+                g_pinch_pan = false;
+            }
+            continue;
+        }
         if (event.action == 0) {
             g_finger = true;
             g_finger_moved = false;
@@ -1687,8 +1712,8 @@ void DrawTownView(const TownModel &town) {
     const float cp = std::cos(pitch), sp = std::sin(pitch);
     const float extent = std::max(1.0f, std::max(town.max[0] - town.min[0], town.max[2] - town.min[2]));
     const float scale = std::min(TownView().w, TownView().h) / extent * g_view_zoom;
-    const float ox = TownView().x + TownView().w / 2;
-    const float oy = TownView().y + TownView().h / 2;
+    const float ox = TownView().x + TownView().w / 2 + g_view_pan_x;
+    const float oy = TownView().y + TownView().h / 2 + g_view_pan_y;
 
     struct P {
         float x, y, depth;
@@ -1836,6 +1861,13 @@ void DrawTownView(const TownModel &town) {
         const Box dot{top.x - 11, top.y - 11, 22, 22};
         Rect(dot, 0x70, 0xFF, 0xFF);
         Frame(dot, 3, 0, 0, 0);
+        if (!citizen.target.empty()) {
+            std::string label = citizen.target;
+            for (char &c : label) {
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            Text(label.c_str(), dot.x + 28, dot.y - 2, 2);
+        }
     }
 
     // The doors and ladders, with a pole so they stand out over the roofs.
@@ -1988,7 +2020,7 @@ void DrawMapPage(const Snapshot &now) {
                 std::snprintf(count, sizeof count, "CITIZENS %d", static_cast<int>(town.citizens.size()));
                 Rect({800, 36, 22, 22}, 0x70, 0xFF, 0xFF);
                 Text(count, 830, 38, 2);
-                Text(g_npc_list ? "TAP TO CLOSE" : "WHO IS HERE", 960, 38, 2);
+                Text(g_npc_list ? "TAP TO CLOSE" : "WHO IS HERE", 990, 38, 2);
                 if (g_npc_list) {
                     DrawNpcRoster();
                 }

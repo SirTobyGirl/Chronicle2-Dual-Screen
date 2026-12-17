@@ -26,6 +26,7 @@
 #include "menusys.hpp"
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
+#include "npccfg.hpp"
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
 #include "sysmes.hpp"
@@ -741,7 +742,7 @@ const TownModel &ReadTown() {
     }
     // The other characters of the scene: the townspeople, where they stand now.
     model.citizens.clear();
-    for (int i = 0; i < scene->chara_num && i < 128; i++) {
+    for (int i = 8; i < scene->chara_num && i < 64; i++) { // slots 8..63 are the townspeople (ClsMes::StepNpcName)
         if (i == scene->player_chara) {
             continue;
         }
@@ -762,18 +763,15 @@ const TownModel &ReadTown() {
         }
         TownModel::Mark mark;
         mark.kind = TownModel::Mark::Citizen;
+        mark.slot = i;
         mark.x = position[0];
         mark.y = position[1];
         mark.z = position[2];
-        mark.target = std::string(chara->name, strnlen(chara->name, sizeof chara->name));
+        // The game names its townspeople (the names it floats over them): the slot's character number.
+        const char *given = GetNPCName(scene->chara[i].chara_no);
+        mark.target = given != nullptr ? given : "";
         model.citizens.push_back(mark);
-    }
-    {
-        std::string summary;
-        for (const TownModel::Mark &c : model.citizens) {
-            summary += std::format(" [{} {:.0f},{:.0f}]", c.target, c.x, c.z);
-        }
-        CT_LOG_DEBUG_LIMIT(std::chrono::seconds(3), Menu, "thor: {} citizens:{}", model.citizens.size(), summary);
+        mark.slot = i;
     }
     return model;
 }
