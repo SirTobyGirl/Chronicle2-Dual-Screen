@@ -65,7 +65,12 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 
 ## Map tab
 
-- **Dungeons:** the floor's auto-map drawn on the lower screen, with the game's symbols.
+- **Dungeons:** the floor shown as the same **textured 3D map**, built from the game's own floor pieces and drawn only over
+  rooms you have explored (all of it with the floor's map item). A FLAT button switches to the plain auto-map grid, which is
+  also the fallback while the 3D model is baking.
+- **Medal strip (dungeons):** a row under the floor title with three cells: the *clear in time* medal (countdown against the
+  target, green, amber under 30 s, red once missed), the floor's *condition* medal (for example "SWORD ONLY", "NO HEALING",
+  "ON TRACK" or "BROKEN"), and the number of enemies left. A gold frame marks a medal you already hold.
 - **Towns and areas:** a **textured 3D map** baked on the device from the game's own models and textures (for example Palm
   Brinks and Channel Entrance). Drag to turn, plus and minus zoom, a reset button, the player's arrow and door and ladder
   markers.
@@ -81,6 +86,7 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 - **Build Up options** listed as READY, STATS or ENEMIES, following the game's own rule (each attribute at least 90 % of the
   target weapon's starting values). The BUILD UP button calls the game's own routine.
 - **Synthspheres are sorted** by how much each one closes the gap to the chosen build-up, each marked with the stat it helps.
+- **Build Up preview:** for each option, a "THEN" line shows which weapons that build-up leads on to.
 - Spectrumizing goes through the game's own logic. Equip and repair actions are not confirmed in this list; check the dev
   log before relying on them.
 
@@ -95,6 +101,9 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 - **Tap an idea for its written hint:** where the community list says to find it, the area, and a warning when it can be lost
   for good. 148 of the 156 ideas in the list match the game's own names; the rest show the direction only.
 
+- **Missable-photo and scoop alerts:** in a room or area where the community list marks an idea or scoop that can be lost for
+  good, a banner ("2 MISSABLE PHOTOS HERE") opens a popup naming each one and how to get it.
+
 ## Fixed on the way
 
 - Game abort in `CheckInventItem` (arm64): a stack buffer needed 16-byte alignment. This is an upstream bug.
@@ -106,7 +115,6 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 ## Not built yet
 
 - **Party tab:** Max / Monica switching with a live character plate (respecting floor seals).
-- **Dungeon floors on the baked 3D map** (the baker already handles the room kits; the live placement is not wired).
 - Friendly area names (the Map title still shows the raw map name such as `D01E01`).
 - Equip / Repair / Status in the item menu; throwable items (bombs) through the action state machine.
 - Ridepod parts, monster transformation badges, NTSC-U support.
@@ -118,8 +126,8 @@ Out of scope: camera, inventions building, Georama editor, Spheda HUD and Finny 
 ## Verified and not yet verified on the Thor
 
 Verified on device: extended view, tab bar and pages, items drag and drop and use, map (dungeon and town textured view,
-roof cut-away, spinners), weapons page, inventions list with hints and the filter, hint cards, save sync with a local
+roof cut-away, spinners), weapons page, dungeon 3D map, medal strip layout, missable-photo alerts, inventions list with hints and the filter, hint cards, save sync with a local
 folder, Turnip driver, controller layout.
 
-Not yet seen working: the weapon detail and Build Up with a real build-up weapon, the item tap menu with a populated bag,
+Not yet seen working: the medal countdown running down in a real play session, the Build Up preview, the weapon detail and Build Up with a real build-up weapon, the item tap menu with a populated bag,
 the green tick on an idea already in the book, inventions in dungeon rooms.
