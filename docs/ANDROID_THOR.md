@@ -573,3 +573,9 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   that is shown (`CObject::show`, `draw_off`) and standing on the map (spare slots sit at the origin or far off). Drawn as
   cyan markers on short poles, with "CITIZENS n" beside the title. Palm Brinks: 6, and they move as the game moves them.
   The characters carry no names the panel can use (`CCharacter2::name` is empty for most), so there are no labels yet.
+
+## Who is here (townspeople roster)
+- Only one of Palm Brinks' six citizens is in the villager manager (model code `p01_19a`); the rest are event-placed, and the
+  game holds no readable names for any, so the markers cannot be labelled from the CSV. Instead the CITIZENS label opens a
+  roster over the map: `scripts/data/dark_cloud_2_npcs.csv` -> `scripts/gen_npc_hints.py` -> `port/src/thor_npc_hints.cpp`
+  (`NpcRow`), listing the people of the area named by the game's area title, with their usual spot. Cyan square = can join.

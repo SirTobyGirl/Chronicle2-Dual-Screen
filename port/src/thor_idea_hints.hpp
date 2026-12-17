@@ -12,6 +12,17 @@ struct IdeaHintRow {
     const char *text;
 };
 
+// One townsperson of the community's list: where to find them, and whether they can join the town's cast.
+struct NpcRow {
+    const char *name;
+    const char *area;
+    const char *where;
+    const char *chapter;
+    bool        recruitable;
+};
+
+const std::span<const NpcRow> NpcRows();
+
 // A photo worth a warning: a scoop (a photo of an enemy or moment) or an idea that can be lost for good.
 struct AlertRow {
     const char *name;

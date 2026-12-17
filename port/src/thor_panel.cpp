@@ -920,6 +920,7 @@ bool g_view_baked = false; // the view on show is a baked map
 float g_view_yaw = 0.0f;
 float g_view_pitch = 1.0f; // from the horizontal; pi/2 looks straight down
 float g_view_zoom = 2.0f;
+bool  g_npc_list = false;  // the roster of the area's townspeople is open over the map
 bool  g_view_live = false; // the town view was drawn this frame, so it takes touches
 bool  g_view_active = false;
 bool  g_view_drag = false;
@@ -929,6 +930,10 @@ bool TownTouch(int action, float x, float y) {
     if (action == 0) {
         if (!g_view_live || TabAt(x, y) >= 0 || y >= kBar.y) {
             return false;
+        }
+        if (Box{790, 26, 420, 44}.Contains(x, y)) {
+            g_npc_list = !g_npc_list;
+            return true;
         }
         g_view_active = true;
         g_view_drag = false;
@@ -1554,6 +1559,47 @@ void DrawItemsPage(const Snapshot &now) {
 void DrawButton(const Box &box, const char *label, bool enabled);
 
 // Draws the town model into TownView(). All in design units, then through the same mapping as the rectangles.
+// The community's list of the area's townspeople, over the map: the game's own characters carry no readable names, so these
+// are listed rather than pinned. An area's rows are those whose area begins with the title's first word pair.
+void DrawNpcRoster() {
+    const std::string title = thor::AreaTitle();
+    std::string       key = title;
+    for (char &c : key) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    Plate({24, 100, 1190, 800}, kGoldDim, 230);
+    float y = 112;
+    for (const thor::NpcRow &row : thor::NpcRows()) {
+        std::string area = row.area;
+        for (char &c : area) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        const size_t      split = area.find(" - ");
+        const std::string base = area.substr(0, split);
+        if (key.empty() || area.find(key) == std::string::npos) {
+            if (base != key) {
+                continue;
+            }
+        }
+        std::string line = std::string(row.name) + ": " + row.where;
+        for (char &c : line) {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        if (line.size() > 84) {
+            line = line.substr(0, 81) + "...";
+        }
+        Rect({40, y + 4, 12, 12}, row.recruitable ? 0x70 : 0x90, row.recruitable ? 0xFF : 0x90, row.recruitable ? 0xFF : 0x90);
+        Text(line.c_str(), 62, y, 2);
+        y += 26;
+        if (y > 870) {
+            break;
+        }
+    }
+    if (y == 112) {
+        Text("NO LISTED PEOPLE FOR THIS AREA", 40, 120, 2);
+    }
+}
+
 void DrawTownView(const TownModel &town) {
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
@@ -1942,6 +1988,10 @@ void DrawMapPage(const Snapshot &now) {
                 std::snprintf(count, sizeof count, "CITIZENS %d", static_cast<int>(town.citizens.size()));
                 Rect({800, 36, 22, 22}, 0x70, 0xFF, 0xFF);
                 Text(count, 830, 38, 2);
+                Text(g_npc_list ? "TAP TO CLOSE" : "WHO IS HERE", 960, 38, 2);
+                if (g_npc_list) {
+                    DrawNpcRoster();
+                }
             }
         }
         return;
