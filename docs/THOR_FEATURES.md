@@ -71,12 +71,22 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 - **Medal strip (dungeons):** a row under the floor title with three cells: the *clear in time* medal (countdown against the
   target, green, amber under 30 s, red once missed), the floor's *condition* medal (for example "SWORD ONLY", "NO HEALING",
   "ON TRACK" or "BROKEN"), and the number of enemies left. A gold frame marks a medal you already hold.
-- **Towns and areas:** a **textured 3D map** baked on the device from the game's own models and textures (for example Palm
+- **Towns and areas:** titled with the game's own area name (for example "Palm Brinks"), and a **textured 3D map** baked on the device from the game's own models and textures (for example Palm
   Brinks and Channel Entrance). Drag to turn, plus and minus zoom, a reset button, the player's arrow and door and ladder
-  markers.
+  markers. Doors that never open (decorative ones) are not marked.
 - **Roof cut-away:** under a roof the view cuts it away so interiors show (ROOF CUT / ROOF ON button).
 - **Spinners:** scene-animated parts such as the Channel Entrance water wheels turn at the game's own rate.
 - Baking runs on a worker thread, so the map appears a moment after the area loads and never stalls the game.
+
+## Party tab (dungeons)
+
+- Cards for **Max** and **Monica** with HP and both weapons each (icon, name, WHP and ABS gauges), including the one you are
+  not playing.
+- **SWITCH** changes character in one tap, through the game's own quick change (the same as the left stick button). The
+  button shows the game's reason when it is refused: not in the party yet, not on this floor, down, cannot move, wait.
+- **RIDEPOD** (Max) and **MONSTER** (Monica) enter the second form through the right stick button's routine; the button
+  becomes LEAVE RIDEPOD / LEAVE MONSTER while in it. The character switch is blocked while in a form, as in the game.
+- Not in towns yet.
 
 ## Weapons tab
 
@@ -114,8 +124,7 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 
 ## Not built yet
 
-- **Party tab:** Max / Monica switching with a live character plate (respecting floor seals).
-- Friendly area names (the Map title still shows the raw map name such as `D01E01`).
+- Party tab in towns (the game's town quick change).
 - Equip / Repair / Status in the item menu; throwable items (bombs) through the action state machine.
 - Ridepod parts, monster transformation badges, NTSC-U support.
 - Cocoon launcher gray bar (true immersive fullscreen from third-party frontends) still needs checking.
@@ -125,9 +134,9 @@ Out of scope: camera, inventions building, Georama editor, Spheda HUD and Finny 
 
 ## Verified and not yet verified on the Thor
 
-Verified on device: extended view, tab bar and pages, items drag and drop and use, map (dungeon and town textured view,
+Verified on device: Max / Monica switching both ways, friendly area names in Palm Brinks and Channel Entrance, extended view, tab bar and pages, items drag and drop and use, map (dungeon and town textured view,
 roof cut-away, spinners), weapons page, dungeon 3D map, medal strip layout, missable-photo alerts, inventions list with hints and the filter, hint cards, save sync with a local
 folder, Turnip driver, controller layout.
 
-Not yet seen working: the medal countdown running down in a real play session, the Build Up preview, the weapon detail and Build Up with a real build-up weapon, the item tap menu with a populated bag,
+Not yet seen working: entering and leaving a real ridepod or monster form (the test save has neither), the floor-seal and downed reasons on the Party tab, the medal countdown running down in a real play session, the Build Up preview, the weapon detail and Build Up with a real build-up weapon, the item tap menu with a populated bag,
 the green tick on an idea already in the book, inventions in dungeon rooms.
