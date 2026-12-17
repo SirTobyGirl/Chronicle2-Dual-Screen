@@ -20,6 +20,7 @@
 #include "map.hpp"
 #include "mapload.hpp"
 #include "mapparts.hpp"
+#include "mapselect.hpp"
 #include "menumain.hpp"
 #include "menusys.hpp"
 #include "mglib.hpp"
@@ -29,6 +30,9 @@
 #include "sysmes.hpp"
 #include "thor_mapbake.hpp"
 #include "userdata.hpp"
+
+// Retail's text-code converter (menucommon.cpp), which the pause menu runs a map's title through.
+void ConvertFontCode(char *source, char *destination);
 
 namespace thor {
 
@@ -1150,6 +1154,35 @@ std::string AreaName() {
     }
     const char *name = PeekMapName(scene, scene->active_map);
     return name != nullptr ? name : "";
+}
+
+std::string AreaTitle() {
+    if (GetNowLoopNo() != LOOP_EDIT) {
+        return {};
+    }
+    CScene *scene = GetMainScene();
+    if (scene == nullptr) {
+        return {};
+    }
+    // The pause menu's choice (MenuMainInit): map 10 is named by the part of it the player is in.
+    int map_no = scene->GetNowMapNo();
+    if (map_no == 10 && scene->now_sub_map_no >= 0) {
+        map_no = scene->now_sub_map_no;
+    }
+    char *title = GetMapTitle(map_no);
+    if (title == nullptr || title[0] == '\0' || std::strlen(title) > 120) {
+        return {};
+    }
+    char converted[256] = {};
+    ConvertFontCode(title, converted);
+    std::string result;
+    for (const char *c = converted; *c != '\0'; c++) {
+        if (static_cast<unsigned char>(*c) >= 0x20 && static_cast<unsigned char>(*c) < 0x7F) {
+            result += *c;
+        }
+    }
+    CT_LOG_DEBUG_LIMIT(std::chrono::seconds(5), Menu, "thor: area map {} title '{}'", map_no, result);
+    return result;
 }
 
 bool InDungeon() { return GetNowLoopNo() == LOOP_DUNGEON; }

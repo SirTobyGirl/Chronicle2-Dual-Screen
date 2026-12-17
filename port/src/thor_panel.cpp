@@ -1895,7 +1895,11 @@ void DrawMapPage(const Snapshot &now) {
             Text("NO FLOOR MAP HERE", 40, 180, 3);
         } else {
             const TownModel &town = ReadTown();
-            std::snprintf(line, sizeof line, "%.40s", town.name.empty() ? "UNKNOWN" : town.name.c_str());
+            std::string      title = AreaTitle();
+            if (title.empty()) {
+                title = town.name.empty() ? "UNKNOWN" : town.name; // no game title for it: the map's file name
+            }
+            std::snprintf(line, sizeof line, "%.34s", title.c_str());
             Text("AREA", 40, 24, 4);
             Text(line, 260, 24, 4);
             g_view_live = town.valid;

@@ -546,3 +546,10 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
 - Verified only as far as the request: on the test save (no built ridepod) the button queued the change (`thor: change to
   unit 2`), the character-change menu ran and closed without changing, and play went on normally. Entering and leaving a
   real ridepod and the monster form needs a save that owns them: **not yet confirmed on the Thor**.
+
+## Friendly area names
+- The Map tab's town title uses the game's own area name: `thor::AreaTitle()` takes `GetMapTitle(map_no)` (the name the
+  pause menu shows; map 10 uses `now_sub_map_no`, as `MenuMainInit` does) through retail's `ConvertFontCode`, keeping plain
+  ASCII. If the game has no title for the map the page falls back to the map's file name.
+- Verified on the Thor: "PALM BRINKS" (map 10) and "CHANNEL ENTRANCE" (map 22) in place of M01 and D01E01. Other towns and
+  the sub-areas of map 10 are not checked.

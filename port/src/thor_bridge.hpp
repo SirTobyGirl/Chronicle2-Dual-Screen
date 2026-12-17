@@ -171,6 +171,9 @@ const TownModel &ReadTown();
 // The town's own name for where the player is, for the map page outside a dungeon; empty if there is none.
 std::string AreaName();
 
+// The area's name as the game's own menu shows it (for example "Palm Brinks"); empty when the game has none for the map.
+std::string AreaTitle();
+
 // The inventions page: the ideas ("netas") a photograph of something in this room can give, and whether the idea book
 // already holds each. Empty outside a dungeon or town.
 struct Idea {
