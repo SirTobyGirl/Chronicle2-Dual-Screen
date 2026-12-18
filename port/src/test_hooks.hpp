@@ -23,7 +23,8 @@ enum class JumpMode {
     Event,
     Title,
     Opening,
-    Menu
+    Menu,
+    Spheda
 };
 
 struct GameJump {

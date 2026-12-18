@@ -1965,6 +1965,8 @@ bool GameParseJump(std::string_view text, GameJump &jump) {
             parsed.mode = JumpMode::Opening;
         } else if (name == "menu") {
             parsed.mode = JumpMode::Menu;
+        } else if (name == "spheda") {
+            parsed.mode = JumpMode::Spheda; // the developer menu's sub-game row: a Spheda hole
         } else {
             return false;
         }
@@ -2275,6 +2277,16 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
                 arg.event_no = kDungeonFloorLoadEvent;
             }
             break;
+        case JumpMode::Spheda: {
+            // As the developer menu's sub-game row starts it (mainloop.cpp, DEBUG_SUB_GAME_SPHEDA).
+            char spheda_config[] = "dbg/sg0.cfg.json";
+            LoadGameConfig(spheda_config);
+            mode = LOOP_DUNGEON;
+            arg.map_no = 2;
+            arg.floor_no = 1;
+            arg.event_no = 4000;
+            break;
+        }
         case JumpMode::Opening: {
             DebugGetItem(&GetSaveData()->user_data, 1);
             auto &user = GetSaveData()->user_data;

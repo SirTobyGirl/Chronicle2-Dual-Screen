@@ -1625,6 +1625,52 @@ void DrawNpcRoster() {
     }
 }
 
+// The Spheda shot seen from the side, along the bottom of the map: height over distance from the ball, the aimed arc
+// (the game's guide points) and the pin.
+void DrawShotProfile(const SphedaSnapshot &spheda) {
+    const Box strip{TownView().x + 12, TownView().y + TownView().h - 150, 820, 110};
+    Rect(strip, kPlate.r, kPlate.g, kPlate.b, 215);
+    Frame(strip, 2, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+    Text("SHOT FROM THE SIDE", strip.x + 10, strip.y + 6, 2);
+    // Points as (distance along the ground from the ball, height above it).
+    std::vector<std::pair<float, float>> arc = {
+        {0.0f, 0.0f}
+    };
+    float run = 0.0f;
+    float last[3] = {spheda.ball[0], spheda.ball[1], spheda.ball[2]};
+    for (int i = 0; i < spheda.aim_points; i++) {
+        run += std::hypot(spheda.aim[i][0] - last[0], spheda.aim[i][2] - last[2]);
+        arc.emplace_back(run, spheda.aim[i][1] - spheda.ball[1]);
+        last[0] = spheda.aim[i][0], last[1] = spheda.aim[i][1], last[2] = spheda.aim[i][2];
+    }
+    const float pin_run = std::hypot(spheda.pin[0] - spheda.ball[0], spheda.pin[2] - spheda.ball[2]);
+    const float pin_rise = spheda.pin[1] - spheda.ball[1];
+    float       far = std::max(pin_run, run), low = std::min(0.0f, pin_rise), high = std::max(40.0f, pin_rise);
+    for (const auto &p : arc) {
+        low = std::min(low, p.second);
+        high = std::max(high, p.second);
+    }
+    far = std::max(far, 1.0f);
+    const float x0 = strip.x + 20, x1 = strip.x + strip.w - 30, y0 = strip.y + strip.h - 14, y1 = strip.y + 34;
+    auto        X = [&](float d) { return x0 + (x1 - x0) * d / far; };
+    auto        Y = [&](float h) { return y0 + (y1 - y0) * (h - low) / std::max(1.0f, high - low); };
+    Rect({x0, Y(0.0f) - 1, x1 - x0, 2}, 0x80, 0x70, 0x50); // the ball's height
+    for (size_t i = 0; i + 1 < arc.size(); i++) {
+        const float ax = X(arc[i].first), ay = Y(arc[i].second), bx = X(arc[i + 1].first), by = Y(arc[i + 1].second);
+        const int   steps = std::max(1, static_cast<int>(std::hypot(bx - ax, by - ay) / 6.0f));
+        for (int s = 0; s <= steps; s++) {
+            const float t = static_cast<float>(s) / static_cast<float>(steps);
+            Rect({ax + (bx - ax) * t - 3, ay + (by - ay) * t - 3, 6, 6}, 0xFF, 0xE0, 0x30);
+        }
+    }
+    Rect({X(0.0f) - 6, Y(0.0f) - 6, 12, 12}, 0xFF, 0xFF, 0xFF);        // the ball
+    Rect({X(pin_run) - 2, Y(pin_rise) - 30, 4, 30}, 0xFF, 0x30, 0x30); // the pin
+    Rect({X(pin_run) - 2, Y(pin_rise) - 30, 16, 10}, 0xFF, 0x30, 0x30);
+    if (spheda.aim_points == 0) {
+        Text("AIM A SHOT TO SEE ITS ARC", strip.x + 300, strip.y + 6, 2);
+    }
+}
+
 void DrawTownView(const TownModel &town) {
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
@@ -1897,6 +1943,12 @@ void DrawTownView(const TownModel &town) {
             case TownModel::Mark::Geostone:
                 colour = {0xFF, 0x40, 0xD8};
                 break;
+            case TownModel::Mark::Ball:
+                colour = {0xFF, 0xFF, 0xFF};
+                break;
+            case TownModel::Mark::Pin:
+                colour = {0xFF, 0x30, 0x30};
+                break;
             default:
                 break;
         }
@@ -1904,9 +1956,26 @@ void DrawTownView(const TownModel &town) {
         const Box diamond{top.x - size / 2, top.y - size / 2, size, size};
         Rect(diamond, colour.r, colour.g, colour.b, blink < 35 ? 255 : 170);
         Frame(diamond, 3, 0, 0, 0);
-        if (mark.kind == TownModel::Mark::Door) {
-            std::string label = "DOOR";
-            Text(label.c_str(), top.x - 24, top.y - 40, 2);
+        if (mark.kind == TownModel::Mark::Door || mark.kind == TownModel::Mark::Ball || mark.kind == TownModel::Mark::Pin) {
+            const char *label = mark.kind == TownModel::Mark::Door ? "DOOR" : mark.kind == TownModel::Mark::Ball ? "BALL"
+                                                                                                                 : "PIN";
+            Text(label, top.x - 24, top.y - 40, 2);
+        }
+    }
+
+    // A traced line (the Spheda shot's arc): dots along each stretch.
+    for (size_t i = 0; i + 1 < town.path.size(); i++) {
+        const auto &a = town.path[i];
+        const auto &b = town.path[i + 1];
+        const P     pa = Project(a[0], a[1], a[2]);
+        const P     pb = Project(b[0], b[1], b[2]);
+        const int   steps = std::max(1, static_cast<int>(std::hypot(pb.x - pa.x, pb.y - pa.y) / 9.0f));
+        for (int s = 0; s <= steps; s++) {
+            const float t = static_cast<float>(s) / static_cast<float>(steps);
+            const float x = pa.x + (pb.x - pa.x) * t, y = pa.y + (pb.y - pa.y) * t;
+            if (TownView().Contains(x, y)) {
+                Rect({x - 4, y - 4, 8, 8}, 0xFF, 0xE0, 0x30);
+            }
         }
     }
 
@@ -2056,7 +2125,37 @@ void DrawMapPage(const Snapshot &now) {
         }
     };
     g_view_live = true;
-    if (!g_map_flat) {
+    const SphedaSnapshot spheda = ReadSpheda();
+    if (spheda.active) {
+        // A Spheda hole: the whole course in 3D, with the ball and the pin on poles, whatever has been explored.
+        MapSnapshot course = map;
+        course.dimmed_unseen = true;
+        TownModel       model = ModelFromFloor(course);
+        TownModel::Mark ball;
+        ball.kind = TownModel::Mark::Ball;
+        // The floor model is in cells (ModelFromFloor): world / cell size, plus half a cell across.
+        const float cw = std::max(1.0f, map.cell_w), cd = std::max(1.0f, map.cell_d);
+        ball.x = spheda.ball[0] / cw + 0.5f, ball.y = spheda.ball[1] / cw, ball.z = spheda.ball[2] / cd + 0.5f;
+        TownModel::Mark pin = ball;
+        pin.kind = TownModel::Mark::Pin;
+        pin.x = spheda.pin[0] / cw + 0.5f, pin.y = spheda.pin[1] / cw, pin.z = spheda.pin[2] / cd + 0.5f;
+        model.marks.push_back(pin);
+        model.marks.push_back(ball);
+        // The shot being aimed: from the ball along the game's guide points.
+        if (spheda.aim_points > 0) {
+            model.path.push_back({ball.x, ball.y, ball.z});
+            for (int i = 0; i < spheda.aim_points; i++) {
+                model.path.push_back({spheda.aim[i][0] / cw + 0.5f, spheda.aim[i][1] / cw, spheda.aim[i][2] / cd + 0.5f});
+            }
+        }
+        DrawTownView(model);
+        DrawShotProfile(spheda);
+        char        line[96];
+        const float dx = spheda.pin[0] - spheda.ball[0], dz = spheda.pin[2] - spheda.ball[2];
+        std::snprintf(line, sizeof line, "SPHEDA  PAR %d  BALL TO PIN %d", spheda.par, static_cast<int>(std::hypot(dx, dz) / 10.0f));
+        Rect({TownView().x + 12, TownView().y + 12, 560, 40}, kPlate.r, kPlate.g, kPlate.b, 220);
+        Text(line, TownView().x + 22, TownView().y + 18, 3);
+    } else if (!g_map_flat) {
         DrawTownView(ModelFromFloor(map));
     } else {
         for (int z = 0; z < map.height; z++) {

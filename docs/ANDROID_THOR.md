@@ -608,3 +608,14 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
 - Stitched up front: the town loop (editloop.cpp, the sub-map loads) streams m02..m05 (map numbers 11..14) off m01, so
   for m01 the map bakes m01+m02+m03+m04+m05 at once and the whole of Palm Brinks is one map from the start. Any other area
   a town streams in is kept once seen (it stays after the game lets it go). Long area titles drop to size 3.
+
+## Spheda course view
+- `ReadSpheda()` reads `GetSphidaPtr()` while `play_flag` is set: `ball_pos`, `pin_pos`, `par_count`, `club_no`,
+  `omake_mode`, and the aiming guide's points `mm_line_pos[0..4]` while `mm_line_flag == 1` (the dungeon minigame script's
+  draw_shot_guide fills them as it traces the predicted shot). Read-only.
+- The Map tab, while a hole is played: the whole floor in 3D (explored or not), BALL and PIN on poles (world positions turned
+  into the floor model's cell units, / cell size + 0.5), the aimed arc as a dotted line, and a "shot from the side" strip
+  at the bottom of the view (height over distance from the ball; pin marked). Header: par and ball-to-pin distance.
+- Test only: `--jump spheda` starts the developer menu's sub-game Spheda hole (dungeon map 2, floor 1, event 4000,
+  dbg/sg0.cfg.json). Verified on the Thor: course, ball and pin. The arc needs a shot aimed by hand (not yet seen).
+- CLAUDE.md: Spheda moved from out of scope to in scope (read-only), at the user's request.

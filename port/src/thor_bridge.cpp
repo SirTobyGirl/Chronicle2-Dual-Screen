@@ -30,6 +30,7 @@
 #include "npccfg.hpp"
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
+#include "sphida.hpp"
 #include "sysmes.hpp"
 #include "thor_mapbake.hpp"
 #include "userdata.hpp"
@@ -1260,6 +1261,35 @@ std::string AreaTitle() {
 }
 
 bool InDungeon() { return GetNowLoopNo() == LOOP_DUNGEON; }
+
+SphedaSnapshot ReadSpheda() {
+    SphedaSnapshot snapshot;
+    const CSphida *sphida = GetNowLoopNo() == LOOP_DUNGEON ? GetSphidaPtr() : nullptr;
+    if (sphida == nullptr || sphida->play_flag == 0) {
+        return snapshot;
+    }
+    for (int a = 0; a < 3; a++) {
+        snapshot.ball[a] = sphida->ball_pos[a];
+        snapshot.pin[a] = sphida->pin_pos[a];
+    }
+    snapshot.par = sphida->par_count;
+    snapshot.club = sphida->club_no;
+    snapshot.bonus = sphida->omake_mode == 1;
+    if (sphida->mm_line_flag == 1) {
+        for (int i = 0; i < 5; i++) {
+            const float *p = sphida->mm_line_pos[i];
+            if (p[0] == 0.0f && p[1] == 0.0f && p[2] == 0.0f) {
+                break; // the guide stopped short (it hit something)
+            }
+            for (int a = 0; a < 3; a++) {
+                snapshot.aim[snapshot.aim_points][a] = p[a];
+            }
+            snapshot.aim_points++;
+        }
+    }
+    snapshot.active = true;
+    return snapshot;
+}
 
 PartySnapshot ReadParty() {
     PartySnapshot     party;

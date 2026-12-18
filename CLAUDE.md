@@ -72,7 +72,8 @@ Complete and verify each phase on hardware before starting the next:
 - **Phase 4 — Max / Monica Switcher (MVP):** One-tap switching between Max and Monica mid-dungeon with live character status plate (respecting floor restrictions).
 - **Phase 5 — Polish:** Split title screen effect, loading splash ("Dual Screen running"), AMOLED polish.
 - **Deferred (Post-MVP):** Ridepod parts & switching, Monster Transformation badges, NTSC-U support.
-- **Explicitly Out of Scope:** Camera/Ideas/Inventions UI, Georama editor, Spheda HUD, Finny Frenzy.
+- **Explicitly Out of Scope:** Georama editor, Finny Frenzy.
+- **Spheda (in scope, read-only):** the Map tab shows the hole being played as a 3D course with the ball, the pin and the aimed arc. It only reads `CSphida`; it never moves the ball or takes a shot.
 
 ## Build, Test & Debug Workflow
 ```bash

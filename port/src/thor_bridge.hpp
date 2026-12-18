@@ -2,6 +2,7 @@
 // here, so the panel never touches the decompiled structures directly (CLAUDE.md, "Live Game-State Safety Rules").
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -136,7 +137,9 @@ struct TownModel {
             Treasure,
             Circle,
             Geostone,
-            Citizen
+            Citizen,
+            Ball, // Spheda: the ball
+            Pin   // Spheda: the hole's pin
         };
 
         int         slot = -1; // scene character slot of a citizen
@@ -145,12 +148,13 @@ struct TownModel {
         std::string target; // where a door leads, when the point names it
     };
 
-    bool              valid = false;
-    std::string       name;
-    float             min[3] = {}, max[3] = {};
-    std::vector<Tri>  tris;
-    std::vector<Mark> marks;
-    std::vector<Mark> citizens; // the townspeople, where they are now (refreshed at every call)
+    bool                              valid = false;
+    std::string                       name;
+    float                             min[3] = {}, max[3] = {};
+    std::vector<Tri>                  tris;
+    std::vector<Mark>                 marks;
+    std::vector<std::array<float, 3>> path;     // a line to trace over the map (Spheda: the shot's arc), in the model's units
+    std::vector<Mark>                 citizens; // the townspeople, where they are now (refreshed at every call)
     // Once the map's baked model is ready its textured triangles replace the collision ones, drawn from its pictures.
     std::shared_ptr<const mapbake::Baked> baked;
     size_t                                fixed_tris = 0; // the triangles that never move; the rest are the turning pieces'
@@ -168,6 +172,20 @@ TownModel ModelFromMap(const MapSnapshot &map);
 // The same, with the floor's textured model in place of the extruded grid once it is ready (and only where the floor has
 // been explored); the grid until then.
 TownModel ModelFromFloor(const MapSnapshot &map);
+
+// A Spheda hole being played on the dungeon floor (read-only).
+struct SphedaSnapshot {
+    bool  active = false;
+    float ball[3] = {};
+    float pin[3] = {};
+    int   par = 0;        // shots left for par
+    int   club = 0;       // the club in hand
+    bool  bonus = false;  // one of the bonus courses
+    int   aim_points = 0; // the game's guide of the shot being aimed (what its own mini map marks): up to five points
+    float aim[5][3] = {};
+};
+
+SphedaSnapshot ReadSpheda();
 
 // Rebuilds when the map changes; the player is refreshed at every call. Draw-time only (not at ProcessTick).
 const TownModel &ReadTown();
