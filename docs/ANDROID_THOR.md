@@ -651,3 +651,4 @@ record became `org.themoonpeople.chronicletwo`.
 The second staged update (1232) still asked: unattended updates also need the normal permission
 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` in the manifest (Android 12+), which the installed build lacked. Added; the
 first update to a build carrying it is still confirmed once.
+1233 went in after one tap; the installed app now holds the permission.
