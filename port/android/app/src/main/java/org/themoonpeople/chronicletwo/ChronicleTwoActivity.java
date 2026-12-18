@@ -30,6 +30,7 @@ public final class ChronicleTwoActivity extends SDLActivity {
         window.getAttributes().layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         unpackGameFiles();
+        applyFaceButtons();
         // Saves from the chosen sync folder are in place before the game starts, so it loads the newest.
         saveSync = new ChronicleTwoSaveSync(this, runDir());
         saveSync.syncBeforeStart(25);
@@ -112,6 +113,26 @@ public final class ChronicleTwoActivity extends SDLActivity {
             java.nio.file.Files.write(marker.toPath(), Long.toString(stamp).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (Exception e) {
             android.util.Log.e("ChronicleTwo", "could not unpack the game files", e);
+        }
+    }
+
+    /**
+     * Draws the A/B/X/Y prompts in the colours chosen on the first-start screen: the game uses the Xbox style on the
+     * Thor (its caps read A, B, X, Y like an Xbox pad's), so the chosen atlas is copied over glyphs/xbox.png.
+     */
+    private void applyFaceButtons() {
+        String style = getSharedPreferences("thor-setup", MODE_PRIVATE)
+                .getString(ChronicleTwoSetupActivity.PREF_FACE_BUTTONS, null);
+        if (style == null) return;
+        java.io.File glyphs = new java.io.File(runDir(), "glyphs");
+        java.io.File chosen = new java.io.File(glyphs, "thor_" + style + ".png");
+        try {
+            if (chosen.isFile()) {
+                java.nio.file.Files.copy(chosen.toPath(), new java.io.File(glyphs, "xbox.png").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (java.io.IOException e) {
+            android.util.Log.w("ChronicleTwo", "could not apply the face-button colours", e);
         }
     }
 
