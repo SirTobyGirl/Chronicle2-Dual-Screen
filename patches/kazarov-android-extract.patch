@@ -1,0 +1,26 @@
+diff --git a/src/rust/archive.rs b/src/rust/archive.rs
+index 410851a..db2b09d 100644
+--- a/src/rust/archive.rs
++++ b/src/rust/archive.rs
+@@ -536,7 +536,7 @@ impl SourceBytes {
+         let length = usize::try_from(file.metadata()?.len())
+             .map_err(|_| error("ISO exceeds addressable memory"))?;
+         phase.set_total(length as u64);
+-        if cfg!(any(target_os = "ios", kazarov_mapped_source)) {
++        if cfg!(any(target_os = "ios", target_os = "android", kazarov_mapped_source)) {
+             phase.inc(length as u64);
+             phase.add_bytes(length as u64);
+             return Ok(Self(Arc::new(SourceData::Mapped { file, length })));
+diff --git a/src/rust/spill.rs b/src/rust/spill.rs
+index 843d000..4d39758 100644
+--- a/src/rust/spill.rs
++++ b/src/rust/spill.rs
+@@ -10,7 +10,7 @@ use std::fs::File;
+ use std::sync::{Mutex, OnceLock};
+ 
+ /// Whether waiting bytes go to the temporary file: on iOS, and where tests ask for the iOS source path.
+-const SPILL: bool = cfg!(any(target_os = "ios", kazarov_mapped_source));
++const SPILL: bool = cfg!(any(target_os = "ios", target_os = "android", kazarov_mapped_source));
+ 
+ pub(crate) enum SpilledBytes {
+     Memory(Vec<u8>),

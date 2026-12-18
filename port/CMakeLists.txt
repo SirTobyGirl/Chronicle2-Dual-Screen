@@ -547,15 +547,21 @@ foreach(f IN LISTS ct_stream_cmake)
     include(${f})
 endforeach()
 
-# Android: scripts, glyphs and fonts go into the APK's assets, which ChronicleTwoActivity unpacks beside the game data.
+# Android: scripts, glyphs and fonts go into the APK's assets, which ChronicleTwoActivity unpacks beside the game data;
+# seed/data.zip is for ChronicleTwoSetupActivity's disc import.
 if(ANDROID AND CT_ANDROID_ASSET_DIR)
     add_custom_target(ct_android_assets
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${CT_ANDROID_ASSET_DIR}
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/scripts ${CT_ANDROID_ASSET_DIR}/scripts
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/glyphs ${CT_ANDROID_ASSET_DIR}/glyphs
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/fonts ${CT_ANDROID_ASSET_DIR}/fonts
-        COMMENT "Staging scripts, glyphs and fonts as APK assets")
+        # The gameplay seed (built from port/gameplay, no disc data) the on-device disc import needs beside its output.
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_BINARY_DIR}/assets/data.zip ${CT_ANDROID_ASSET_DIR}/seed/data.zip
+        COMMENT "Staging scripts, glyphs, fonts and the gameplay seed as APK assets")
     add_dependencies(ct_android_assets ct_luau_scripts ct_glyphs ct_fonts)
+    if(TARGET cargo-build_kazarov_core)
+        add_dependencies(ct_android_assets cargo-build_kazarov_core)
+    endif()
     add_dependencies(darkchronicle ct_android_assets)
 endif()
 
