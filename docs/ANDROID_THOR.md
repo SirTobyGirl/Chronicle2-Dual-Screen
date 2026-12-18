@@ -665,3 +665,43 @@ Dark Cloud box art copied from the DC1 repo; they were replaced by an original v
 (`res/drawable/ic_launcher_foreground.xml`) and the release carrying them (1239) deleted; the old PNGs remain in history.
 Release 1240 was downloaded by 1237 on the Thor from GitHub in about 5 s.
 Then 1240 and 1241 arrived the same way (download, staged, installed at the next start; `releases/latest` can lag about a minute behind a new release).
+
+## Disc import on the Thor (2026-12-19)
+
+All a player needs is the Thor and their own `Dark Chronicle (PAL).iso` on it: the PC `dc2data` step is gone.
+
+- **Entry.** `ChronicleTwoSetupActivity` is now the launcher activity. It loads `libmain` and asks
+  `FirstRunDataMissing(<files>/data)` (`platform/android_setup.cpp`); with current data it starts
+  `ChronicleTwoActivity` at once (intent extras forwarded, no animation), otherwise it shows the import screen.
+  `ChronicleTwoActivity` stays exported for the adb test launches.
+- **Picking.** `ACTION_OPEN_DOCUMENT`; a persisted read grant is kept (Thor prefs `thor-setup`, never in saves) so a
+  later data-version bump re-converts without asking. Scoped storage gives no path to the document, so the image is
+  copied to `files/disc-import.iso` first (natively, `nativeCopyImage`: `fdatasync` + `POSIX_FADV_DONTNEED` every
+  64 MB) and deleted afterwards. Needs the image size + ~6 GB free; checked up front.
+- **Conversion.** `kazarov::extract_tracked_with_script_policy(image, <files>/data, jobs, LuauOnly)` on a thread,
+  polled for `extract_status()` (stage + fraction) every 500 ms, as iOS does (`ios/bridge.cpp`). The extractor needs
+  the gameplay seed (`gameplay/*.json` built from `port/gameplay`, no disc data) at `<files>/data.zip` before it starts;
+  `port/CMakeLists.txt` packs `${CMAKE_BINARY_DIR}/assets/data.zip` as `assets/chronicletwo/seed/data.zip`, and the
+  finished archive replaces it. `TMPDIR` points at the app cache (the extractor's spill file).
+- **`patches/kazarov-android-extract.patch`.** Android takes iOS's source path: the image is read a resource at a time
+  (mmap slices) instead of whole into memory, and the model pass spills waiting bytes to a file. The game's own
+  `data.zip` reads keep their memory map (only `archive.rs` source loading and `spill.rs` change).
+- **Memory, measured on the Thor (11.5 GB).** First tries were ended by `lowmemorykiller` ("critical pressure and
+  device is low on memory"): (1) the Java copy left 4.7 GB in the page cache; (2) the extraction with two workers grew
+  to ~4 GB RSS within 15 s (Planning ~2.5 GB) while reading the image kept `MemFree` near 100 MB with ~5 GB of clean
+  cache. lmkd judges by free memory under PSI pressure, so it killed down to adj 102 (the import screen). Fixes: the
+  native copy above; a janitor thread that `posix_fadvise(DONTNEED)`s the image and the output archive every 500 ms
+  during extraction; one worker (`--ei chronicle.import_jobs N` to try others). With one worker: Planning peaks ~2.7
+  GB, conversion holds ~1 GB, `MemFree` stays above 4.5 GB.
+- **vm.max_map_count.** Past memory, the model pass ("Converting models and animation…") aborted with `Scudo ERROR:
+  internal map failure (NO MEMORY)` at ~1 GB RSS: `/proc/self/maps` held 65531 entries, 31k one-page
+  `[anon:scudo:secondary]` blocks each with an 8 KB guard. Scudo sends a size class's overflow to its secondary
+  allocator, a mapping per block, and Linux allows 65530. The patch makes mimalloc the Rust global allocator on
+  Android (Cargo.toml target dependency, `Cargo.lock` entry, `#[global_allocator]` in `lib.rs`) and maps the image
+  once, whole (`SourceData::Whole`), instead of a mapping per resource. The setup logs the mapping count every 10 s.
+- **Verified on the Thor:** the PAL image converted in 480 s (indexing 5 s, assets 141 s, models 268 s, archive and
+  verification 61 s), mappings ~2500 throughout, RSS 1-5 GB (the image mapping counts), no low-memory kills. The
+  result matches the PC extraction's `data.json` but for archive size (+1741 bytes) and hash; the game booted on it and
+  Palm Brinks (`--jump town:10`) rendered normally.
+- **Test aid.** `adb push <iso> files/test.iso` then `am start -n .../.ChronicleTwoSetupActivity --es
+  chronicle.import_iso test.iso` converts it in place without the picker.

@@ -138,7 +138,7 @@ void JanitorStart(const std::string &image, const std::string &root) {
         for (int tick = 0; !g_janitor_stop; tick++) {
             DropCache(image);
             DropCache(archive);
-            if (tick % 2 == 0) {
+            if (tick % 20 == 0) {
                 // Mappings in use: Linux allows a process 65530 (vm.max_map_count).
                 std::ifstream maps("/proc/self/maps");
                 int           count = 0;
@@ -146,14 +146,6 @@ void JanitorStart(const std::string &image, const std::string &root) {
                     count++;
                 }
                 __android_log_print(ANDROID_LOG_INFO, "ChronicleTwo", "setup: %d mappings", count);
-                static bool dumped = false;
-                if (count > 30000 && !dumped) {
-                    // Diagnosis: what the mappings are, beside the image (files/maps-dump.txt).
-                    dumped = true;
-                    std::ifstream again("/proc/self/maps");
-                    std::ofstream dump(std::filesystem::path(image).parent_path() / "maps-dump.txt");
-                    dump << again.rdbuf();
-                }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
         }
