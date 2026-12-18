@@ -17,7 +17,6 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -44,6 +43,10 @@ public final class ChronicleTwoSetupActivity extends Activity {
     static native void nativeExtractBegin(String image, String root);
 
     static native String nativeExtractPoll();
+
+    static native String nativeCopyImage(int fd, String target);
+
+    static native long nativeCopied();
 
     private TextView body;
     private TextView status;
@@ -244,43 +247,20 @@ public final class ChronicleTwoSetupActivity extends Activity {
         return -1;
     }
 
-    /**
-     * Copies the image, writing it out and dropping it from the page cache every 64 MB: left to the cache, 4.7 GB
-     * of it pushed the Thor into critical memory pressure and the low-memory killer ended this app with the rest.
-     */
+    /** Copies the image natively (platform/android_setup.cpp keeps it out of the page cache), showing progress. */
     private void copyImage(Uri image, File copy, long size) throws Exception {
         try (android.os.ParcelFileDescriptor source = getContentResolver().openFileDescriptor(image, "r")) {
             if (source == null) throw new java.io.IOException("the disc image could not be opened");
-            try (FileInputStream in = new FileInputStream(source.getFileDescriptor());
-                 FileOutputStream out = new FileOutputStream(copy)) {
-                byte[] buffer = new byte[1 << 20];
-                long done = 0;
-                long flushed = 0;
-                int n;
-                while ((n = in.read(buffer)) > 0) {
-                    out.write(buffer, 0, n);
-                    done += n;
-                    if (done - flushed >= (64 << 20)) {
-                        flushed = done;
-                        out.getFD().sync();
-                        dropCache(out.getFD());
-                        dropCache(source.getFileDescriptor());
-                        float fraction = size > 0 ? (float) done / size : 0;
-                        show(String.format("Reading the disc image: %.1f of %.1f GB", done / 1e9, size / 1e9),
-                                fraction);
-                    }
-                }
-                out.getFD().sync();
-                dropCache(out.getFD());
+            final String[] failure = new String[1];
+            Thread worker = new Thread(() -> failure[0] = nativeCopyImage(source.getFd(), copy.getAbsolutePath()));
+            worker.start();
+            while (worker.isAlive()) {
+                worker.join(500);
+                long done = nativeCopied();
+                show(String.format("Reading the disc image: %.1f of %.1f GB", done / 1e9, size / 1e9),
+                        size > 0 ? (float) done / size : 0);
             }
-        }
-    }
-
-    private static void dropCache(java.io.FileDescriptor fd) {
-        try {
-            android.system.Os.posix_fadvise(fd, 0, 0, android.system.OsConstants.POSIX_FADV_DONTNEED);
-        } catch (android.system.ErrnoException ignored) {
-            // only advice
+            if (failure[0] != null && !failure[0].isEmpty()) throw new java.io.IOException(failure[0]);
         }
     }
 

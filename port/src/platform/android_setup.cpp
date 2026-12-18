@@ -6,10 +6,15 @@
 #include "kazarov_bridge/rust/lib.h"
 
 #include <android/log.h>
+#include <fcntl.h>
 #include <jni.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -17,6 +22,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "platform/firstrun.hpp"
 
@@ -36,6 +42,69 @@ std::string Utf8(JNIEnv *env, jstring text) {
 }
 
 } // namespace
+
+std::atomic<long long> g_copied{0};
+
+// Copies the picked image (an fd from the document provider) into the app folder. Every 64 MB the written part
+// goes to storage and both files leave the page cache: left there, 4.7 GB of it pushed the Thor into critical
+// memory pressure and the low-memory killer ended this app with the rest. Returns "" or the failure.
+extern "C" JNIEXPORT jstring JNICALL Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeCopyImage(
+    JNIEnv *env, jclass, jint source, jstring target) {
+    g_copied = 0;
+    const std::string path = Utf8(env, target);
+    const int         out = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0660);
+    if (out < 0) {
+        return env->NewStringUTF(std::format("cannot write {}: {}", path, std::strerror(errno)).c_str());
+    }
+    std::vector<char> buffer(1 << 20);
+    long long         done = 0;
+    long long         flushed = 0;
+    std::string       failure;
+    while (true) {
+        const ssize_t count = ::read(source, buffer.data(), buffer.size());
+        if (count == 0) {
+            break;
+        }
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            failure = std::format("reading the disc image: {}", std::strerror(errno));
+            break;
+        }
+        for (ssize_t written = 0; written < count;) {
+            const ssize_t step = ::write(out, buffer.data() + written, count - written);
+            if (step < 0 && errno == EINTR) {
+                continue;
+            }
+            if (step <= 0) {
+                failure = std::format("writing the copy: {}", std::strerror(errno));
+                break;
+            }
+            written += step;
+        }
+        if (!failure.empty()) {
+            break;
+        }
+        done += count;
+        g_copied = done;
+        if (done - flushed >= (64LL << 20)) {
+            ::fdatasync(out);
+            ::posix_fadvise(out, flushed, done - flushed, POSIX_FADV_DONTNEED);
+            ::posix_fadvise(source, 0, 0, POSIX_FADV_DONTNEED);
+            flushed = done;
+        }
+    }
+    ::fdatasync(out);
+    ::posix_fadvise(out, 0, 0, POSIX_FADV_DONTNEED);
+    ::close(out);
+    return env->NewStringUTF(failure.c_str());
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeCopied(JNIEnv *, jclass) {
+    return g_copied.load();
+}
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeDataMissing(JNIEnv *env, jclass, jstring root) {
