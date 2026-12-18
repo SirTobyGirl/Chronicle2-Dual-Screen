@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -132,6 +133,13 @@ public final class ChronicleTwoSetupActivity extends Activity {
         layout.addView(status);
 
         setContentView(layout);
+        // Edge to edge like the game (CLAUDE.md constraint 7): no status or gesture bar over the setup screen.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        androidx.core.view.WindowInsetsControllerCompat bars =
+                androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setSystemBarsBehavior(
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
     }
 
     private void pick() {
@@ -236,23 +244,43 @@ public final class ChronicleTwoSetupActivity extends Activity {
         return -1;
     }
 
+    /**
+     * Copies the image, writing it out and dropping it from the page cache every 64 MB: left to the cache, 4.7 GB
+     * of it pushed the Thor into critical memory pressure and the low-memory killer ended this app with the rest.
+     */
     private void copyImage(Uri image, File copy, long size) throws Exception {
-        try (InputStream in = getContentResolver().openInputStream(image);
-             OutputStream out = new FileOutputStream(copy)) {
-            if (in == null) throw new java.io.IOException("the disc image could not be opened");
-            byte[] buffer = new byte[1 << 20];
-            long done = 0;
-            long shown = 0;
-            int n;
-            while ((n = in.read(buffer)) > 0) {
-                out.write(buffer, 0, n);
-                done += n;
-                if (done - shown >= (64 << 20)) {
-                    shown = done;
-                    float fraction = size > 0 ? (float) done / size : 0;
-                    show(String.format("Reading the disc image: %.1f GB", done / 1e9), fraction);
+        try (android.os.ParcelFileDescriptor source = getContentResolver().openFileDescriptor(image, "r")) {
+            if (source == null) throw new java.io.IOException("the disc image could not be opened");
+            try (FileInputStream in = new FileInputStream(source.getFileDescriptor());
+                 FileOutputStream out = new FileOutputStream(copy)) {
+                byte[] buffer = new byte[1 << 20];
+                long done = 0;
+                long flushed = 0;
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, n);
+                    done += n;
+                    if (done - flushed >= (64 << 20)) {
+                        flushed = done;
+                        out.getFD().sync();
+                        dropCache(out.getFD());
+                        dropCache(source.getFileDescriptor());
+                        float fraction = size > 0 ? (float) done / size : 0;
+                        show(String.format("Reading the disc image: %.1f of %.1f GB", done / 1e9, size / 1e9),
+                                fraction);
+                    }
                 }
+                out.getFD().sync();
+                dropCache(out.getFD());
             }
+        }
+    }
+
+    private static void dropCache(java.io.FileDescriptor fd) {
+        try {
+            android.system.Os.posix_fadvise(fd, 0, 0, android.system.OsConstants.POSIX_FADV_DONTNEED);
+        } catch (android.system.ErrnoException ignored) {
+            // only advice
         }
     }
 
