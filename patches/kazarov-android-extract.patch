@@ -1,30 +1,48 @@
 diff --git a/src/rust/archive.rs b/src/rust/archive.rs
-index 410851a..71fab24 100644
+index 410851a..ef64247 100644
 --- a/src/rust/archive.rs
 +++ b/src/rust/archive.rs
-@@ -536,7 +536,7 @@ impl SourceBytes {
+@@ -500,6 +500,10 @@ enum SourceData {
+         file: File,
+         length: usize,
+     },
++    /// Android maps the image once, whole, and lends ranges of it. Its 64-bit address space has room, while a
++    /// mapping per resource (or a copy over its allocator's 8 KB primary size, which is a mapping too) reaches
++    /// vm.max_map_count (65530) in the model pass, which holds tens of thousands at once, and malloc aborts.
++    Whole(memmap2::Mmap),
+ }
+ 
+ /// A source's bytes, borrowed from memory or mapped from the disc image for as long as this lives.
+@@ -536,6 +540,13 @@ impl SourceBytes {
          let length = usize::try_from(file.metadata()?.len())
              .map_err(|_| error("ISO exceeds addressable memory"))?;
          phase.set_total(length as u64);
--        if cfg!(any(target_os = "ios", kazarov_mapped_source)) {
-+        if cfg!(any(target_os = "ios", target_os = "android", kazarov_mapped_source)) {
++        if cfg!(target_os = "android") {
++            phase.inc(length as u64);
++            phase.add_bytes(length as u64);
++            // SAFETY: the mapping is read-only, and the disc image is not changed during extraction.
++            let map = unsafe { memmap2::Mmap::map(&file) }?;
++            return Ok(Self(Arc::new(SourceData::Whole(map))));
++        }
+         if cfg!(any(target_os = "ios", kazarov_mapped_source)) {
              phase.inc(length as u64);
              phase.add_bytes(length as u64);
-             return Ok(Self(Arc::new(SourceData::Mapped { file, length })));
-@@ -580,6 +580,13 @@ impl SourceBytes {
+@@ -562,6 +573,7 @@ impl SourceBytes {
+         match &*self.0 {
+             SourceData::Owned(bytes) => bytes.len(),
+             SourceData::Mapped { length, .. } => *length,
++            SourceData::Whole(map) => map.len(),
+         }
+     }
+ 
+@@ -576,6 +588,7 @@ impl SourceBytes {
+         }
+         match &*self.0 {
+             SourceData::Owned(bytes) => Ok(SourceSlice::Borrowed(&bytes[range])),
++            SourceData::Whole(map) => Ok(SourceSlice::Borrowed(&map[range])),
+             SourceData::Mapped { file, .. } => {
                  if range.is_empty() {
                      return Ok(SourceSlice::Borrowed(&[]));
-                 }
-+                // Android: a copy, not a mapping. The model pass holds tens of thousands of slices at once, and as
-+                // mappings they reach vm.max_map_count (65530), after which even malloc cannot map and aborts.
-+                if cfg!(target_os = "android") {
-+                    let mut bytes = vec![0; range.len()];
-+                    read_at(file, range.start as u64, &mut bytes)?;
-+                    return Ok(SourceSlice::Read(bytes));
-+                }
-                 // SAFETY: the mapping is read-only, and the disc image is not changed during extraction.
-                 let mapped = unsafe {
-                     memmap2::MmapOptions::new()
 diff --git a/src/rust/spill.rs b/src/rust/spill.rs
 index 843d000..4d39758 100644
 --- a/src/rust/spill.rs
