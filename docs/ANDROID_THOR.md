@@ -664,3 +664,4 @@ First real release: the repo was private (an earlier "public" reading came from 
 Dark Cloud box art copied from the DC1 repo; they were replaced by an original vector icon
 (`res/drawable/ic_launcher_foreground.xml`) and the release carrying them (1239) deleted; the old PNGs remain in history.
 Release 1240 was downloaded by 1237 on the Thor from GitHub in about 5 s.
+Then 1240 and 1241 arrived the same way (download, staged, installed at the next start; `releases/latest` can lag about a minute behind a new release).
