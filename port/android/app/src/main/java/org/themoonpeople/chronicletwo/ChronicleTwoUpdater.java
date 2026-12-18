@@ -29,7 +29,7 @@ import org.json.JSONObject;
  * build number (the tag, thor-build-N, N being the versionCode) is newer than the installed one it downloads the APK
  * in the background, checks that it is this app signed with the same key, and installs it.
  *
- * Installing restarts the app, so it only happens while the game is on the title screen; if the player has already
+ * Installing closes the app (Android 13 does not let it reopen itself from the background), so it only happens while the game is on the title screen; if the player has already
  * started, the download waits in files/updates/ and is installed the next time the app starts. The first update
  * asks the player to allow installs from this app; after that Android lets the app update itself without asking.
  *
@@ -231,7 +231,7 @@ final class ChronicleTwoUpdater {
     private void install(File apk) throws Exception {
         if (installing) return;
         installing = true;
-        toast("Installing update: the game restarts");
+        toast("Installing update: the game closes, open it again to play");
         PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params =
                 new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -253,8 +253,6 @@ final class ChronicleTwoUpdater {
             Intent status = new Intent(ACTION_STATUS).setPackage(activity.getPackageName());
             PendingIntent pending = PendingIntent.getBroadcast(activity, id, status,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
-            // The new version reopens the game when it sees this (ChronicleTwoUpdatedReceiver).
-            new File(dir, ".relaunch").createNewFile();
             session.commit(pending.getIntentSender());
         }
     }

@@ -652,6 +652,7 @@ The second staged update (1232) still asked: unattended updates also need the no
 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` in the manifest (Android 12+), which the installed build lacked. Added; the
 first update to a build carrying it is still confirmed once.
 1233 went in after one tap; the installed app now holds the permission.
-1234 then went in with no prompt at all (staged, normal launch). After an update Android drops to the home screen, so
-the updater leaves `files/updates/.relaunch` before committing and the new version's `ChronicleTwoUpdatedReceiver`
-(`MY_PACKAGE_REPLACED`) reopens the game when it finds it.
+1234 then went in with no prompt at all (staged, normal launch). After an update Android drops to the home screen. A
+`MY_PACKAGE_REPLACED` receiver that reopened the game was tried (1235/1236) and removed: Android 13 blocks it as a
+background activity start (`allowBackgroundActivityStart: false`). The toast now says the game closes and to open it
+again. Reopening would need the player to grant "display over other apps", or a notification to tap.
