@@ -1385,6 +1385,7 @@ struct Pen {
 
     float Y(float v) const { return y0 + v * s / 100.0f; }
 
+    // Unlike Rect's quads, these triangles take full-range colours (measured on the Thor: halved, they drew at half).
     void Tris(const std::vector<std::pair<float, float>> &pts, Rgb col) const {
         const float                sx = g_scale_x.load();
         const float                sy = g_scale_y.load();
@@ -1398,7 +1399,7 @@ struct Pen {
                 0.0f,
                 0.0f,
                 0.0f,
-                {static_cast<uint8_t>(col.r / 2), static_cast<uint8_t>(col.g / 2), static_cast<uint8_t>(col.b / 2), 0x80}
+                {col.r, col.g, col.b, 0xFF}
             });
         }
         gfx::DrawState state;
@@ -1634,8 +1635,8 @@ void DrawBar(const Snapshot &now) {
         Frame(box, open ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
         if (open) {
             // The open tab closes its page: say so where its icon was.
-            const float width = 18.0f * 4.0f;
-            Text("HIDE", box.x + (box.w - width) / 2.0f, box.y + 52, 3);
+            // Size 3 text with its backing is 96 wide and starts 2 left of x (measured on the Thor).
+            Text("HIDE", box.x + (box.w - 96.0f) / 2.0f + 2.0f, box.y + 41, 3);
         } else {
             const Rgb   bg{kPlate.r, kPlate.g, kPlate.b};
             const float size = 84.0f;
