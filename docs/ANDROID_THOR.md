@@ -619,3 +619,30 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
 - Test only: `--jump spheda` starts the developer menu's sub-game Spheda hole (dungeon map 2, floor 1, event 4000,
   dbg/sg0.cfg.json). Verified on the Thor: course, ball and pin. The arc needs a shot aimed by hand (not yet seen).
 - CLAUDE.md: Spheda moved from out of scope to in scope (read-only), at the user's request.
+
+## APK updater (2026-12-19)
+
+The app updates itself from this fork's GitHub releases (`ChronicleTwoUpdater.java`, started at the end of
+`ChronicleTwoActivity.onCreate`, on its own thread so the game never waits for it):
+
+- **Build numbers.** `app/build.gradle` sets `versionCode` to the commit count (`git rev-list --count HEAD`;
+  1230 when this landed) and `versionName` to `0.1-dual-<count>`. Releases are tagged `thor-build-<count>`.
+- **Check.** `GET api.github.com/repos/SirTobyGirl/Chronicle2-Dual-Screen/releases/latest` (generic User-Agent,
+  no account). A tag newer than the installed `versionCode` with an `.apk` asset gets downloaded to
+  `files/updates/thor-build-N.apk` (via `.part`, renamed when complete).
+- **Checks before install.** The archive must be `org.themoonpeople.chronicletwo`, carry exactly build N, and be signed
+  with the installed app's key (`GET_SIGNING_CERTIFICATES`); anything else is deleted.
+- **When it installs.** An install restarts the app, so it waits (up to a minute) for `GetNowLoopNo() == LOOP_TITLE`
+  (`platform/android_updater.cpp`, `nativeAtTitle`). If the player has already left the title screen the APK stays
+  staged and goes in at the next start, before the game loads anything.
+- **How.** `PackageInstaller` session with `USER_ACTION_NOT_REQUIRED`. The first update asks the player to allow
+  installs from ChronicleTwo (the app was put there by adb or a file manager); after that Android lets it update
+  itself without a tap. A declined or failed install is tried again at the next start.
+- **Off switches.** Launches with `chronicle.args` (the adb test launches) skip it unless `--ez chronicle.update true`
+  is given; a file `files/no-auto-update` turns it off for good.
+- **Publishing.** `port/android/release-apk.sh` builds the profile APK at a committed, pushed HEAD and runs
+  `gh release create thor-build-N`. It must run on the PC whose debug key (`~/.config/.android/debug.keystore`)
+  signed the installed APKs, or Android refuses the update; that is also why there is no CI release job yet. The APK
+  holds no retail data (code, luau scripts, glyphs, fonts from the repo); the disc is still converted on the device.
+
+Not yet verified on the Thor.

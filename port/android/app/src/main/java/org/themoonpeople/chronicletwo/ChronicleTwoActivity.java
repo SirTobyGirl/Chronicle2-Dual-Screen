@@ -39,6 +39,8 @@ public final class ChronicleTwoActivity extends SDLActivity {
         secondScreen = new ChronicleTwoSecondScreen(this);
         // Test aid: am start ... --ez chronicle.pick_sync true opens the save sync folder picker.
         if (getIntent().getBooleanExtra("chronicle.pick_sync", false)) saveSync.pick();
+        // Looks for a newer APK on the fork's GitHub releases and installs it at the title screen.
+        new ChronicleTwoUpdater(this, runDir()).start();
     }
 
     @Override
