@@ -64,6 +64,17 @@ public final class ChronicleTwoSetupActivity extends Activity {
             return;
         }
         buildScreen();
+        // Test aid: adb push an image to files/ and am start ... --es chronicle.import_iso <name> converts it in place.
+        String local = getIntent().getStringExtra("chronicle.import_iso");
+        if (local != null) {
+            File image = new File(runDir(), local);
+            working = true;
+            choose.setEnabled(false);
+            progress.setVisibility(View.VISIBLE);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            new Thread(() -> convert(image, null), "disc-import").start();
+            return;
+        }
         Uri remembered = rememberedImage();
         if (remembered != null) {
             body.setText("This version needs the game data converted again. Using the disc image you chose before.");
@@ -197,6 +208,19 @@ public final class ChronicleTwoSetupActivity extends Activity {
                 return;
             }
             copyImage(image, copy, size);
+            convert(copy, image);
+        } catch (Exception e) {
+            Log.e(TAG, "setup: import failed", e);
+            fail("The import failed: " + e.getMessage());
+        } finally {
+            copy.delete();
+            deleteTree(new File(getCacheDir(), "kazarov"));
+        }
+    }
+
+    /** Converts the image at a path; image is the picked document to remember, or null for the test aid. */
+    private void convert(File copy, Uri image) {
+        try {
             // The gameplay seed sits where the finished data.zip will go; the extractor reads it first, then
             // replaces it with the converted archive.
             File data = new File(runDir(), "data.zip");
@@ -227,15 +251,14 @@ public final class ChronicleTwoSetupActivity extends Activity {
                         + "\nIs this the PAL disc of Dark Chronicle?");
                 return;
             }
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_IMAGE, image.toString()).apply();
+            if (image != null) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_IMAGE, image.toString()).apply();
+            }
             Log.i(TAG, "setup: game data ready after " + (System.currentTimeMillis() - start) / 1000 + " s");
             runOnUiThread(this::startGame);
         } catch (Exception e) {
-            Log.e(TAG, "setup: import failed", e);
-            fail("The import failed: " + e.getMessage());
-        } finally {
-            copy.delete();
-            deleteTree(new File(getCacheDir(), "kazarov"));
+            Log.e(TAG, "setup: conversion failed", e);
+            fail("The conversion failed: " + e.getMessage());
         }
     }
 
