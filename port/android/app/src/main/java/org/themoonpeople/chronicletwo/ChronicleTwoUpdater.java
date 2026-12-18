@@ -253,6 +253,8 @@ final class ChronicleTwoUpdater {
             Intent status = new Intent(ACTION_STATUS).setPackage(activity.getPackageName());
             PendingIntent pending = PendingIntent.getBroadcast(activity, id, status,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+            // The new version reopens the game when it sees this (ChronicleTwoUpdatedReceiver).
+            new File(dir, ".relaunch").createNewFile();
             session.commit(pending.getIntentSender());
         }
     }
