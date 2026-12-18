@@ -18,6 +18,7 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <future>
 #include <mutex>
 #include <string>
@@ -134,9 +135,18 @@ void JanitorStart(const std::string &image, const std::string &root) {
     }
     g_janitor_stop = false;
     g_janitor = std::thread([image, archive = std::filesystem::path(root).parent_path() / "data.zip"] {
-        while (!g_janitor_stop) {
+        for (int tick = 0; !g_janitor_stop; tick++) {
             DropCache(image);
             DropCache(archive);
+            if (tick % 10 == 0) {
+                // Mappings in use: Linux allows a process 65530 (vm.max_map_count).
+                std::ifstream maps("/proc/self/maps");
+                int           count = 0;
+                for (std::string line; std::getline(maps, line);) {
+                    count++;
+                }
+                __android_log_print(ANDROID_LOG_INFO, "ChronicleTwo", "setup: %d mappings", count);
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
         }
     });
@@ -149,10 +159,9 @@ extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleT
         return;
     }
     g_failure.clear();
-    // Two workers, as on iOS: the source is read a piece at a time and waiting bytes spill to a file
-    // (patches/kazarov-android-extract.patch), so memory stays well inside what Android lets a game keep.
-    const unsigned jobs = requested_jobs > 0 ? static_cast<unsigned>(requested_jobs)
-                                             : std::clamp(std::thread::hardware_concurrency(), 1u, 2u);
+    // One worker: two grew to ~4 GB within seconds and the low-memory killer ended the import (docs/ANDROID_THOR.md).
+    // The source is read a piece at a time and waiting bytes spill to a file (patches/kazarov-android-extract.patch).
+    const unsigned jobs = requested_jobs > 0 ? static_cast<unsigned>(requested_jobs) : 1u;
     JanitorStart(Utf8(env, image), Utf8(env, root));
     g_worker = std::async(std::launch::async, [image = Utf8(env, image), root = Utf8(env, root), jobs] {
         __android_log_print(ANDROID_LOG_INFO, "ChronicleTwo", "setup: extracting %s into %s with %u jobs",
