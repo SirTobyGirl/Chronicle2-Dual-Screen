@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "platform/face_buttons.hpp"
 #include "platform/gpu_driver.hpp"
 #include "platform/input.hpp"
 #include "platform/save_sync.hpp"
@@ -136,6 +137,21 @@ Row SaveSyncNow() {
     Row row{.key = "saves.sync_now", .label = "Sync saves now", .help = "Copies newer saves each way now. It also runs at start,\nafter a save and when the game is closed."};
     row.value = [](const Config &) { return std::string(save_sync::Status() == "Off" ? "Off" : "Left/Right"); };
     row.step = [](Config &, int) { save_sync::Now(); };
+    return row;
+}
+#endif
+
+#ifdef __ANDROID__
+// The colours of the A/B/X/Y prompts, to match the Thor's caps; the change shows on the next frame.
+Row FaceButtons() {
+    Row row{.key = "input.face_buttons", .label = "Button colours", .help = "A/B/X/Y prompts to match your Thor's buttons:\nwhite, black, or colour (A red, B yellow, Y green, X blue)."};
+    row.value = [](const Config &) {
+        const std::string choice = face_buttons::Current();
+        return choice == "white" ? std::string("White") : choice == "black" ? std::string("Black")
+                                                      : choice == "rainbow" ? std::string("Colour")
+                                                                            : std::string("Original");
+    };
+    row.step = [](Config &, int direction) { face_buttons::Step(direction); };
     return row;
 }
 #endif
@@ -437,6 +453,9 @@ std::vector<Page> MakePages() {
                                  Number<&Config::haptics_strength>("input.haptics_strength", "Haptics strength", "DualSense actuator strength.", {0, .25, .5, .75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
                                  Choice<&Config::glyphs_new>("input.glyphs", "Button symbols", "New redraws the game's button symbols from glyphs/.\nOriginal keeps the PlayStation art.", {"Original", "New"}),
                                  Choice<&Config::glyph_device>("input.glyph_device", "Glyph style", "Auto follows the last device used.\nKeyboard prompts follow your current bindings.", {"Auto", "PS3", "PS4", "PS5", "PS5 Color", "Xbox", "Switch", "Steam Deck", "Steam Controller", "Keyboard"}),
+#ifdef __ANDROID__
+                                 FaceButtons(),
+#endif
                                  Choice<&Config::keyboard_walk>("input.keyboard_walk", "Keyboard movement", "Run: keys run and the Walk key walks.\nWalk: keys walk and the Walk key runs.", {"Run", "Walk"}),
                                  Choice<&Config::mouse_zoom>("input.mouse_zoom", "Mouse wheel zoom", "Wheel changes camera distance while walking.\nMenus use the wheel for selection instead.", {"Off", "On"}),
                                  Choice<&Config::mouse_fixed_look>("input.mouse_fixed_look", "Fixed camera mouse look", "Gently look around fixed-camera rooms.\nThe view returns when the mouse rests.", {"Off", "On"}),

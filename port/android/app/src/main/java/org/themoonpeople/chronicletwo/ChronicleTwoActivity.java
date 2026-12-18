@@ -121,8 +121,7 @@ public final class ChronicleTwoActivity extends SDLActivity {
      * Thor (its caps read A, B, X, Y like an Xbox pad's), so the chosen atlas is copied over glyphs/xbox.png.
      */
     private void applyFaceButtons() {
-        String style = getSharedPreferences("thor-setup", MODE_PRIVATE)
-                .getString(ChronicleTwoSetupActivity.PREF_FACE_BUTTONS, null);
+        String style = ChronicleTwoSetupActivity.faceButtons(runDir());
         if (style == null) return;
         java.io.File glyphs = new java.io.File(runDir(), "glyphs");
         java.io.File chosen = new java.io.File(glyphs, "thor_" + style + ".png");

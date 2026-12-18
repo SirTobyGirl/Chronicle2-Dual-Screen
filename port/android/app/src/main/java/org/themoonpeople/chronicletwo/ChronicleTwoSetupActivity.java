@@ -91,11 +91,25 @@ public final class ChronicleTwoSetupActivity extends Activity {
         return new File(runDir(), "data");
     }
 
-    /** The face-button colours (thor_<choice>.png), chosen once; ChronicleTwoActivity applies them each start. */
-    static final String PREF_FACE_BUTTONS = "face-buttons";
+    /**
+     * The face-button colours (white, black or rainbow: glyphs/thor_<choice>.png), chosen once here and changed in
+     * Options > Controls > Button colours (port/src/platform/face_buttons.cpp); ChronicleTwoActivity applies them.
+     */
+    static File faceButtonsFile(File runDir) {
+        return new File(runDir, "face-buttons.txt");
+    }
+
+    static String faceButtons(File runDir) {
+        try {
+            String choice = new String(java.nio.file.Files.readAllBytes(faceButtonsFile(runDir).toPath())).trim();
+            return choice.isEmpty() ? null : choice;
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
 
     private void startGame() {
-        if (getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_FACE_BUTTONS, null) == null) {
+        if (faceButtons(runDir()) == null) {
             chooseFaceButtons();
             return;
         }
@@ -171,7 +185,11 @@ public final class ChronicleTwoSetupActivity extends Activity {
             option.addView(label);
 
             option.setOnClickListener(v -> {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_FACE_BUTTONS, choice[0]).apply();
+                try (FileOutputStream out = new FileOutputStream(faceButtonsFile(runDir()))) {
+                    out.write((choice[0] + "\n").getBytes());
+                } catch (java.io.IOException e) {
+                    Log.w(TAG, "setup: could not keep the face-button choice", e);
+                }
                 Log.i(TAG, "setup: face buttons " + choice[0]);
                 startGame();
             });

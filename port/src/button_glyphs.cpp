@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "platform/face_buttons.hpp"
 #include "platform/glyphs.hpp"
 #include "platform/input.hpp"
 #include "platform/settings.hpp"
@@ -264,6 +265,9 @@ std::string ButtonGlyphsStyle() {
                 style += std::string("|") + action + "=" + shown;
             }
         }
+    }
+    if (!style.empty()) {
+        style += face_buttons::Tag(); // Android: a new face-button atlas repaints like a new style
     }
     return style;
 }
