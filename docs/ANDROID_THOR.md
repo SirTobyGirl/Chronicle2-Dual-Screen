@@ -705,3 +705,20 @@ All a player needs is the Thor and their own `Dark Chronicle (PAL).iso` on it: t
   Palm Brinks (`--jump town:10`) rendered normally.
 - **Test aid.** `adb push <iso> files/test.iso` then `am start -n .../.ChronicleTwoSetupActivity --es
   chronicle.import_iso test.iso` converts it in place without the picker.
+
+## Face-button colours (2026-12-19)
+Thors ship with different face-button caps, so on first start (before the disc import, or before the game if the data
+is already there) `ChronicleTwoSetupActivity.chooseFaceButtons` asks which the player has: **White** (white buttons,
+black letters), **Black** (black buttons, white letters) or **Colour** (white letters; A red, B yellow, Y green, X blue).
+Each option previews the four buttons in the Thor's diamond (X top, Y left, A right, B bottom); D-pad + A or a tap
+chooses. The choice is the `face-buttons` pref of `thor-setup` (app preferences, not the save or `config.json`).
+
+- The atlases `port/assets/glyphs/thor_{white,black,rainbow}.png` are `xbox.png` (repo art, not retail) with the four
+  face glyphs recoloured by `scripts/gen_thor_glyphs.py` (Pillow): rim, disc and letter are separated per pixel, keeping
+  the anti-aliasing. Re-run it if `xbox.png` changes.
+- The Thor draws the `xbox` style (`ApplyHandheldLayout` in `config.cpp`: its caps read A/B/X/Y like an Xbox pad), so
+  `ChronicleTwoActivity.applyFaceButtons` copies the chosen atlas over `glyphs/xbox.png` at every start, after the asset
+  unpack that would restore the original.
+- Verified on the Thor: the screen shows on first start, D-pad focus and A confirm work, and `glyphs/xbox.png` is the
+  chosen atlas afterwards. Not yet seen on an in-game prompt screen.
+- To ask again there is no setting yet: clearing the app's data (which also deletes the converted game data) resets it.
