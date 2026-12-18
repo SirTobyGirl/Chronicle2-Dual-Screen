@@ -47,6 +47,9 @@ notes="$(mktemp)"
     fi
 } > "$notes"
 
-gh release create "$tag" "$apk" --target "$(git rev-parse HEAD)" --title "Thor build $build" --notes-file "$notes"
+# The tag goes up with git: creating it through the API wants the token's "workflow" scope (the tree has workflows).
+git tag -f "$tag" HEAD
+git push origin "refs/tags/$tag"
+gh release create "$tag" "$apk" --verify-tag --title "Thor build $build" --notes-file "$notes"
 rm -f "$notes"
 echo "released $tag"
