@@ -111,8 +111,39 @@ Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeDataMissing(
     return FirstRunDataMissing(std::filesystem::path(Utf8(env, root))) ? JNI_TRUE : JNI_FALSE;
 }
 
+// While the extractor runs, drops the disc image's and the output archive's pages from the page cache every half
+// second. Reading 4.7 GB through it kept free memory near zero, and Android's low-memory killer judges by free memory
+// (with pressure), so it ended the import although most of that memory was clean, reclaimable cache.
+std::atomic<bool> g_janitor_stop{false};
+std::thread       g_janitor;
+
+void DropCache(const std::filesystem::path &path) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return;
+    }
+    ::fdatasync(fd);
+    ::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+    ::close(fd);
+}
+
+void JanitorStart(const std::string &image, const std::string &root) {
+    if (g_janitor.joinable()) {
+        g_janitor_stop = true;
+        g_janitor.join();
+    }
+    g_janitor_stop = false;
+    g_janitor = std::thread([image, archive = std::filesystem::path(root).parent_path() / "data.zip"] {
+        while (!g_janitor_stop) {
+            DropCache(image);
+            DropCache(archive);
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
+    });
+}
+
 extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeExtractBegin(
-    JNIEnv *env, jclass, jstring image, jstring root) {
+    JNIEnv *env, jclass, jstring image, jstring root, jint requested_jobs) {
     std::scoped_lock lock(g_lock);
     if (g_worker.valid() && g_worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return;
@@ -120,7 +151,9 @@ extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleT
     g_failure.clear();
     // Two workers, as on iOS: the source is read a piece at a time and waiting bytes spill to a file
     // (patches/kazarov-android-extract.patch), so memory stays well inside what Android lets a game keep.
-    const unsigned jobs = std::clamp(std::thread::hardware_concurrency(), 1u, 2u);
+    const unsigned jobs = requested_jobs > 0 ? static_cast<unsigned>(requested_jobs)
+                                             : std::clamp(std::thread::hardware_concurrency(), 1u, 2u);
+    JanitorStart(Utf8(env, image), Utf8(env, root));
     g_worker = std::async(std::launch::async, [image = Utf8(env, image), root = Utf8(env, root), jobs] {
         __android_log_print(ANDROID_LOG_INFO, "ChronicleTwo", "setup: extracting %s into %s with %u jobs",
                             image.c_str(), root.c_str(), jobs);
@@ -147,6 +180,10 @@ Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeExtractPoll(
             return env->NewStringUTF(answer.c_str());
         }
         g_failure = g_worker.get();
+        g_janitor_stop = true;
+        if (g_janitor.joinable()) {
+            g_janitor.join();
+        }
         if (!g_failure.empty()) {
             __android_log_print(ANDROID_LOG_ERROR, "ChronicleTwo", "setup: %s", g_failure.c_str());
         }

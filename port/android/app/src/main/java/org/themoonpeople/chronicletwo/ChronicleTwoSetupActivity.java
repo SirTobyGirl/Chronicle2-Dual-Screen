@@ -40,7 +40,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
 
     static native boolean nativeDataMissing(String root);
 
-    static native void nativeExtractBegin(String image, String root);
+    static native void nativeExtractBegin(String image, String root, int jobs);
 
     static native String nativeExtractPoll();
 
@@ -235,7 +235,9 @@ public final class ChronicleTwoSetupActivity extends Activity {
 
             long start = System.currentTimeMillis();
             String lastStage = "";
-            nativeExtractBegin(copy.getAbsolutePath(), dataRoot().getAbsolutePath());
+            // Test aid: --ei chronicle.import_jobs N (0 = the default, two workers).
+            nativeExtractBegin(copy.getAbsolutePath(), dataRoot().getAbsolutePath(),
+                    getIntent().getIntExtra("chronicle.import_jobs", 0));
             while (true) {
                 Thread.sleep(500);
                 String[] answer = nativeExtractPoll().split("\t", 3);
