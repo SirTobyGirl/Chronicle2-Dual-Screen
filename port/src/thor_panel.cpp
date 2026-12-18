@@ -1374,6 +1374,251 @@ void DrawSlotButton(const Box &box, const Snapshot::ActiveSlot &slot, Place plac
     }
 }
 
+// The tab icons: flat shapes in the panel's gold, drawn from triangles so they need no art. Coordinates are in a
+// 100-unit square the icon is fitted into.
+struct Pen {
+    float x0, y0, s;
+    Rgb   c;
+    Rgb   bg; // the tab behind, for holes and cut lines
+
+    float X(float u) const { return x0 + u * s / 100.0f; }
+
+    float Y(float v) const { return y0 + v * s / 100.0f; }
+
+    void Tris(const std::vector<std::pair<float, float>> &pts, Rgb col) const {
+        const float                sx = g_scale_x.load();
+        const float                sy = g_scale_y.load();
+        const gfx::LogicalMapping  m = gfx::GetLogicalMapping(g_panel);
+        std::vector<gfx::Vertex2D> v;
+        v.reserve(pts.size());
+        for (const auto &[u, w] : pts) {
+            v.push_back({
+                (X(u) * sx - m.offset_x) / m.scale_x,
+                (Y(w) * sy - m.offset_y) / m.scale_y,
+                0.0f,
+                0.0f,
+                0.0f,
+                {static_cast<uint8_t>(col.r / 2), static_cast<uint8_t>(col.g / 2), static_cast<uint8_t>(col.b / 2), 0x80}
+            });
+        }
+        gfx::DrawState state;
+        gfx::Draw2D(gfx::Primitive::Triangles, v, {}, state);
+    }
+
+    // A convex polygon, as a fan.
+    void Poly(const std::vector<std::pair<float, float>> &pts, Rgb col) const {
+        std::vector<std::pair<float, float>> t;
+        for (std::size_t i = 1; i + 1 < pts.size(); i++) {
+            t.insert(t.end(), {pts[0], pts[i], pts[i + 1]});
+        }
+        Tris(t, col);
+    }
+
+    void Box(float u, float v, float w, float h, Rgb col) const { Poly({
+                                                                           {u,     v    },
+                                                                           {u + w, v    },
+                                                                           {u + w, v + h},
+                                                                           {u,     v + h}
+ },
+                                                                       col); }
+
+    void Seg(float u0, float v0, float u1, float v1, float width, Rgb col) const {
+        const float len = std::max(0.001f, std::hypot(u1 - u0, v1 - v0));
+        const float nx = -(v1 - v0) / len * width / 2.0f, ny = (u1 - u0) / len * width / 2.0f;
+        Poly({
+                 {u0 + nx, v0 + ny},
+                 {u1 + nx, v1 + ny},
+                 {u1 - nx, v1 - ny},
+                 {u0 - nx, v0 - ny}
+        },
+             col);
+    }
+
+    void Disc(float u, float v, float r, Rgb col, float from = 0.0f, float to = 6.2832f) const {
+        std::vector<std::pair<float, float>> pts{
+            {u, v}
+        };
+        constexpr int kSteps = 28;
+        for (int i = 0; i <= kSteps; i++) {
+            const float a = from + (to - from) * static_cast<float>(i) / kSteps;
+            pts.emplace_back(u + r * std::cos(a), v + r * std::sin(a));
+        }
+        Poly(pts, col);
+    }
+
+    void Ring(float u, float v, float r, float width, Rgb col, float from = 0.0f, float to = 6.2832f) const {
+        constexpr int                        kSteps = 28;
+        std::vector<std::pair<float, float>> t;
+        for (int i = 0; i < kSteps; i++) {
+            const float                   a0 = from + (to - from) * static_cast<float>(i) / kSteps;
+            const float                   a1 = from + (to - from) * static_cast<float>(i + 1) / kSteps;
+            const float                   ri = r - width, ro = r;
+            const std::pair<float, float> p0{u + ri * std::cos(a0), v + ri * std::sin(a0)}, p1{u + ro * std::cos(a0), v + ro * std::sin(a0)},
+                p2{u + ro * std::cos(a1), v + ro * std::sin(a1)}, p3{u + ri * std::cos(a1), v + ri * std::sin(a1)};
+            t.insert(t.end(), {p0, p1, p2, p0, p2, p3});
+        }
+        Tris(t, col);
+    }
+};
+
+constexpr Rgb kIconShade{0xA8, 0x80, 0x38};
+
+void IconBackpack(const Pen &p) {
+    p.Ring(50, 22, 13, 6, p.c, 3.1416f, 6.2832f); // the carry loop
+    p.Box(18, 30, 64, 62, p.c);                   // the body, its top corners rounded
+    p.Disc(30, 34, 12, p.c);
+    p.Disc(70, 34, 12, p.c);
+    p.Box(30, 22, 40, 12, p.c);
+    p.Box(18, 30, 64, 6, p.bg); // the flap's edge
+    p.Box(18, 36, 64, 56, p.c);
+    p.Box(30, 58, 40, 26, kIconShade); // the front pocket
+    p.Box(30, 58, 40, 4, p.bg);
+    p.Box(46, 52, 8, 12, p.bg); // its buckle
+    p.Box(48, 54, 4, 8, p.c);
+}
+
+void IconMap(const Pen &p) {
+    // A map folded in three, the middle panel in shade, and a pin on it.
+    p.Poly({
+               {10, 24},
+               {37, 16},
+               {37, 80},
+               {10, 88}
+    },
+           p.c);
+    p.Poly({
+               {37, 16},
+               {63, 24},
+               {63, 88},
+               {37, 80}
+    },
+           kIconShade);
+    p.Poly({
+               {63, 24},
+               {90, 16},
+               {90, 80},
+               {63, 88}
+    },
+           p.c);
+    p.Seg(18, 70, 30, 56, 4, p.bg); // a dashed route
+    p.Seg(44, 52, 56, 46, 4, p.bg);
+    p.Disc(72, 38, 11, p.bg);
+    p.Poly({
+               {63, 42},
+               {81, 42},
+               {72, 60}
+    },
+           p.bg);
+    p.Disc(72, 38, 7, kIconShade);
+    p.Disc(72, 38, 3, p.bg);
+}
+
+void IconWeapons(const Pen &p) {
+    // A sword, point up, and a gun beside it.
+    p.Poly({
+               {30, 6 },
+               {37, 16},
+               {37, 62},
+               {23, 62},
+               {23, 16}
+    },
+           p.c);                          // the blade
+    p.Seg(30, 14, 30, 58, 2, kIconShade); // its fuller
+    p.Box(12, 62, 36, 8, p.c);            // the cross-guard
+    p.Box(26, 70, 8, 16, kIconShade);     // the grip
+    p.Disc(30, 90, 6, p.c);               // the pommel
+    p.Box(48, 36, 44, 12, p.c);           // the barrel and slide
+    p.Box(88, 32, 4, 5, p.c);             // the sight
+    p.Box(52, 48, 28, 6, kIconShade);
+    p.Poly({
+               {56, 52},
+               {72, 52},
+               {68, 84},
+               {52, 84}
+    },
+           p.c);                              // the grip
+    p.Ring(78, 56, 8, 3, p.c, 0.0f, 3.1416f); // the trigger guard
+    p.Seg(76, 52, 74, 60, 3, p.c);            // the trigger
+}
+
+void IconPartyHat(const Pen &p) {
+    p.Poly({
+               {50, 12},
+               {80, 86},
+               {20, 86}
+    },
+           p.c); // the cone
+    // Stripes across it, cut to the cone.
+    p.Poly({
+               {40.3f, 36},
+               {59.7f, 36},
+               {63.7f, 46},
+               {36.3f, 46}
+    },
+           kIconShade);
+    p.Poly({
+               {32.3f, 56},
+               {67.7f, 56},
+               {71.7f, 66},
+               {28.3f, 66}
+    },
+           kIconShade);
+    p.Box(14, 84, 72, 8, kIconShade); // the brim
+    p.Disc(50, 11, 9, p.c);           // the pompom
+    p.Disc(50, 11, 4, kIconShade);
+    p.Disc(14, 30, 4, p.c); // confetti
+    p.Box(82, 26, 6, 6, p.c);
+    p.Disc(88, 60, 3, p.c);
+    p.Box(8, 58, 5, 5, p.c);
+}
+
+void IconCog(const Pen &p) {
+    constexpr int kTeeth = 8;
+    for (int i = 0; i < kTeeth; i++) {
+        const float a = 6.2832f * static_cast<float>(i) / kTeeth;
+        const float c = std::cos(a), s = std::sin(a), w = 9.0f;
+        p.Poly({
+                   {50 + 30 * c - w * s,        50 + 30 * s + w * c       },
+                   {50 + 46 * c - w * 0.7f * s, 50 + 46 * s + w * 0.7f * c},
+                   {50 + 46 * c + w * 0.7f * s, 50 + 46 * s - w * 0.7f * c},
+                   {50 + 30 * c + w * s,        50 + 30 * s - w * c       }
+        },
+               p.c);
+    }
+    p.Disc(50, 50, 34, p.c);
+    p.Ring(50, 50, 24, 4, kIconShade);
+    p.Disc(50, 50, 13, p.bg);
+}
+
+void IconLightbulb(const Pen &p) {
+    p.Disc(50, 40, 26, p.c); // the glass
+    p.Poly({
+               {32, 56},
+               {68, 56},
+               {62, 72},
+               {38, 72}
+    },
+           p.c);
+    p.Seg(44, 62, 47, 46, 3, kIconShade); // the filament
+    p.Seg(56, 62, 53, 46, 3, kIconShade);
+    p.Ring(50, 42, 6, 3, kIconShade, 3.1416f, 6.2832f);
+    p.Box(38, 74, 24, 5, p.c); // the screw base
+    p.Box(38, 81, 24, 5, p.c);
+    p.Poly({
+               {41, 88},
+               {59, 88},
+               {55, 94},
+               {45, 94}
+    },
+           p.c);
+    for (const float a : {-2.6f, -2.1f, -1.5708f, -1.05f, -0.55f}) { // its glow
+        p.Seg(50 + 32 * std::cos(a), 40 + 32 * std::sin(a), 50 + 42 * std::cos(a), 40 + 42 * std::sin(a), 4, p.c);
+    }
+}
+
+using IconFn = void (*)(const Pen &);
+constexpr IconFn kTabIcon[kTabs] = {IconBackpack, IconMap, IconWeapons, IconPartyHat, IconCog, IconLightbulb};
+
 void DrawBar(const Snapshot &now) {
     Rect(kBar, 0x1C, 0x10, 0x08);
     Rect({0, kBar.y, kWidth, 4}, kGold.r, kGold.g, kGold.b);
@@ -1387,8 +1632,15 @@ void DrawBar(const Snapshot &now) {
         }
         const Rgb edge = open ? kGoldBright : kGoldDim;
         Frame(box, open ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
-        const float width = 12.0f * static_cast<float>(std::strlen(kTabName[i]));
-        Text(kTabName[i], box.x + (box.w - width) / 2.0f, box.y + 56, 2);
+        if (open) {
+            // The open tab closes its page: say so where its icon was.
+            const float width = 18.0f * 4.0f;
+            Text("HIDE", box.x + (box.w - width) / 2.0f, box.y + 52, 3);
+        } else {
+            const Rgb   bg{kPlate.r, kPlate.g, kPlate.b};
+            const float size = 84.0f;
+            kTabIcon[i]({box.x + (box.w - size) / 2.0f, box.y + (box.h - size) / 2.0f, size, kGold, bg});
+        }
         if (!kTabUsable[i]) {
             Rect(box, 0, 0, 0, 150);
         }

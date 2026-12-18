@@ -77,7 +77,17 @@ final class ChronicleTwoSaveSync {
         return tree() != null;
     }
 
+    /**
+     * The picker is open. The Options row's Left/Right repeats while the game has no focus (the button stays held
+     * from the game's view), and every call stacked one more picker: choosing a folder then just showed the next.
+     */
+    private volatile boolean picking;
+    /** When the picker returned: a repeat that arrives just after must not turn the new folder off again. */
+    private volatile long pickedAt;
+
     void pick() {
+        if (picking) return;
+        picking = true;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
@@ -87,6 +97,8 @@ final class ChronicleTwoSaveSync {
     /** Returns whether the result was ours. */
     boolean onResult(int request, int result, Intent data) {
         if (request != REQUEST_PICK) return false;
+        picking = false;
+        pickedAt = android.os.SystemClock.uptimeMillis();
         if (result == Activity.RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             activity.getContentResolver().takePersistableUriPermission(uri,
@@ -100,6 +112,7 @@ final class ChronicleTwoSaveSync {
     }
 
     void clear() {
+        if (picking || android.os.SystemClock.uptimeMillis() - pickedAt < 1500) return;
         Uri uri = tree();
         if (uri != null) {
             try {
