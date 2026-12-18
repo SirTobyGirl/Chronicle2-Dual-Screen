@@ -191,12 +191,15 @@ final class ChronicleTwoUpdater {
     /** A staged download that is newer than what is installed and passes the checks, else null (stale ones go). */
     private File stagedApk(long installed) {
         File best = null;
+        long bestBuild = installed;
         for (File file : listFiles()) {
             long build = file.getName().endsWith(".apk")
                     ? buildNumber(file.getName().substring(0, file.getName().length() - 4))
                     : -1;
-            if (build > installed && matches(file, build)) {
+            if (build > bestBuild && matches(file, build)) {
+                if (best != null) best.delete();
                 best = file;
+                bestBuild = build;
             } else {
                 file.delete();
             }

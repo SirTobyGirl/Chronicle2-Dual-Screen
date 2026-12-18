@@ -648,3 +648,6 @@ The app updates itself from this fork's GitHub releases (`ChronicleTwoUpdater.ja
 Verified on the Thor (staged APK pushed to `files/updates/`, normal launch): 1230 found staged 1231, checked it, and
 opened the installer; the one-time "allow from this source" page appeared, then the update went in and the installer of
 record became `org.themoonpeople.chronicletwo`.
+The second staged update (1232) still asked: unattended updates also need the normal permission
+`UPDATE_PACKAGES_WITHOUT_USER_ACTION` in the manifest (Android 12+), which the installed build lacked. Added; the
+first update to a build carrying it is still confirmed once.
