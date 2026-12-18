@@ -22,9 +22,11 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$branch" 2>/dev/null ||
     exit 1
 fi
 
+# Always this fork: with an upstream remote, gh would otherwise pick TheMoonPeople/ChronicleTwo.
+REPO="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
 build="$(git rev-list --count HEAD)"
 tag="thor-build-$build"
-if gh release view "$tag" >/dev/null 2>&1; then
+if gh release view -R "$REPO" "$tag" >/dev/null 2>&1; then
     echo "$tag is already released" >&2
     exit 1
 fi
@@ -33,7 +35,7 @@ fi
 apk="$HERE/dist/chronicletwo-thor-$build.apk"
 cp "$HERE/dist/chronicletwo-profile.apk" "$apk"
 
-previous="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+previous="$(gh release list -R "$REPO" --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
 notes="$(mktemp)"
 {
     echo "Thor dual-screen build $build ($(git rev-parse --short HEAD))."
@@ -50,6 +52,6 @@ notes="$(mktemp)"
 # The tag goes up with git: creating it through the API wants the token's "workflow" scope (the tree has workflows).
 git tag -f "$tag" HEAD
 git push origin "refs/tags/$tag"
-gh release create "$tag" "$apk" --verify-tag --title "Thor build $build" --notes-file "$notes"
+gh release create -R "$REPO" "$tag" "$apk" --verify-tag --title "Thor build $build" --notes-file "$notes"
 rm -f "$notes"
 echo "released $tag"
