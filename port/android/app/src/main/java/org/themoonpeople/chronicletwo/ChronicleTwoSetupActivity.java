@@ -234,6 +234,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
             android.system.Os.setenv("TMPDIR", scratch.getAbsolutePath(), true);
 
             long start = System.currentTimeMillis();
+            String lastStage = "";
             nativeExtractBegin(copy.getAbsolutePath(), dataRoot().getAbsolutePath());
             while (true) {
                 Thread.sleep(500);
@@ -241,6 +242,10 @@ public final class ChronicleTwoSetupActivity extends Activity {
                 if (answer[0].equals("running")) {
                     float fraction = answer.length > 1 ? Float.parseFloat(answer[1]) : 0;
                     String stage = answer.length > 2 ? answer[2] : "";
+                    if (!stage.equals(lastStage)) {
+                        Log.i(TAG, "setup: stage " + stage + " at " + (System.currentTimeMillis() - start) / 1000 + " s");
+                        lastStage = stage;
+                    }
                     long seconds = (System.currentTimeMillis() - start) / 1000;
                     show("Converting: " + stage + "  (" + Math.round(fraction * 100) + "%, "
                             + seconds / 60 + " min " + seconds % 60 + " s)", fraction);
