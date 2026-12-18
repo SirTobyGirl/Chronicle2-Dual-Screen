@@ -1,3 +1,63 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index bc40572..68a604e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1278,6 +1278,7 @@ dependencies = [
+  "iso9660-rs",
+  "libc",
+  "memmap2",
++ "mimalloc",
+  "png",
+  "rayon",
+  "rfd",
+@@ -1327,6 +1328,15 @@ version = "0.2.16"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+ 
++[[package]]
++name = "libmimalloc-sys"
++version = "0.1.49"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
++dependencies = [
++ "cc",
++]
++
+ [[package]]
+ name = "libredox"
+ version = "0.1.25"
+@@ -1402,6 +1412,15 @@ dependencies = [
+  "libc",
+ ]
+ 
++[[package]]
++name = "mimalloc"
++version = "0.1.52"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
++dependencies = [
++ "libmimalloc-sys",
++]
++
+ [[package]]
+ name = "miniz_oxide"
+ version = "0.8.9"
+diff --git a/Cargo.toml b/Cargo.toml
+index 6662c0e..3a4dae5 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -24,6 +24,11 @@ sha2 = "0.11.1"
+ zstd = { version = "0.14.2", default-features = false }
+ libc = "0.2"
+ 
++# Android: the extractor's allocations outgrow a Scudo size class's region in the model pass, and the overflow goes
++# to Scudo's secondary allocator, a mapping each, until vm.max_map_count (65530) aborts the process.
++[target.'cfg(target_os = "android")'.dependencies]
++mimalloc = { version = "0.1", default-features = false }
++
+ [features]
+ # The desktop setup window; iOS builds without it.
+ default = ["desktop-ui"]
 diff --git a/src/rust/archive.rs b/src/rust/archive.rs
 index 410851a..ef64247 100644
 --- a/src/rust/archive.rs
@@ -43,6 +103,19 @@ index 410851a..ef64247 100644
              SourceData::Mapped { file, .. } => {
                  if range.is_empty() {
                      return Ok(SourceSlice::Borrowed(&[]));
+diff --git a/src/rust/lib.rs b/src/rust/lib.rs
+index f82914d..1dc5e04 100644
+--- a/src/rust/lib.rs
++++ b/src/rust/lib.rs
+@@ -1,3 +1,8 @@
++// Android: mimalloc instead of Scudo for the Rust side (see Cargo.toml).
++#[cfg(target_os = "android")]
++#[global_allocator]
++static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
++
+ pub mod core;
+ #[cfg(not(test))]
+ mod host_jobs;
 diff --git a/src/rust/spill.rs b/src/rust/spill.rs
 index 843d000..4d39758 100644
 --- a/src/rust/spill.rs
