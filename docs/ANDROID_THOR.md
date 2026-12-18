@@ -645,4 +645,6 @@ The app updates itself from this fork's GitHub releases (`ChronicleTwoUpdater.ja
   signed the installed APKs, or Android refuses the update; that is also why there is no CI release job yet. The APK
   holds no retail data (code, luau scripts, glyphs, fonts from the repo); the disc is still converted on the device.
 
-Not yet verified on the Thor.
+Verified on the Thor (staged APK pushed to `files/updates/`, normal launch): 1230 found staged 1231, checked it, and
+opened the installer; the one-time "allow from this source" page appeared, then the update went in and the installer of
+record became `org.themoonpeople.chronicletwo`.
