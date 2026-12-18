@@ -711,7 +711,7 @@ Thors ship with different face-button caps, so on first start (before the disc i
 is already there) `ChronicleTwoSetupActivity.chooseFaceButtons` asks which the player has: **White** (white buttons,
 black letters), **Black** (black buttons, white letters) or **Colour** (white letters; A red, B yellow, Y green, X blue).
 Each option previews the four buttons in the Thor's diamond (X top, Y left, A right, B bottom); D-pad + A or a tap
-chooses. The choice is the `face-buttons` pref of `thor-setup` (app preferences, not the save or `config.json`).
+chooses. The choice is `face-buttons.txt` beside `config.json` (`white`, `black` or `rainbow`), not the save or the config.
 
 - The atlases `port/assets/glyphs/thor_{white,black,rainbow}.png` are `xbox.png` (repo art, not retail) with the four
   face glyphs recoloured by `scripts/gen_thor_glyphs.py` (Pillow): rim, disc and letter are separated per pixel, keeping
@@ -721,4 +721,9 @@ chooses. The choice is the `face-buttons` pref of `thor-setup` (app preferences,
   unpack that would restore the original.
 - Verified on the Thor: the screen shows on first start, D-pad focus and A confirm work, and `glyphs/xbox.png` is the
   chosen atlas afterwards. Not yet seen on an in-game prompt screen.
-- To ask again there is no setting yet: clearing the app's data (which also deletes the converted game data) resets it.
+- **Options > Controls > Button colours** (Android only, `port/src/platform/face_buttons.cpp`) cycles the three:
+  it writes the file, copies the atlas over `glyphs/xbox.png`, calls `ButtonGlyphsReset()` and bumps a tag that
+  `ButtonGlyphsStyle()` appends, so `MgTextureRefreshButtonGlyphs` repaints the game's textures on the next frame.
+  Verified on the Thor: the first-start screen writes `face-buttons.txt` and the atlas. The Options row is not yet
+  seen on hardware (adb key events do not reach the game's input). PC build: the touched files pass a syntax check;
+  `./build.sh` needs podman or docker, which this machine lacks.
