@@ -29,7 +29,7 @@ import org.json.JSONObject;
  * build number (the tag, thor-build-N, N being the versionCode) is newer than the installed one it downloads the APK
  * in the background, checks that it is this app signed with the same key, and installs it.
  *
- * Installing closes the app (Android 13 does not let it reopen itself from the background), so it only happens while the game is on the title screen; if the player has already
+ * Installing closes the app (Android 13 does not let it reopen itself from the background), so it only happens before a town or dungeon has started (language select, title, load screen); if the player has already
  * started, the download waits in files/updates/ and is installed the next time the app starts. The first update
  * asks the player to allow installs from this app; after that Android lets the app update itself without asking.
  *
@@ -42,8 +42,8 @@ final class ChronicleTwoUpdater {
     private static final String TAG_PREFIX = "thor-build-";
     private static final String ACTION_STATUS = "org.themoonpeople.chronicletwo.UPDATE_STATUS";
 
-    /** True while the game is on the title screen (platform/android_updater.cpp). */
-    static native boolean nativeAtTitle();
+    /** True until a town or dungeon has run this session (platform/android_updater.cpp). */
+    static native boolean nativeBeforePlay();
 
     private final Activity activity;
     private final File dir;
@@ -90,9 +90,9 @@ final class ChronicleTwoUpdater {
             toast("Downloading update (build " + latest + ")");
             File apk = download(url, latest);
             if (apk == null || !matches(apk, latest)) return;
-            // Wait for the title screen: installing mid-game would lose unsaved progress.
+            // Only before play starts: installing mid-game would lose unsaved progress.
             for (int i = 0; i < 30; i++) {
-                if (atTitle()) {
+                if (beforePlay()) {
                     install(apk);
                     return;
                 }
@@ -104,9 +104,9 @@ final class ChronicleTwoUpdater {
         }
     }
 
-    private static boolean atTitle() {
+    private static boolean beforePlay() {
         try {
-            return nativeAtTitle();
+            return nativeBeforePlay();
         } catch (UnsatisfiedLinkError e) {
             return false;
         }

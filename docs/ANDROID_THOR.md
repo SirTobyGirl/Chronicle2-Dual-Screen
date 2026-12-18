@@ -632,9 +632,11 @@ The app updates itself from this fork's GitHub releases (`ChronicleTwoUpdater.ja
   `files/updates/thor-build-N.apk` (via `.part`, renamed when complete).
 - **Checks before install.** The archive must be `org.themoonpeople.chronicletwo`, carry exactly build N, and be signed
   with the installed app's key (`GET_SIGNING_CERTIFICATES`); anything else is deleted.
-- **When it installs.** An install restarts the app, so it waits (up to a minute) for `GetNowLoopNo() == LOOP_TITLE`
-  (`platform/android_updater.cpp`, `nativeAtTitle`). If the player has already left the title screen the APK stays
-  staged and goes in at the next start, before the game loads anything.
+- **When it installs.** An install closes the app, so it waits (up to a minute) until no game has started this run:
+  `nativeBeforePlay` (`platform/android_updater.cpp`) is true until `GetNowLoopNo()` has been `LOOP_EDIT` or
+  `LOOP_DUNGEON`. (A first version waited for `LOOP_TITLE` and never fired on the PAL language screen, which runs
+  before the main loop.) If the player has already started, the APK stays staged and goes in at the next start,
+  before the game loads anything.
 - **How.** `PackageInstaller` session with `USER_ACTION_NOT_REQUIRED`. The first update asks the player to allow
   installs from ChronicleTwo (the app was put there by adb or a file manager); after that Android lets it update
   itself without a tap. A declined or failed install is tried again at the next start.
@@ -656,3 +658,9 @@ first update to a build carrying it is still confirmed once.
 `MY_PACKAGE_REPLACED` receiver that reopened the game was tried (1235/1236) and removed: Android 13 blocks it as a
 background activity start (`allowBackgroundActivityStart: false`). The toast now says the game closes and to open it
 again. Reopening would need the player to grant "display over other apps", or a notification to tap.
+
+First real release: the repo was private (an earlier "public" reading came from `gh` resolving to the upstream remote;
+`release-apk.sh` now passes `-R` for origin on every call) and was made public. The launcher PNGs turned out to be
+Dark Cloud box art copied from the DC1 repo; they were replaced by an original vector icon
+(`res/drawable/ic_launcher_foreground.xml`) and the release carrying them (1239) deleted; the old PNGs remain in history.
+Release 1240 was downloaded by 1237 on the Thor from GitHub in about 5 s.
