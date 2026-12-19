@@ -3474,7 +3474,7 @@ const char *SettingLabel(SettingRow row) {
 const char *SettingHelp(SettingRow row) {
     switch (row) {
         case SettingRow::FaceButtons:
-            return "A/B/X/Y prompts to match your Thor's buttons";
+            return "Prompts to match your Thor's buttons";
         case SettingRow::Overlay:
             return thor_settings::GetOverlay() == thor_settings::Overlay::Details ? "Frame rate, battery and the time" : "Frame rate counter, top left";
         case SettingRow::Power:
@@ -3484,13 +3484,13 @@ const char *SettingHelp(SettingRow row) {
                 case thor_settings::Power::Normal:
                     return "60 FPS, full resolution";
                 case thor_settings::Power::Saver:
-                    return "Longest battery: 30 FPS, PS2 resolution";
+                    return "Longest battery: 30 FPS, PS2 lines";
                 case thor_settings::Power::Custom:
-                    return "Set in the game's Options; tap to choose a mode";
+                    return "Set in Options; tap to pick a mode";
             }
             return "";
         case SettingRow::Autosave:
-            return "Saves on arriving in a town or a dungeon floor";
+            return "Saves on reaching a town or a floor";
         case SettingRow::SkipIntro:
             return "Starts at the title screen, past the logos";
         case SettingRow::AutoUpdate:
@@ -3498,13 +3498,28 @@ const char *SettingHelp(SettingRow row) {
         case SettingRow::SaveSync: {
             const std::string  status = SaveSyncStatus();
             static std::string line;
-            line = status == "Off" ? std::string("Keep saves in step with a folder (Drive...)") : status.substr(0, 46);
+            line = status == "Off" ? std::string("Keep saves in step with a folder") : status.substr(0, 40);
             return line.c_str();
         }
         case SettingRow::Count:
             break;
     }
     return "";
+}
+
+// A button with an arrow: the panel's font has no < or >.
+void ArrowButton(const Box &box, int direction) {
+    DrawButton(box, "", true);
+    const Pen pen{
+        box.x, box.y, box.w, kGoldBright, {kPlate.r, kPlate.g, kPlate.b}
+    };
+    const float tip = direction < 0 ? 30.0f : 70.0f, back = direction < 0 ? 64.0f : 36.0f;
+    pen.Poly({
+                 {back, 26},
+                 {tip,  50},
+                 {back, 74}
+    },
+             kGoldBright);
 }
 
 void DrawSettingsPage() {
@@ -3523,9 +3538,9 @@ void DrawSettingsPage() {
             DrawButton(button, value.c_str(), true);
             continue;
         }
-        DrawButton(SettingPrev(i), "<", true);
+        ArrowButton(SettingPrev(i), -1);
         DrawButton(SettingValue(i), value.c_str(), true);
-        DrawButton(SettingNext(i), ">", true);
+        ArrowButton(SettingNext(i), 1);
     }
 }
 
