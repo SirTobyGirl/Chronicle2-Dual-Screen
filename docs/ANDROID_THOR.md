@@ -559,7 +559,8 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
 - Monica's card and its buttons are not shown (or hit) until she is in the story's party
   (`CheckQuickChange(1) & QUICK_CHANGE_STATE_IN_PARTY`, `PartyMember::joined`); floor seals still show NOT ON THIS FLOOR
   once she has joined.
-- Built (profile); not yet tried on the Thor.
+- Verified on the Thor (build 1270, `--jump dungeon:1`, a save where Monica has not joined): the Party tab shows only
+  Max's card. The tap fix needs a real thumb (adb taps do not move): not yet confirmed by hand.
 
 ### Ridepod tab hidden (2026-12-20)
 - The RIDEPOD tab had no page (it was drawn greyed out), so it is off the bar: `kTabShown` in `thor_panel.cpp`. The six
@@ -567,7 +568,7 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   Page numbers are unchanged (Ridepod keeps 4), so bringing it back is a one-value change.
 - Plan (user's idea): no separate tab. When the Party tab's RIDEPOD button has put Max in the Ridepod, the lower screen
   shows the Ridepod's information and controls (parts, its HP and fuel, its weapons) until he leaves it.
-- Built (profile); not yet tried on the Thor.
+- Verified on the Thor (build 1270): six tabs across the bar, robot gone; the Party tab opens from its new place.
 
 ## Friendly area names
 - The Map tab's town title uses the game's own area name: `thor::AreaTitle()` takes `GetMapTitle(map_no)` (the name the
