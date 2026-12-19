@@ -1,36 +1,86 @@
-# Chronicle Two
+# ChronicleTwo Dual Screen
 
-[![PAL Progress]](https://decomp.dev/TheMoonPeople/ChronicleTwo/pal)
+**Dark Chronicle (Dark Cloud 2), running natively on the AYN Thor:** the game on the top screen, and a live touch
+menu on the bottom screen that never pauses play.
 
-[PAL Progress]: https://decomp.dev/TheMoonPeople/ChronicleTwo/pal.svg?mode=shield&label=PAL&measure=matched_code_percent
-[progress_link]: https://decomp.dev/TheMoonPeople/ChronicleTwo/
+This is an Android build of [ChronicleTwo](https://github.com/TheMoonPeople/ChronicleTwo), the decompilation and native
+port of the PlayStation 2 game. It is not an emulator: the game runs as a native Android app with Vulkan.
 
-[<img src="https://decomp.dev/TheMoonPeople/ChronicleTwo/pal.svg?w=512&h=256" width="512" height="256" alt="PAL decompilation progress">][progress_link]
+## What you need
 
-Chronicle Two is a decompilation of Dark Chronicle/Dark Cloud 2 for the
-PlayStation 2, and a native port built from it.
+- An AYN Thor.
+- Your own copy of **Dark Chronicle (PAL)** as an `.iso` file. No game data comes with the app.
+- About 11 GB of free space while the game data is set up (about 4 GB once it is done).
 
-## Building and running
+No PC is needed: everything is set up on the Thor.
 
-Clone with submodules: `git clone --recurse-submodules https://github.com/TheMoonPeople/ChronicleTwo.git`
+## Installing
 
-Place the PAL disc image `Dark Chronicle (PAL).iso` in `rom/pal/`. The build
-runs in a container that [Kazarov](tools/kazarov/README.md) builds on first use,
-so Docker or Podman must be installed.
+1. Copy your `Dark Chronicle (PAL).iso` onto the Thor, for example into `Download`.
+2. Download the latest APK from the [Releases page](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases)
+   and install it.
+3. Open **Dark Chronicle** and choose which face buttons your Thor has (white, black or coloured), so the game's
+   button prompts match them.
+4. Tap **Choose disc image** and pick the ISO. The game data is converted on the Thor, once, in about 8 minutes. Keep
+   the app open while it works.
+5. The game starts. New versions download from GitHub and install themselves when you open the app, before you start
+   playing.
 
-- `./build.sh` builds the PAL executable (`ps2-pal`) and checks it against retail.
-  `./build.sh ps2-pal elf objdiff` builds only the named targets; `CLEAN=1 ./build.sh`
-  rebuilds from scratch.
-- `./run.sh` builds and runs the Release port; `./run.sh ps2-pal` builds, masters a disc image and boots it in PCSX2.
-- `build.bat` and `run.bat` do the same on Windows.
-- `./build.sh switch` or `build.bat switch` builds the Mesa Vulkan Switch port;
-  [Switch documentation](docs/SWITCH.md) covers installation and development-unit testing.
-- `tools/kazarov/scripts/kazarov shell` opens a shell in the build container, with the
-  project at `/work/chronicletwo`.
-- `port/flatpak.sh` packages the PC port as a Flatpak, `chronicletwo.flatpak`, which CI
-  also builds; `docs/FLATPAK.md` covers building, installing and its first start.
+## The bottom screen
 
-## Diffing
+In towns, on the title screen and in cutscenes, the bottom screen continues the top screen's picture. In play, a bar
+along its foot holds the three active-item buttons and seven tabs; a tab opens its page over the bottom screen, and
+tapping it again (it reads **HIDE**) closes it.
 
-Build with `./build.sh ps2-pal elf objdiff`, then open the project in the objdiff
-GUI. It reads the `objdiff.json` that the build writes at the root.
+| Tab | What it does |
+|---|---|
+| **Items** | The bag as a grid: drag items between the bag and the three active slots, tap to use, read each item's help text, throw items away. |
+| **Map** | A live 3D map of the dungeon floor or town you are in, with doors and the townspeople by name; pinch to zoom, drag to turn. In dungeons it tracks the floor's medal conditions; during Spheda it shows the course with the ball, the pin and the aimed shot. |
+| **Weapons** | Max's and Monica's two weapons each, with WHP, ABS and stats. Fuse synthspheres, Spectrumize items, and see what a Build Up needs. |
+| **Party** | Both characters' HP and weapons. Switch between Max and Monica in a dungeon (floor seals respected), and enter the Ridepod or a monster form. |
+| **Ridepod** | Coming later. |
+| **Inventions** | The ideas you can photograph in the current area, ticked once your idea book holds them, with hints. |
+| **Settings** | The Thor's own settings (below). |
+
+Everything you do on the bottom screen goes through the game's own rules, at a safe point in its loop, so a tap never
+breaks the game's state. Touching the bottom screen never takes the controller away from the game.
+
+## Made for the Thor
+
+- **Button prompts** in Nintendo layout (A on the right, B at the bottom), drawn in your Thor's colours: white, black,
+  or coloured (A red, B yellow, X blue, Y green).
+- **Power modes:** High (up to 120 FPS, full resolution), Normal (60 FPS) or Saver (30 FPS at the PS2's resolution, for
+  the longest battery life).
+- **Top screen info:** off, a frame-rate counter, or frame rate with battery level and the time.
+- **Saves that move with you:** saves use the PC port's format and folder layout. Save sync keeps them in step with a
+  folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC.
+- **Automatic updates** from this page's releases, which you can switch off in Settings.
+- **Custom GPU drivers:** put a Turnip driver package in the app's `drivers` folder and pick it in the game's Options.
+
+## Status
+
+This is a work in progress, built on a decompilation that is itself in progress, so expect rough edges.
+
+- PAL only for now; NTSC-U is planned.
+- The Ridepod tab is not built yet.
+- If something goes wrong, the game keeps logs in
+  `Android/data/org.themoonpeople.chronicletwo/files/logs/`; attaching the newest one to an
+  [issue](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues) helps.
+
+## Building from source
+
+The APK is built on Linux with the Android NDK; `port/android/build-android.sh profile` builds it and
+`port/android/release-apk.sh` publishes a release. [docs/ANDROID_THOR.md](docs/ANDROID_THOR.md) is the development log:
+how each part works, the game structures it reads, and what has been tested on the Thor. The rest of the tree is
+ChronicleTwo's: see its [README](https://github.com/TheMoonPeople/ChronicleTwo) for the decompilation, the PC port and
+the other builds.
+
+## Credits
+
+- [TheMoonPeople/ChronicleTwo](https://github.com/TheMoonPeople/ChronicleTwo): the decompilation and native port this
+  build is made from, and its Kazarov engine.
+- [Chronicle-Dual-Screen](https://github.com/SirTobyGirl/Chronicle-Dual-Screen): the Dark Cloud dual-screen build for the
+  Thor that this one follows.
+
+Dark Chronicle and Dark Cloud are the property of their owners. This project contains no game data; you need your own
+copy of the game.
