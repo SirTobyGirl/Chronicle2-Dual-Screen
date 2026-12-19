@@ -781,3 +781,12 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - Verified on the Thor in Palm Brinks: Details showed `FPS 60.2  BAT 90+  00:14`; Power Normal wrote `max_fps` 60 and
   the counter read 60; both set back afterwards. Not tried yet: Saver's frame rate, Button colours from this tab, Save
   sync from this tab.
+
+## Title backdrop for recording (2026-12-20)
+- Test option `--title-backdrop` (`GameTitleBackdrop()` in `test_hooks`): the title screen draws only its level (map
+  `s19`, the cave with the mural, its camera panning on its own path) with no logo, PUSH START or menu, and the idle
+  count stays at zero so the attract movie never starts. Off by default; for trailer footage.
+- On the Thor: `am start -n org.themoonpeople.chronicletwo/.ChronicleTwoActivity --es chronicle.args
+  '"--jump title --title-backdrop"'`. The lower screen shows the extended picture (the water below the mural).
+- Recorded 2 minutes of both screens with `screenrecord --display-id`; the camera's path returns to the mural after
+  about 2 minutes. Verified on the Thor (build 1272).
