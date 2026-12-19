@@ -737,3 +737,24 @@ chooses. The choice is `face-buttons.txt` beside `config.json` (`white`, `black`
   repeated `OPEN_DOCUMENT_TREE` starts about 70 ms apart): the row's Left/Right repeats while the picker has focus.
   Choosing a folder closed the top picker and showed the next one. `ChronicleTwoSaveSync.pick` now opens one until it
   returns, and `clear` is ignored for 1.5 s after it. Not yet re-tried with a cloud folder on the Thor.
+
+## Settings tab (2026-12-19)
+A seventh tab (cog icon; Ridepod now has a robot) holds the Thor's settings, one row each, changed by the arrows or a
+tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, values in `platform/thor_settings.cpp`):
+
+| Row | Values | Stored in |
+|---|---|---|
+| Button colours | White, Black, Colour | `face-buttons.txt` |
+| Top screen info | Off, FPS, Details (FPS, battery %, `+` charging, the time) | `video.show_fps` + `thor-settings.txt` `overlay=` |
+| Power | High (uncapped, interpolated, 3D at display lines), Normal (60 FPS), Saver (30 FPS, interpolation off, 480 lines); Custom if Options set other values | `video.max_fps`, `video.interpolation`, `video.render_scale` |
+| Autosave, Skip intro | On, Off | `game.autosave`, `game.skip_intro` |
+| Auto updates | On, Off | the updater's `no-auto-update` marker |
+| Save sync | Choose folder / Sync now | `ChronicleTwoSaveSync` |
+
+- Changes are queued and run by `thor::ProcessSettings()` from `PumpHost` (`main.cpp`, Android only), outside any
+  recording: `ProcessTick` runs only in the dungeon loop, so in a town they never ran.
+- Details is `PresentFpsText` + `thor_settings::OverlaySuffix()` (re-read once a second; SDL power info, local time).
+- The panel font has no `<` `>`, so the arrows are drawn as triangles (`ArrowButton`).
+- Verified on the Thor in Palm Brinks: Details showed `FPS 60.2  BAT 90+  00:14`; Power Normal wrote `max_fps` 60 and
+  the counter read 60; both set back afterwards. Not tried yet: Saver's frame rate, Button colours from this tab, Save
+  sync from this tab.
