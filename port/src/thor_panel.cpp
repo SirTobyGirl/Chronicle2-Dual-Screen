@@ -481,9 +481,11 @@ struct Action {
     WeaponRef weapon;
     int       bag = -1;
     int       count = 0;
+    int       waited = 0; // Switch: ticks it has waited for the character to be free
 };
 
 std::vector<Action> g_actions;
+bool                g_monica_shown = false; // the Party tab draws Monica's card (she has joined)
 
 int TabAt(float x, float y) {
     for (int i = 0; i < kTabs; i++) {
@@ -1075,6 +1077,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         }
         if (g_page == kPageParty) {
             for (int c = 0; c < 2; c++) {
+                if (c == 1 && !g_monica_shown) {
+                    continue; // her card is not drawn before she joins
+                }
                 if (event.action == 0 && PartySwitchBox(c).Contains(x, y)) {
                     g_party_press = c;
                 }
@@ -1082,10 +1087,17 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     g_party_press = 2 + c;
                 }
             }
+            // A thumb always moves a little during a tap: moves keep the press (they used to cancel it, so only a
+            // perfectly still tap switched). The lift decides, anywhere on the button.
+            if (g_party_press != -1 && event.action == 2) {
+                continue;
+            }
             if (g_party_press != -1 && event.action != 0) {
                 const bool form = g_party_press >= 2;
                 const Box  hit = form ? PartyFormBox(g_party_press - 2) : PartySwitchBox(g_party_press);
-                if (event.action == 1 && hit.Contains(x, y)) {
+                // One change at a time: a second tap while one waits would switch straight back.
+                const bool pending = std::any_of(g_actions.begin(), g_actions.end(), [](const Action &a) { return a.kind == Action::Kind::Switch; });
+                if (event.action == 1 && hit.Contains(x, y) && !pending) {
                     Action action{Action::Kind::Switch, {}, {}};
                     action.count = form ? 1 : 0;
                     g_actions.push_back(action);
@@ -1242,6 +1254,7 @@ void ProcessSettings() {
 void ProcessTick() {
     std::vector<Action> actions;
     actions.swap(g_actions);
+    bool switched = false;
     for (const Action &action : actions) {
         switch (action.kind) {
             case Action::Kind::Use:
@@ -1268,13 +1281,26 @@ void ProcessTick() {
             case Action::Kind::Spectrumize:
                 Spectrumize(action.bag, action.count);
                 break;
-            case Action::Kind::Switch:
-                if (action.count == 1) {
-                    ChangeForm();
-                } else {
-                    SwitchCharacter();
+            case Action::Kind::Switch: {
+                if (switched) {
+                    break; // one change per batch
+                }
+                // A tap while the character is busy (mid-swing, hit, the last change's effect) waits up to about
+                // three quarters of a second for them to be free instead of being lost.
+                const bool started = action.count == 1 ? ChangeForm() : SwitchCharacter();
+                switched = switched || started;
+                if (!started) {
+                    constexpr int kSwitchWait = 45;
+                    if (action.waited < kSwitchWait) {
+                        Action again = action;
+                        again.waited++;
+                        g_actions.push_back(again);
+                    } else {
+                        CT_LOG_INFO(Menu, "thor: {} refused after waiting", action.count == 1 ? "form change" : "switch");
+                    }
                 }
                 break;
+            }
         }
     }
 }
@@ -3275,9 +3301,13 @@ void DrawPartyPage(bool live) {
         {"WRENCH", "GUN"   },
         {"SWORD",  "ARMLET"}
     };
+    g_monica_shown = party.member[1].joined;
     for (int c = 0; c < 2; c++) {
         const PartyMember &member = party.member[c];
-        const Box          card = PartyCard(c);
+        if (!member.joined) {
+            continue; // Monica stays off the page until she joins the party
+        }
+        const Box card = PartyCard(c);
         Plate(card, member.active ? kGoldBright : kGoldDim, 200);
         Text(kName[c], card.x + 24, card.y + 20, 5);
         const Box button = PartySwitchBox(c);

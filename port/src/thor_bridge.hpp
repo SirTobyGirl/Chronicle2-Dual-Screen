@@ -359,7 +359,8 @@ struct PartyMember {
         int         abs = 0, abs_max = 0;
     };
 
-    bool        unlocked = false; // has joined the party
+    bool        joined = false;   // has joined the story's party (Monica: from the point she joins; hidden before)
+    bool        unlocked = false; // may be changed to now (the game's chara_change flag; floor seals clear it)
     bool        active = false;   // the one being played
     int         hp = 0, max_hp = 0;
     Weapon      weapon[2];

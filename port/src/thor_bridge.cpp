@@ -1325,6 +1325,7 @@ PartySnapshot ReadParty() {
         int       reason = 0;
         const int state = user->CheckQuickChange(c, &reason);
         member.unlocked = (user->GetEnableCharaChangeFlag() & (1 << c)) != 0;
+        member.joined = (state & QUICK_CHANGE_STATE_IN_PARTY) != 0 || member.active;
         if (member.active) {
             const int alt = c == 0 ? USER_CHARA_ROBO : USER_CHARA_MONSTER;
             if (busy) {
