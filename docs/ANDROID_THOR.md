@@ -547,6 +547,20 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   unit 2`), the character-change menu ran and closed without changing, and play went on normally. Entering and leaving a
   real ridepod and the monster form needs a save that owns them: **not yet confirmed on the Thor**.
 
+### Lost taps on the Party buttons, Monica hidden until she joins (2026-12-20)
+- User report: the RIDEPOD button "seems to do nothing, it took a few attempts". Cause: the Party tab cancelled a press
+  on any move event before the lift, and a thumb on the touch screen nearly always moves a pixel or two, so only a
+  perfectly still tap went through (the Settings tab already ignored moves). Moves now keep the press; the lift on the
+  button decides. This affected SWITCH as well.
+- A change tapped while the character is busy (`CanAct()` false: mid-swing, hit, or the last change's effect still
+  playing, when `ChangeSetUnit` refuses) used to be dropped. It now waits up to 45 ticks (about 0.75 s at 60 fps) and is
+  logged as refused after that. Only one change can be pending, and one per tick batch, so a double tap cannot switch
+  there and straight back.
+- Monica's card and its buttons are not shown (or hit) until she is in the story's party
+  (`CheckQuickChange(1) & QUICK_CHANGE_STATE_IN_PARTY`, `PartyMember::joined`); floor seals still show NOT ON THIS FLOOR
+  once she has joined.
+- Built (profile); not yet tried on the Thor.
+
 ## Friendly area names
 - The Map tab's town title uses the game's own area name: `thor::AreaTitle()` takes `GetMapTitle(map_no)` (the name the
   pause menu shows; map 10 uses `now_sub_map_no`, as `MenuMainInit` does) through retail's `ConvertFontCode`, keeping plain
