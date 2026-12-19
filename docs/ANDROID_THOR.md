@@ -727,3 +727,13 @@ chooses. The choice is `face-buttons.txt` beside `config.json` (`white`, `black`
   Verified on the Thor: the first-start screen writes `face-buttons.txt` and the atlas. The Options row is not yet
   seen on hardware (adb key events do not reach the game's input). PC build: the touched files pass a syntax check;
   `./build.sh` needs podman or docker, which this machine lacks.
+
+## Tab icons and the save-folder picker (2026-12-19)
+- **Tab icons.** The panel's tabs show gold icons drawn from triangles (`Pen` and `Icon*` in `thor_panel.cpp`, no art
+  files): backpack (Items), folded map with a pin (Map), sword and gun (Weapons), party hat (Party), cog (Ridepod, still
+  greyed), lightbulb (Inventions). The open tab reads HIDE, since tapping it closes the page. The triangles take
+  full-range vertex colours, where `Rect`'s quads take them halved. Verified on the Thor's lower screen.
+- **Save sync folder picker.** One press on Options > Save sync folder opened the picker 6 and then 11 times (logcat:
+  repeated `OPEN_DOCUMENT_TREE` starts about 70 ms apart): the row's Left/Right repeats while the picker has focus.
+  Choosing a folder closed the top picker and showed the next one. `ChronicleTwoSaveSync.pick` now opens one until it
+  returns, and `clear` is ignored for 1.5 s after it. Not yet re-tried with a cloud folder on the Thor.
