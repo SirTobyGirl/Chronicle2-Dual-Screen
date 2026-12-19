@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -16,8 +17,12 @@
 #include "gfx/gfx.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "platform/config.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/face_buttons.hpp"
 #include "platform/overlay.hpp"
+#include "platform/save_sync.hpp"
+#include "platform/thor_settings.hpp"
 #include "thor_bridge.hpp"
 #include "thor_idea_hints.hpp"
 #include "video/movie_playback.hpp"
@@ -45,11 +50,12 @@ constexpr Box   kSlot[3] = {
     {928,  940, 144, 130},
     {1080, 940, 144, 130},
 };
-constexpr int         kTabs = 6;
-constexpr const char *kTabName[kTabs] = {"ITEMS", "MAP", "WEAPONS", "PARTY", "RIDEPOD", "INVENT"};
-constexpr bool        kTabUsable[kTabs] = {true, true, true, true, false, true}; // the Ridepod tab waits for the game to reach it
+constexpr int         kTabs = 7;
+constexpr const char *kTabName[kTabs] = {"ITEMS", "MAP", "WEAPONS", "PARTY", "RIDEPOD", "INVENT", "SETTINGS"};
+constexpr bool        kTabUsable[kTabs] = {true, true, true, true, false, true, true}; // the Ridepod tab waits for the game to reach it
 
-constexpr Box TabBox(int i) { return {16.0f + 118.0f * static_cast<float>(i), 940, 112, 130}; }
+// Seven tabs fit left of the active-item buttons (x 776) at 98 wide.
+constexpr Box TabBox(int i) { return {16.0f + 106.0f * static_cast<float>(i), 940, 98, 130}; }
 
 constexpr int kPageItems = 0;
 constexpr int kPageMap = 1;
@@ -66,6 +72,9 @@ Box PartySwitchBox(int c) { return {PartyCard(c).x + 810, PartyCard(c).y + 20, 3
 int g_party_press = -1; // the switch button a finger went down on
 
 constexpr int kPageInvent = 5;
+constexpr int kPageSettings = 6;
+
+std::vector<std::function<void()>> g_setting_jobs; // the Settings tab's changes, run by ProcessTick
 
 // The items page: the bag grid, scrolled by rows with the two buttons beside it, the help text and the trash.
 constexpr int   kColumns = 6; // the game's own item board: six across
@@ -986,6 +995,8 @@ bool TownTouch(int action, float x, float y) {
 // The queued touches, turned into the bar's and the pages' own state at once (they change nothing in the game), and into
 // actions for the game for ProcessTick. Called from the draw, so the tabs answer in a town or a menu too. items_live: the
 // character is in play, so the items can be used and moved.
+bool SettingsTouch(int action, float x, float y);
+
 void HandleTouches(const Snapshot &now, bool items_live) {
     std::vector<TouchEvent> events;
     {
@@ -1051,6 +1062,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     CloseMenu();
                 }
             }
+            continue;
+        }
+        if (g_page == kPageSettings && SettingsTouch(event.action, x, y)) {
             continue;
         }
         if (g_page == kPageWeapons && WeaponsTouch(event.action, x, y, items_live)) {
@@ -1218,6 +1232,11 @@ void HandleTouches(const Snapshot &now, bool items_live) {
 
 // At the tick's safe point: what the touches decided, done through the bridge (which checks the game is ready for it).
 void ProcessTick() {
+    std::vector<std::function<void()>> jobs;
+    jobs.swap(g_setting_jobs);
+    for (const auto &job : jobs) {
+        job();
+    }
     std::vector<Action> actions;
     actions.swap(g_actions);
     for (const Action &action : actions) {
@@ -1591,6 +1610,31 @@ void IconCog(const Pen &p) {
     p.Disc(50, 50, 13, p.bg);
 }
 
+void IconRobot(const Pen &p) {
+    p.Seg(50, 8, 50, 22, 4, p.c); // the antenna
+    p.Disc(50, 8, 6, p.c);
+    p.Box(20, 22, 60, 44, p.c);        // the head
+    p.Box(10, 34, 10, 20, kIconShade); // its ears
+    p.Box(80, 34, 10, 20, kIconShade);
+    p.Disc(37, 40, 8, p.bg); // the eyes
+    p.Disc(63, 40, 8, p.bg);
+    p.Disc(37, 40, 4, kGoldBright);
+    p.Disc(63, 40, 4, kGoldBright);
+    p.Box(34, 54, 32, 5, p.bg); // the mouth grille
+    p.Box(40, 54, 3, 5, p.c);
+    p.Box(48, 54, 3, 5, p.c);
+    p.Box(56, 54, 3, 5, p.c);
+    p.Box(42, 66, 16, 6, kIconShade); // the neck
+    p.Poly({
+               {24, 72},
+               {76, 72},
+               {84, 94},
+               {16, 94}
+    },
+           p.c); // the shoulders
+    p.Disc(50, 83, 6, kIconShade);
+}
+
 void IconLightbulb(const Pen &p) {
     p.Disc(50, 40, 26, p.c); // the glass
     p.Poly({
@@ -1618,7 +1662,7 @@ void IconLightbulb(const Pen &p) {
 }
 
 using IconFn = void (*)(const Pen &);
-constexpr IconFn kTabIcon[kTabs] = {IconBackpack, IconMap, IconWeapons, IconPartyHat, IconCog, IconLightbulb};
+constexpr IconFn kTabIcon[kTabs] = {IconBackpack, IconMap, IconWeapons, IconPartyHat, IconRobot, IconLightbulb, IconCog};
 
 void DrawBar(const Snapshot &now) {
     Rect(kBar, 0x1C, 0x10, 0x08);
@@ -1639,7 +1683,7 @@ void DrawBar(const Snapshot &now) {
             Text("HIDE", box.x + (box.w - 96.0f) / 2.0f + 2.0f, box.y + 41, 3);
         } else {
             const Rgb   bg{kPlate.r, kPlate.g, kPlate.b};
-            const float size = 84.0f;
+            const float size = 80.0f;
             kTabIcon[i]({box.x + (box.w - size) / 2.0f, box.y + (box.h - size) / 2.0f, size, kGold, bg});
         }
         if (!kTabUsable[i]) {
@@ -3297,6 +3341,233 @@ void DrawPartyPage(bool live) {
     }
 }
 
+// The Settings tab: the Thor's own choices, one row each. A tap on the row's value, or its arrows, changes it; the
+// change runs at the next ProcessTick, outside the draw, as the game's options do.
+enum class SettingRow {
+    FaceButtons,
+    Overlay,
+    Power,
+    Autosave,
+    SkipIntro,
+    AutoUpdate,
+    SaveSync,
+    Count
+};
+
+constexpr int kSettingRows = static_cast<int>(SettingRow::Count);
+
+Box SettingBox(int row) { return {40, 130.0f + 112.0f * static_cast<float>(row), 1160, 100}; }
+
+Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 14, 72, 72}; }
+
+Box SettingValue(int row) { return {SettingBox(row).x + 720, SettingBox(row).y + 14, 340, 72}; }
+
+Box SettingNext(int row) { return {SettingBox(row).x + 1068, SettingBox(row).y + 14, 72, 72}; }
+
+int g_setting_press = -1; // row * 3 + (0 prev, 1 value, 2 next)
+
+// The save sync status asks Java, so it is read once a second.
+std::string SaveSyncStatus() {
+    static std::chrono::steady_clock::time_point read;
+    static std::string                           status;
+    const auto                                   now = std::chrono::steady_clock::now();
+    if (status.empty() || now - read > std::chrono::seconds(1)) {
+        status = save_sync::Status();
+        read = now;
+    }
+    return status;
+}
+
+std::string SettingValueText(SettingRow row) {
+    const Config &config = ConfigGet();
+    switch (row) {
+        case SettingRow::FaceButtons: {
+            const std::string choice = face_buttons::Current();
+            return choice == "white" ? "WHITE" : choice == "black" ? "BLACK"
+                                             : choice == "rainbow" ? "COLOUR"
+                                                                   : "ORIGINAL";
+        }
+        case SettingRow::Overlay:
+            switch (thor_settings::GetOverlay()) {
+                case thor_settings::Overlay::Off:
+                    return "OFF";
+                case thor_settings::Overlay::Fps:
+                    return "FPS";
+                case thor_settings::Overlay::Details:
+                    return "DETAILS";
+            }
+            return "";
+        case SettingRow::Power:
+            switch (thor_settings::GetPower()) {
+                case thor_settings::Power::High:
+                    return "HIGH";
+                case thor_settings::Power::Normal:
+                    return "NORMAL";
+                case thor_settings::Power::Saver:
+                    return "SAVER";
+                case thor_settings::Power::Custom:
+                    return "CUSTOM";
+            }
+            return "";
+        case SettingRow::Autosave:
+            return config.autosave ? "ON" : "OFF";
+        case SettingRow::SkipIntro:
+            return config.skip_intro ? "ON" : "OFF";
+        case SettingRow::AutoUpdate:
+            return thor_settings::AutoUpdate() ? "ON" : "OFF";
+        case SettingRow::SaveSync:
+            return SaveSyncStatus() == "Off" ? "CHOOSE FOLDER" : "SYNC NOW";
+        case SettingRow::Count:
+            break;
+    }
+    return "";
+}
+
+// Steps a row's value one way (-1 or 1). Runs in ProcessTick.
+void StepSetting(SettingRow row, int direction) {
+    auto cycle = [direction](int value, int count) { return (value + direction + count) % count; };
+    switch (row) {
+        case SettingRow::FaceButtons:
+            face_buttons::Step(direction);
+            break;
+        case SettingRow::Overlay:
+            thor_settings::SetOverlay(static_cast<thor_settings::Overlay>(cycle(static_cast<int>(thor_settings::GetOverlay()), 3)));
+            break;
+        case SettingRow::Power: {
+            const auto power = thor_settings::GetPower();
+            const int  from = power == thor_settings::Power::Custom ? (direction > 0 ? 2 : 0) : static_cast<int>(power);
+            thor_settings::SetPower(static_cast<thor_settings::Power>(cycle(from, 3)));
+            break;
+        }
+        case SettingRow::Autosave: {
+            Config config = ConfigGet();
+            config.autosave = !config.autosave;
+            ConfigChange(config);
+            break;
+        }
+        case SettingRow::SkipIntro: {
+            Config config = ConfigGet();
+            config.skip_intro = !config.skip_intro;
+            ConfigChange(config);
+            break;
+        }
+        case SettingRow::AutoUpdate:
+            thor_settings::SetAutoUpdate(!thor_settings::AutoUpdate());
+            break;
+        case SettingRow::SaveSync:
+            if (SaveSyncStatus() == "Off") {
+                save_sync::Pick();
+            } else {
+                save_sync::Now();
+            }
+            break;
+        case SettingRow::Count:
+            break;
+    }
+}
+
+const char *SettingLabel(SettingRow row) {
+    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC"};
+    return kLabels[static_cast<int>(row)];
+}
+
+const char *SettingHelp(SettingRow row) {
+    switch (row) {
+        case SettingRow::FaceButtons:
+            return "A/B/X/Y prompts to match your Thor's buttons";
+        case SettingRow::Overlay:
+            return thor_settings::GetOverlay() == thor_settings::Overlay::Details ? "Frame rate, battery and the time" : "Frame rate counter, top left";
+        case SettingRow::Power:
+            switch (thor_settings::GetPower()) {
+                case thor_settings::Power::High:
+                    return "Smoothest: 120 FPS, full resolution";
+                case thor_settings::Power::Normal:
+                    return "60 FPS, full resolution";
+                case thor_settings::Power::Saver:
+                    return "Longest battery: 30 FPS, PS2 resolution";
+                case thor_settings::Power::Custom:
+                    return "Set in the game's Options; tap to choose a mode";
+            }
+            return "";
+        case SettingRow::Autosave:
+            return "Saves on arriving in a town or a dungeon floor";
+        case SettingRow::SkipIntro:
+            return "Starts at the title screen, past the logos";
+        case SettingRow::AutoUpdate:
+            return "Installs new builds from GitHub at start";
+        case SettingRow::SaveSync: {
+            const std::string  status = SaveSyncStatus();
+            static std::string line;
+            line = status == "Off" ? std::string("Keep saves in step with a folder (Drive...)") : status.substr(0, 46);
+            return line.c_str();
+        }
+        case SettingRow::Count:
+            break;
+    }
+    return "";
+}
+
+void DrawSettingsPage() {
+    Plate({40, 30, 1160, 80});
+    Text("SETTINGS", 70, 48, 5);
+    Text("AYN THOR", 1020, 62, 2);
+    for (int i = 0; i < kSettingRows; i++) {
+        const auto row = static_cast<SettingRow>(i);
+        const Box  box = SettingBox(i);
+        Plate(box, kGoldDim, 200);
+        Text(SettingLabel(row), box.x + 24, box.y + 18, 3);
+        Text(SettingHelp(row), box.x + 24, box.y + 62, 2);
+        const std::string value = SettingValueText(row);
+        if (row == SettingRow::SaveSync) {
+            const Box button{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h};
+            DrawButton(button, value.c_str(), true);
+            continue;
+        }
+        DrawButton(SettingPrev(i), "<", true);
+        DrawButton(SettingValue(i), value.c_str(), true);
+        DrawButton(SettingNext(i), ">", true);
+    }
+}
+
+// Touches on the Settings page: a press on an arrow or the value, then a lift on the same box, queues the change.
+bool SettingsTouch(int action, float x, float y) {
+    if (y >= kBar.y) {
+        return false;
+    }
+    auto hit = [&]() {
+        for (int i = 0; i < kSettingRows; i++) {
+            if (static_cast<SettingRow>(i) == SettingRow::SaveSync) {
+                if (Box{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h}.Contains(x, y)) {
+                    return i * 3 + 1;
+                }
+                continue;
+            }
+            if (SettingPrev(i).Contains(x, y)) {
+                return i * 3;
+            }
+            if (SettingValue(i).Contains(x, y)) {
+                return i * 3 + 1;
+            }
+            if (SettingNext(i).Contains(x, y)) {
+                return i * 3 + 2;
+            }
+        }
+        return -1;
+    };
+    if (action == 0) {
+        g_setting_press = hit();
+    } else if (action == 1) {
+        if (g_setting_press >= 0 && hit() == g_setting_press) {
+            const auto row = static_cast<SettingRow>(g_setting_press / 3);
+            const int  direction = g_setting_press % 3 == 0 ? -1 : 1;
+            g_setting_jobs.push_back([row, direction] { StepSetting(row, direction); });
+            CT_LOG_INFO(Menu, "thor: setting {} {}", SettingLabel(row), direction);
+        }
+        g_setting_press = -1;
+    }
+    return true;
+}
+
 void DrawComingPage(const char *title, const char *line_one, const char *line_two) {
     Plate({40, 40, 1160, 140});
     Text(title, 70, 70, 5);
@@ -3391,6 +3662,9 @@ void DrawPanel() {
                 break;
             case kPageInvent:
                 DrawInventPage(now);
+                break;
+            case kPageSettings:
+                DrawSettingsPage();
                 break;
             default:
                 break;

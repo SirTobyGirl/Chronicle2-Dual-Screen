@@ -1,0 +1,37 @@
+#pragma once
+
+#include <string>
+
+// The AYN Thor's own settings, shown on the lower screen's Settings tab (thor_panel.cpp). Those that are the game's
+// (frame cap, interpolation, 3D resolution, the FPS counter, autosave, skip intro) stay in config.json, so the PC port
+// reads the same file; the rest are Thor-only and live beside it, never in a save: thor-settings.txt (key=value lines),
+// face-buttons.txt (face_buttons.hpp) and the updater's no-auto-update marker. docs/ANDROID_THOR.md.
+namespace thor_settings {
+
+// The top screen's counter: Off, FPS alone, or Details (FPS, battery and the time).
+enum class Overlay {
+    Off,
+    Fps,
+    Details
+};
+Overlay GetOverlay();
+void    SetOverlay(Overlay overlay);
+// What PresentFpsText adds after the frame rate: the battery and the time in Details, else nothing.
+std::string OverlaySuffix();
+
+// How hard the Thor works: High (the display's rate, interpolated, full resolution), Normal (60 FPS) or Saver
+// (30 FPS, the PS2's 480 lines). Custom when the game's own options were set to something else.
+enum class Power {
+    High,
+    Normal,
+    Saver,
+    Custom
+};
+Power GetPower();
+void  SetPower(Power power);
+
+// Whether the app looks for a new build on GitHub at start (ChronicleTwoUpdater.java).
+bool AutoUpdate();
+void SetAutoUpdate(bool on);
+
+} // namespace thor_settings

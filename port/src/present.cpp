@@ -24,6 +24,7 @@
 #include "platform/input.hpp"
 #include "platform/mouse.hpp"
 #include "platform/overlay.hpp"
+#include "platform/thor_settings.hpp"
 #include "platform/window.hpp"
 #include "present_timing.hpp"
 #include "profile.hpp"
@@ -1353,6 +1354,8 @@ std::string PresentFpsText() {
         std::snprintf(piece, sizeof piece, "  DRAWS %u", stats.last_draws);
         text += piece;
     }
+
+    text += thor_settings::OverlaySuffix(); // Android: the Thor's battery and clock, when chosen on its Settings tab
 
     return text;
 }
