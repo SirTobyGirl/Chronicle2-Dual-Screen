@@ -16,6 +16,8 @@
 #ifdef __ANDROID__
 // SDLActivity calls SDL_main in libmain.so: SDL_main.h renames main to it.
 #include <SDL3/SDL_main.h>
+
+#include "thor_panel.hpp"
 #endif
 #ifdef SDL_PLATFORM_IOS
 // main stays this file's own entry point (and the of the game's), so SDL must not rename it.
@@ -335,6 +337,9 @@ void PumpHost() {
 
     // SetFrameLayout recreates frame targets; it must not run inside a tick's recording.
     if (!gfx::InFrame()) {
+#ifdef __ANDROID__
+        thor::ProcessSettings(); // the Thor's Settings tab: before the layout and render scale below read the config
+#endif
 #ifdef __SWITCH__
         SwitchUpdateDisplay(kLogicalHeight);
 #endif

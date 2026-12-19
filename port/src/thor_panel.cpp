@@ -1231,12 +1231,15 @@ void HandleTouches(const Snapshot &now, bool items_live) {
 } // namespace
 
 // At the tick's safe point: what the touches decided, done through the bridge (which checks the game is ready for it).
-void ProcessTick() {
+void ProcessSettings() {
     std::vector<std::function<void()>> jobs;
     jobs.swap(g_setting_jobs);
     for (const auto &job : jobs) {
         job();
     }
+}
+
+void ProcessTick() {
     std::vector<Action> actions;
     actions.swap(g_actions);
     for (const Action &action : actions) {

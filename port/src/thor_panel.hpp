@@ -13,6 +13,10 @@ void PanelTouch(int action, float x, float y, int view_width, int view_height);
 // gameplay update and outside any draw pass (CLAUDE.md, "Live Game-State Safety Rules").
 void ProcessTick();
 
+// The Settings tab's changes (config, button art), once a frame from the host pump outside any recording: they must
+// apply in towns and menus too, where ProcessTick does not run.
+void ProcessSettings();
+
 // Draws the lower-screen panel into its own render target and hands it to the second display. Inside a recording,
 // each presented tick; a no-op when there is no second display.
 void DrawPanel();
