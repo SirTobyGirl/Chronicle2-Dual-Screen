@@ -52,10 +52,33 @@ constexpr Box   kSlot[3] = {
 };
 constexpr int         kTabs = 7;
 constexpr const char *kTabName[kTabs] = {"ITEMS", "MAP", "WEAPONS", "PARTY", "RIDEPOD", "INVENT", "SETTINGS"};
-constexpr bool        kTabUsable[kTabs] = {true, true, true, true, false, true, true}; // the Ridepod tab waits for the game to reach it
+constexpr bool        kTabUsable[kTabs] = {true, true, true, true, false, true, true};
+// The Ridepod tab is off the bar for now: it has nothing to show yet. The plan is for the lower screen to show the
+// ridepod's information and controls once the Party tab has switched Max into it (docs/ANDROID_THOR.md).
+constexpr bool kTabShown[kTabs] = {true, true, true, true, false, true, true};
 
-// Seven tabs fit left of the active-item buttons (x 776) at 98 wide.
-constexpr Box TabBox(int i) { return {16.0f + 106.0f * static_cast<float>(i), 940, 98, 130}; }
+constexpr int ShownTabCount() {
+    int n = 0;
+    for (const bool shown : kTabShown) {
+        n += shown ? 1 : 0;
+    }
+    return n;
+}
+
+// The shown tabs share the bar left of the active-item buttons (x 16..768), 8 apart; a hidden tab has no box (it
+// contains nothing). Page numbers stay the same whichever tabs are shown.
+constexpr Box TabBox(int i) {
+    if (!kTabShown[i]) {
+        return {0, 0, 0, 0};
+    }
+    int slot = 0;
+    for (int k = 0; k < i; k++) {
+        slot += kTabShown[k] ? 1 : 0;
+    }
+    constexpr float kLeft = 16.0f, kRight = 768.0f, kGap = 8.0f;
+    const float     pitch = (kRight - kLeft + kGap) / static_cast<float>(ShownTabCount());
+    return {kLeft + pitch * static_cast<float>(slot), 940, pitch - kGap, 130};
+}
 
 constexpr int kPageItems = 0;
 constexpr int kPageMap = 1;
@@ -1697,6 +1720,9 @@ void DrawBar(const Snapshot &now) {
     Rect(kBar, 0x1C, 0x10, 0x08);
     Rect({0, kBar.y, kWidth, 4}, kGold.r, kGold.g, kGold.b);
     for (int i = 0; i < kTabs; i++) {
+        if (!kTabShown[i]) {
+            continue;
+        }
         const Box  box = TabBox(i);
         const bool open = g_page == i;
         const bool pressed = g_hit == Hit::Tab && g_tab_src == i;

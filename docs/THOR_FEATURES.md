@@ -51,7 +51,7 @@ Status as of 2026-12-17. Branch `thor-dual-screen`, pushed to `SirTobyGirl/Chron
 ## Lower-screen tab bar
 
 Tabs along the bottom: **ITEMS, MAP, WEAPONS, PARTY, RIDEPOD, INVENT**, with the three active item slots at the right. A page
-opens over the whole screen; tapping its tab again closes it. PARTY is a placeholder and RIDEPOD is greyed (deferred).
+opens over the whole screen; tapping its tab again closes it. PARTY is a placeholder and RIDEPOD is greyed (deferred). (2026-12-20: RIDEPOD is now hidden; see below.)
 
 ## Items tab (dungeons)
 

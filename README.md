@@ -29,7 +29,7 @@ No PC is needed: everything is set up on the Thor.
 ## The bottom screen
 
 In towns, on the title screen and in cutscenes, the bottom screen continues the top screen's picture. In play, a bar
-along its foot holds the three active-item buttons and seven tabs; a tab opens its page over the bottom screen, and
+along its foot holds the three active-item buttons and six tabs; a tab opens its page over the bottom screen, and
 tapping it again (it reads **HIDE**) closes it.
 
 | Tab | What it does |
@@ -38,7 +38,6 @@ tapping it again (it reads **HIDE**) closes it.
 | **Map** | A live 3D map of the dungeon floor or town you are in, with doors and the townspeople by name; pinch to zoom, drag to turn. In dungeons it tracks the floor's medal conditions; during Spheda it shows the course with the ball, the pin and the aimed shot. |
 | **Weapons** | Max's and Monica's two weapons each, with WHP, ABS and stats. Fuse synthspheres, Spectrumize items, and see what a Build Up needs. |
 | **Party** | Both characters' HP and weapons. Switch between Max and Monica in a dungeon (floor seals respected), and enter the Ridepod or a monster form. |
-| **Ridepod** | Coming later. |
 | **Inventions** | The ideas you can photograph in the current area, ticked once your idea book holds them, with hints. |
 | **Settings** | The Thor's own settings (below). |
 
@@ -62,7 +61,7 @@ breaks the game's state. Touching the bottom screen never takes the controller a
 This is a work in progress, built on a decompilation that is itself in progress, so expect rough edges.
 
 - PAL only for now; NTSC-U is planned.
-- The Ridepod tab is not built yet.
+- Ridepod information and controls are not built yet. The plan is to show them on the bottom screen while Max is in the Ridepod.
 - If something goes wrong, the game keeps logs in
   `Android/data/org.themoonpeople.chronicletwo/files/logs/`; attaching the newest one to an
   [issue](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues) helps.

@@ -561,6 +561,14 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   once she has joined.
 - Built (profile); not yet tried on the Thor.
 
+### Ridepod tab hidden (2026-12-20)
+- The RIDEPOD tab had no page (it was drawn greyed out), so it is off the bar: `kTabShown` in `thor_panel.cpp`. The six
+  remaining tabs share the bar left of the active-item buttons (x 16..768, 8 apart, about 119 wide each, up from 98).
+  Page numbers are unchanged (Ridepod keeps 4), so bringing it back is a one-value change.
+- Plan (user's idea): no separate tab. When the Party tab's RIDEPOD button has put Max in the Ridepod, the lower screen
+  shows the Ridepod's information and controls (parts, its HP and fuel, its weapons) until he leaves it.
+- Built (profile); not yet tried on the Thor.
+
 ## Friendly area names
 - The Map tab's town title uses the game's own area name: `thor::AreaTitle()` takes `GetMapTitle(map_no)` (the name the
   pause menu shows; map 10 uses `now_sub_map_no`, as `MenuMainInit` does) through retail's `ConvertFontCode`, keeping plain
