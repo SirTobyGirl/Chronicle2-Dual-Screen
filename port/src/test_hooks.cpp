@@ -2012,6 +2012,14 @@ void GameSetFastLoad(bool fast) { fast_load = fast; }
 
 bool GameFastLoad() { return fast_load; }
 
+namespace {
+bool title_backdrop = false;
+} // namespace
+
+void GameSetTitleBackdrop(bool backdrop) { title_backdrop = backdrop; }
+
+bool GameTitleBackdrop() { return title_backdrop; }
+
 void GameSetSkipEvents(bool skip) { skip_events = skip; }
 
 bool GameSkipEvents() { return skip_events; }

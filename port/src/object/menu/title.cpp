@@ -43,6 +43,7 @@
 #include "snd_mngr.hpp"
 #include "sound.hpp"
 #include "sysmes.hpp"
+#include "test_hooks.hpp"
 #include "title.hpp"
 #include "userdata.hpp"
 #include "wavetable.hpp"
@@ -1429,6 +1430,10 @@ static int TitleModeKey() {
     int result = TITLE_KEY_NONE;
     int step = DCTitleStep(1);
 
+    if (GameTitleBackdrop()) {
+        TitleInfo->idle_count = 0; // --title-backdrop: the level stays; no attract movie
+    }
+
     if (TitleInfo->idle_count > TitleRushWaitCount || step == 2) {
         if (TitleScene->fade.FadeCheck() != 0) {
             result = TITLE_KEY_RUSH_MOVIE;
@@ -1789,6 +1794,10 @@ void TitleModeDraw() {
     int row_y[2];
     int row = {};
     TitleMapDraw();
+
+    if (GameTitleBackdrop()) {
+        return; // --title-backdrop: the level alone, for recording
+    }
     mgTexManager.ReloadTexture(0x40, (sceVif1Packet *) nullptr);
     mgCDrawPrim prim;
     SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);

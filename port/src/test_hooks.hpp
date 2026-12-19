@@ -269,6 +269,10 @@ bool GameHasJump();
 bool GameDebugEnabled();
 void GameSetFastLoad(bool fast);
 bool GameFastLoad();
+// Test-only (--title-backdrop): the title screen draws only its level, with no logo or menu, and never starts the
+// attract movie, for recording the scene as video.
+void GameSetTitleBackdrop(bool backdrop);
+bool GameTitleBackdrop();
 void GameSetSkipEvents(bool skip);
 bool GameSkipEvents();
 void GameSetInvincible(bool invincible);
