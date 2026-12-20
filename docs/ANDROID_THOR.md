@@ -10,8 +10,8 @@ Living log for the dual-screen Android build (see CLAUDE.md). Newest first.
   game art, not a flat strip). This is the Cocoon grey-bar case in CLAUDE.md, not seen on this build.
 - Lower screen: Cocoon keeps its own `ExternalDisplayActivity` resumed on display 4; our `Presentation` draws over
   it (the title's extended view showed). A tap on display 4 left `mTopFocusedDisplayId=0` and the game's window
-  focused, so the lower screen does not take the controller. That was an adb tap; a thumb tap on the panel in game,
-  then the controller, is still to be confirmed by hand.
+  focused, so the lower screen does not take the controller. Confirmed by hand: launched from Cocoon, a thumb tap
+  on the panel in game, then the controller still moved Max.
 
 ## Phase 0: single-screen Debug APK (2026-12-15)
 
@@ -575,6 +575,7 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
 - Confirmed by hand (build 1272, Underground Channel, a screen recording of the user playing): RIDEPOD put Max in the
   Ridepod within a second of the tap (the button turned to LEAVE RIDEPOD / IN RIDEPOD), and LEAVE RIDEPOD brought him
   back as quickly, several times through the floor.
+- Confirmed by hand (2026-12-20, launched from Cocoon): the Party tab's SWITCH changes between Max and Monica.
 
 ### Ridepod tab hidden (2026-12-20)
 - The RIDEPOD tab had no page (it was drawn greyed out), so it is off the bar: `kTabShown` in `thor_panel.cpp`. The six
