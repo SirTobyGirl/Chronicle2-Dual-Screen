@@ -561,6 +561,9 @@ tied to scoop ids in the data read so far), so the banner shows even when they a
   once she has joined.
 - Verified on the Thor (build 1270, `--jump dungeon:1`, a save where Monica has not joined): the Party tab shows only
   Max's card. The tap fix needs a real thumb (adb taps do not move): not yet confirmed by hand.
+- Confirmed by hand (build 1272, Underground Channel, a screen recording of the user playing): RIDEPOD put Max in the
+  Ridepod within a second of the tap (the button turned to LEAVE RIDEPOD / IN RIDEPOD), and LEAVE RIDEPOD brought him
+  back as quickly, several times through the floor.
 
 ### Ridepod tab hidden (2026-12-20)
 - The RIDEPOD tab had no page (it was drawn greyed out), so it is off the bar: `kTabShown` in `thor_panel.cpp`. The six
