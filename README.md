@@ -6,6 +6,8 @@ menu on the bottom screen that never pauses play.
 This is an Android build of [ChronicleTwo](https://github.com/TheMoonPeople/ChronicleTwo), the decompilation and native
 port of the PlayStation 2 game. It is not an emulator: the game runs as a native Android app with Vulkan.
 
+**Trailer:** [watch it on YouTube](https://youtu.be/Xvddg5oleVM).
+
 ## What you need
 
 - An AYN Thor.

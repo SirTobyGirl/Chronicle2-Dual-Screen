@@ -5,6 +5,9 @@ date: "2026-12-19 12:00"
 slug: "chronicletwo-dual-screen"
 category: "game"
 project_page: "https://github.com/SirTobyGirl/Chronicle2-Dual-Screen"
+media:
+  - type: "video"
+    url: "https://www.youtube.com/watch?v=Xvddg5oleVM"
 tags:
   - dark cloud
   - ps2

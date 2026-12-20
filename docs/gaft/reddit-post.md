@@ -31,7 +31,7 @@ You need an AYN Thor and your own copy of Dark Chronicle (PAL). No game files ar
 image on first start, and the Thor converts it once (about 8 minutes, 11 GB free while it works). After that, updates
 install from inside the app. It also works from the Cocoon frontend.
 
-Trailer: <YouTube link>
+Trailer: https://youtu.be/Xvddg5oleVM
 Download (latest release, APK): https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/latest
 Source: https://github.com/SirTobyGirl/Chronicle2-Dual-Screen
 Support: https://ko-fi.com/sirtobycreations
