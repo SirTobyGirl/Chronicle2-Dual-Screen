@@ -31,7 +31,48 @@ You need an AYN Thor and your own copy of Dark Chronicle (PAL). No game files ar
 image on first start, and the Thor converts it once (about 8 minutes, 11 GB free while it works). After that, updates
 install from inside the app. It also works from the Cocoon frontend.
 
+AI disclosure: this port was developed with the help of AI (Claude Code by Anthropic) for the code, the testing on
+the device and the trailer. The game itself is TheMoonPeople's ChronicleTwo decompilation.
+
 Trailer: https://youtu.be/Xvddg5oleVM
 Download (latest release, APK): https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/latest
 Source: https://github.com/SirTobyGirl/Chronicle2-Dual-Screen
+Support: https://ko-fi.com/sirtobycreations
+
+---
+
+## Cross-post for r/darkcloud
+
+**Title:** Introducing Dark Chronicle DS: Dark Cloud 2 as a dual-screen game, natively on the AYN Thor
+
+**Body:**
+
+Introducing Dark Chronicle DS, a dual-screen version of Dark Chronicle (Dark Cloud 2) for the AYN Thor, a handheld
+with two screens. It's a native Android port, not emulation, built on TheMoonPeople's ChronicleTwo decompilation, and
+it's free and open source.
+
+The top screen is the game. The bottom screen is a touch panel that's always on, and nothing on it pauses the game:
+
+- Items: heal or use Repair Powder mid-fight without opening a menu, and drag items between the bag and the active slots
+- Weapons: WHP, ABS and stats for both of Max's and Monica's weapons, plus repair and Spectrumize
+- Party: switch between Max and Monica, or jump into the Ridepod, with one tap
+- Dungeon map: every floor in 2D or 3D, with the medal goals and clear time
+- Towns in 3D: turn the map, cut the roofs away, and see who's nearby
+- Ideas: an idea locator for the room you're in, and a warning before a missable photo is gone for good, with a tick
+  once it's in your Idea Book
+- In towns and cutscenes the world carries on down onto the second screen
+
+It also runs at up to 120 FPS, native 1080p and widescreen 16:9.
+
+You need an AYN Thor and your own copy of Dark Chronicle (PAL). No game files are included: the Thor converts your
+disc image on first start. NTSC (Dark Cloud 2) support is planned.
+
+Huge thanks to TheMoonPeople: none of this would be possible without their ChronicleTwo decompilation, which also has
+a PC version for anyone without a Thor.
+
+AI disclosure: this port was developed with the help of AI (Claude Code by Anthropic) for the code, the testing on
+the device and the trailer. The game itself is TheMoonPeople's ChronicleTwo decompilation.
+
+Trailer: https://youtu.be/Xvddg5oleVM
+Download and source: https://github.com/SirTobyGirl/Chronicle2-Dual-Screen
 Support: https://ko-fi.com/sirtobycreations
