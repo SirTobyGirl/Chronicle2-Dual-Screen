@@ -2,6 +2,17 @@
 
 Living log for the dual-screen Android build (see CLAUDE.md). Newest first.
 
+## Launch from the Cocoon frontend (2026-12-20)
+- Cocoon (`rip.moth.cocoonshell`, KansoMirai/CocoonFE Beta 3.13) installed on the Thor; the user launched Dark
+  Chronicle DS from it (`START ... ChronicleTwoSetupActivity ... from uid 10141`, Cocoon's uid, which hands on to
+  `ChronicleTwoActivity`).
+- Top screen: edge to edge at 1920x1080 with no grey bar (screenshot at the title menu; every edge row and column is
+  game art, not a flat strip). This is the Cocoon grey-bar case in CLAUDE.md, not seen on this build.
+- Lower screen: Cocoon keeps its own `ExternalDisplayActivity` resumed on display 4; our `Presentation` draws over
+  it (the title's extended view showed). A tap on display 4 left `mTopFocusedDisplayId=0` and the game's window
+  focused, so the lower screen does not take the controller. That was an adb tap; a thumb tap on the panel in game,
+  then the controller, is still to be confirmed by hand.
+
 ## Phase 0: single-screen Debug APK (2026-12-15)
 
 **Verified on the AYN Thor** (Android 13, QCS8550, Adreno 740, Vulkan 1.3.128): the PAL game boots to the language
