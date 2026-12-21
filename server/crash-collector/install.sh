@@ -26,7 +26,7 @@ say "Checks"
 [ "$(id -u)" = 0 ] || die "run it as root"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "Python 3.11 or newer is needed"
 if ! systemctl is-active --quiet crash-collector; then
-    for port in 8070 8071; do
+    for port in 18070 18071; do
         [ -z "$(ss -Hltn "sport = :$port")" ] || die "port $port is in use by something else"
     done
 fi
@@ -46,7 +46,7 @@ fi
 systemctl daemon-reload
 systemctl enable --quiet crash-collector
 systemctl restart crash-collector
-healthy() { python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8070/health", timeout=3)' 2>/dev/null; }
+healthy() { python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:18070/health", timeout=3)' 2>/dev/null; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do healthy && break; sleep 1; done
 healthy || { journalctl -u crash-collector -n 20 --no-pager; die "the collector did not start; Caddy was not changed"; }
 echo "running"
@@ -64,7 +64,7 @@ $SITE {
 	request_body {
 		max_size 5MB
 	}
-	reverse_proxy 127.0.0.1:8070
+	reverse_proxy 127.0.0.1:18070
 }
 EOF
         if ! caddy validate --adapter caddyfile --config "$CADDYFILE" >/tmp/caddy-validate.$$ 2>&1 || ! systemctl reload caddy; then
@@ -86,4 +86,4 @@ fi
 say "Other services"
 systemctl --failed --no-legend --plain | grep . || echo "none failed"
 echo
-echo "The list's password is in $ENV_FILE. To see the list: ssh -L 8071:127.0.0.1:8071 SERVER, then http://127.0.0.1:8071"
+echo "The list's password is in $ENV_FILE. To see the list: ssh -L 18071:127.0.0.1:18071 SERVER, then http://127.0.0.1:18071"

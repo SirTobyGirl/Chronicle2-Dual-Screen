@@ -526,8 +526,8 @@ def main() -> int:
     if len(password) < 12:
         print("set CRASH_ADMIN_PASSWORD to at least 12 characters", file=sys.stderr)
         return 2
-    public = public_server(store, env("CRASH_HOST", "127.0.0.1"), int(env("CRASH_PORT", "8070")), int(env("CRASH_PER_HOUR", "12")), env("CRASH_TRUST_PROXY") == "1")
-    admin = admin_server(store, env("CRASH_ADMIN_HOST", "127.0.0.1"), int(env("CRASH_ADMIN_PORT", "8071")), password)
+    public = public_server(store, env("CRASH_HOST", "127.0.0.1"), int(env("CRASH_PORT", "18070")), int(env("CRASH_PER_HOUR", "12")), env("CRASH_TRUST_PROXY") == "1")
+    admin = admin_server(store, env("CRASH_ADMIN_HOST", "127.0.0.1"), int(env("CRASH_ADMIN_PORT", "18071")), password)
     for server in (public, admin):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print("listening on http://{}:{}".format(*server.server_address), flush=True)

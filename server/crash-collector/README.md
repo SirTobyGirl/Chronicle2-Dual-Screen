@@ -5,15 +5,15 @@ lists them behind a password. One Python file, 3.11 or newer, nothing to install
 
     CRASH_ADMIN_PASSWORD='at least 12 characters' python3 collector.py
 
-- `http://127.0.0.1:8070` takes reports (`POST /v1/crash`) and answers `/health`. It lists nothing.
-- `http://127.0.0.1:8071` is the list, read-only, with any user name and the password.
+- `http://127.0.0.1:18070` takes reports (`POST /v1/crash`) and answers `/health`. It lists nothing.
+- `http://127.0.0.1:18071` is the list, read-only, with any user name and the password.
 
 | Variable | Default | |
 |---|---|---|
 | `CRASH_ADMIN_PASSWORD` | none, required | the list's password |
 | `CRASH_DATA` | `data` | where reports go; not a folder a web server serves |
-| `CRASH_HOST`, `CRASH_PORT` | `127.0.0.1`, `8070` | the public side |
-| `CRASH_ADMIN_HOST`, `CRASH_ADMIN_PORT` | `127.0.0.1`, `8071` | the list |
+| `CRASH_HOST`, `CRASH_PORT` | `127.0.0.1`, `18070` | the public side |
+| `CRASH_ADMIN_HOST`, `CRASH_ADMIN_PORT` | `127.0.0.1`, `18071` | the list |
 | `CRASH_KEEP_DAYS` | `90` | older reports are deleted; the app's prompt promises 90 |
 | `CRASH_MAX_MB` | `2048` | all reports together; more are refused |
 | `CRASH_PER_HOUR` | `12` | uploads per address |
@@ -46,14 +46,14 @@ Run it as its own user, keep both listeners on `127.0.0.1` and let a web server 
         request_body {
             max_size 4MB
         }
-        reverse_proxy 127.0.0.1:8070
+        reverse_proxy 127.0.0.1:18070
     }
 
 Set `CRASH_TRUST_PROXY=1` then. Reach the list through SSH rather than the internet:
-`ssh -L 8071:127.0.0.1:8071 server`, then open `http://127.0.0.1:8071`.
+`ssh -L 18071:127.0.0.1:18071 server`, then open `http://127.0.0.1:18071`.
 
 `sudo ./install.sh --caddy reports.example.org` does all of this with `crash-collector.service`, a systemd unit. `Dockerfile` does the same in a container; publish its ports on the
-host's loopback only: `docker run -d --restart unless-stopped --read-only -p 127.0.0.1:8070:8070 -p 127.0.0.1:8071:8071 -v crash-data:/data --env-file crash.env IMAGE`.
+host's loopback only: `docker run -d --restart unless-stopped --read-only -p 127.0.0.1:18070:18070 -p 127.0.0.1:18071:18071 -v crash-data:/data --env-file crash.env IMAGE`.
 
 Then build the app with the address: `CHRONICLE_CRASH_URL=https://reports.example.org ./build-android.sh profile`.
 Without it the app never offers to send anything.
