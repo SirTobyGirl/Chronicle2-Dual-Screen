@@ -1,0 +1,2 @@
+- Crash reports: see exactly what is sent, and saves are only included if you tick the box
+- Prompts no longer bounce or fill the screen
