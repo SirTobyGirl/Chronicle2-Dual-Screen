@@ -64,9 +64,9 @@ This is a work in progress, built on a decompilation that is itself in progress,
 
 - PAL only for now; NTSC-U is planned.
 - Ridepod information and controls are not built yet. The plan is to show them on the bottom screen while Max is in the Ridepod.
-- If something goes wrong, the game keeps logs in
-  `Android/data/org.themoonpeople.chronicletwo/files/logs/`; attaching the newest one to an
-  [issue](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues) helps.
+- Found a crash or a bug? [Report it here](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues/new/choose).
+  The [crash reporting FAQ](docs/REPORTING_CRASHES.md) shows where the crash files and logs are, and how to get them
+  off the Thor.
 
 ## Building from source
 

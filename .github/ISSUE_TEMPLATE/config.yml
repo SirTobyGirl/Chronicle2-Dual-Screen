@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to report a crash (FAQ)
+    url: https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/blob/thor-dual-screen/docs/REPORTING_CRASHES.md
+    about: Where the crash files and logs are on the Thor, and how to get them off it.

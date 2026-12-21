@@ -1,0 +1,57 @@
+name: Crash or bug report
+description: The game crashed, froze, or something didn't work as it should on the AYN Thor.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The [crash reporting FAQ](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/blob/thor-dual-screen/docs/REPORTING_CRASHES.md) shows where the crash files and logs are and how to get them off the Thor.
+        Never attach your disc image, `data.zip` or other game files.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: For example, the game closed, the screen froze, the bottom screen went black, an item did nothing.
+    validations:
+      required: true
+  - type: textarea
+    id: before
+    attributes:
+      label: What were you doing just before?
+      description: Where you were (town or dungeon, floor) and the last thing you did, for example "tapped USE on a Fruit of Eden as Monica".
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time I do the same thing
+        - Sometimes
+        - Only once so far
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build number
+      description: Android Settings > Apps > Dark Chronicle shows the version, for example 0.1-dual-1271.
+      placeholder: "0.1-dual-1271"
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Crash files and log
+      description: |
+        After a crash: zip the newest folder from `Android/data/org.themoonpeople.chronicletwo/files/saves/crashes/` and drag it here.
+        After a bug without a crash: drag in the session's log from `.../files/logs/`.
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots or a screen recording, a custom GPU driver, settings you changed, or a frontend such as Cocoon.
+    validations:
+      required: false
