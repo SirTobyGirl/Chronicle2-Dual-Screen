@@ -46,6 +46,8 @@ class Client:
         return cls(reader, writer)
 
     def send(self, payload: bytes, opcode: int = hub.OP_BINARY) -> None:
+        if self.writer.transport.is_closing():
+            raise ConnectionError("the hub is gone")
         mask = os.urandom(4)
         self.writer.write(struct.pack("!BB", 0x80 | opcode, 0x80 | len(payload)) + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(payload)))
 
