@@ -302,7 +302,13 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   Syncthing folder, or any folder the PC also reads, and allow access. Choosing again turns it off. **Sync saves now**
   runs it by hand. The row shows the folder and when it last synced, or "Failed: ...".
 - **PC side:** run the PC build with `--save DIR` (or `DC2_SAVE=DIR`) pointing at the same synced folder, or copy the files by
-  hand. The files are the game's own, unchanged: `mc0/`, `mc1/` and `quick_loadout.txt` (the layout of `<run dir>/saves/`).
+  hand. The files are the game's own, unchanged, in the layout of the save root (`<run dir>/saves/`): `saves/` (the
+  numbered `BESCES-51190dkcl<N>.json` saves and `autosave.json`), `mc0/` and `mc1/` (photo album and Extras, each entry in
+  its own folder), `imported/` and `quick_loadout.txt`, which is what docs/PC.md says to back up.
+- **Fixed 2026-12-21:** before build 1281 the sync covered only the files directly inside `mc0/` and `mc1/` and
+  `quick_loadout.txt`, a layout from before upstream moved saves to `saves/*.json`. So **no save slot was ever synced**:
+  the user's sync folder held only `quick_loadout.txt`. Now the four folders are synced with their sub-folders; files
+  being written (`*.tmp`, `*.sync`) and hidden ones are skipped.
   Device-only files (pipeline cache, logs, crash reports) are not synced.
 - **How:** `ChronicleTwoSaveSync.java`. The game only reads and writes its local `saves/`. A sync runs before the game starts
   (up to 25 s, then it carries on in the background), every 15 s while the game runs once a changed save has been quiet for

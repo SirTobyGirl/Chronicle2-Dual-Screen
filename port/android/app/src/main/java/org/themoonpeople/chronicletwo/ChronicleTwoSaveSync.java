@@ -1,7 +1,6 @@
 package org.themoonpeople.chronicletwo;
 
 import android.app.Activity;
-import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
@@ -29,8 +28,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Keeps the game's saves (saves/mc0, saves/mc1 and saves/quick_loadout.txt: the same files and layout as the PC
- * port) in step with a folder the user picks with Android's folder picker, such as one in Google Drive or a Syncthing
+ * Keeps the game's saves in step (everything under the save root that the PC port's docs say to back up: saves/
+ * with the numbered saves and autosave.json, the album and Extras cards mc0/ and mc1/, imported/ and
+ * quick_loadout.txt, in the same layout as the PC port's save root, sub-folders included) with a folder the user picks with Android's folder picker, such as one in Google Drive or a Syncthing
  * folder that the PC reads too. The game only ever touches its local copy.
  *
  * A file that changed on one side since the last sync is copied to the other. A file that changed on both takes the
@@ -40,7 +40,8 @@ import org.json.JSONObject;
 final class ChronicleTwoSaveSync {
     static final int REQUEST_PICK = 4711;
     private static final String TAG = "ChronicleTwo";
-    private static final String[] DIRECTORIES = {"mc0", "mc1"};
+    // Whole folders, sub-folders included (the cards keep each entry in a folder of its own).
+    private static final String[] DIRECTORIES = {"saves", "mc0", "mc1", "imported"};
     private static final String[] FILES = {"quick_loadout.txt"};
     private static final long POLL_MS = 15000;
     private static final long QUIET_MS = 5000; // a save written less than this ago may still be being written
@@ -250,49 +251,76 @@ final class ChronicleTwoSaveSync {
         return false;
     }
 
+    /** A file being written (the game's ".<n>.tmp", this class's ".sync") or a hidden one: never synced. */
+    private static boolean skipped(String name) {
+        return name.startsWith(".") || name.endsWith(".tmp") || name.endsWith(".sync");
+    }
+
     private TreeSet<String> localPaths() {
         TreeSet<String> paths = new TreeSet<>();
-        for (String dir : DIRECTORIES) {
-            File[] list = new File(saves, dir).listFiles();
-            if (list != null) for (File f : list) if (f.isFile()) paths.add(dir + "/" + f.getName());
-        }
+        for (String dir : DIRECTORIES) addLocal(paths, dir);
         for (String name : FILES) if (new File(saves, name).isFile()) paths.add(name);
         return paths;
     }
 
+    private void addLocal(TreeSet<String> paths, String dir) {
+        File[] list = new File(saves, dir).listFiles();
+        if (list == null) return;
+        for (File f : list) {
+            if (skipped(f.getName())) continue;
+            if (f.isDirectory()) addLocal(paths, dir + "/" + f.getName());
+            else if (f.isFile()) paths.add(dir + "/" + f.getName());
+        }
+    }
+
     private void sync(Uri tree, int[] counts) throws Exception {
-        ContentResolver resolver = activity.getContentResolver();
         Map<String, long[]> map = loadState();
         String rootId = DocumentsContract.getTreeDocumentId(tree);
         Map<String, Remote> top = list(tree, rootId);
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         try {
-            for (String dir : DIRECTORIES) {
-                Remote remoteDir = top.get(dir);
-                File[] local = new File(saves, dir).listFiles();
-                if (remoteDir == null || !remoteDir.dir) {
-                    if (local == null || local.length == 0) continue; // nothing here and nothing there
-                    remoteDir = new Remote();
-                    remoteDir.dir = true;
-                    remoteDir.id = documentId(DocumentsContract.createDocument(resolver,
-                            DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
-                            DocumentsContract.Document.MIME_TYPE_DIR, dir));
-                }
-                Map<String, Remote> remote = list(tree, remoteDir.id);
-                TreeSet<String> names = new TreeSet<>(remote.keySet());
-                if (local != null) for (File f : local) if (f.isFile()) names.add(f.getName());
-                new File(saves, dir).mkdirs();
-                for (String name : names) {
-                    Remote r = remote.get(name);
-                    syncFile(tree, remoteDir.id, dir + "/" + name, new File(saves, dir + "/" + name), r, map, counts, stamp);
-                }
-            }
+            for (String dir : DIRECTORIES) syncDir(tree, rootId, top, dir, dir, map, counts, stamp);
             for (String name : FILES) {
                 Remote r = top.get(name);
                 syncFile(tree, rootId, name, new File(saves, name), r != null && !r.dir ? r : null, map, counts, stamp);
             }
         } finally {
             saveState(map);
+        }
+    }
+
+    /** One folder, both ways, then each sub-folder the same way. */
+    private void syncDir(Uri tree, String parentId, Map<String, Remote> parent, String name, String path, Map<String, long[]> map,
+            int[] counts, String stamp) throws Exception {
+        Remote remoteDir = parent.get(name);
+        File localDir = new File(saves, path);
+        File[] local = localDir.listFiles();
+        boolean haveLocal = false;
+        if (local != null) for (File f : local) haveLocal = haveLocal || !skipped(f.getName());
+        if (remoteDir != null && !remoteDir.dir) {
+            Log.w(TAG, "save sync: " + path + " is a file in the folder, not a folder; left alone");
+            return;
+        }
+        if (remoteDir == null) {
+            if (!haveLocal) return; // nothing here and nothing there
+            remoteDir = new Remote();
+            remoteDir.dir = true;
+            remoteDir.id = documentId(DocumentsContract.createDocument(activity.getContentResolver(),
+                    DocumentsContract.buildDocumentUriUsingTree(tree, parentId), DocumentsContract.Document.MIME_TYPE_DIR, name));
+        }
+        Map<String, Remote> remote = list(tree, remoteDir.id);
+        TreeSet<String> names = new TreeSet<>(remote.keySet());
+        if (local != null) for (File f : local) names.add(f.getName());
+        if (!remote.isEmpty()) localDir.mkdirs();
+        for (String child : names) {
+            if (skipped(child)) continue;
+            Remote r = remote.get(child);
+            File f = new File(localDir, child);
+            if ((r != null && r.dir) || f.isDirectory()) {
+                syncDir(tree, remoteDir.id, remote, child, path + "/" + child, map, counts, stamp);
+            } else {
+                syncFile(tree, remoteDir.id, path + "/" + child, f, r, map, counts, stamp);
+            }
         }
     }
 
