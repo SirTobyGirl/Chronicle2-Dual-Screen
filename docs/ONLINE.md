@@ -1,14 +1,32 @@
-# Online play (experiment, branch `online-ghost`)
+# Online play (branch `online-ghost`)
 
-Goal: friends see each other run around Palm Brinks, each in their own game. Visitors are ghosts: no collision, no effect on
-villagers, items, the story, the time of day or saves. No text chat. The game plays normally without a connection.
+## The plan (2026-12-22): a Palm Brinks hub
 
-## Steps
+A place of its own beside the story: players run around Palm Brinks together, for fun.
 
-1. **Ghost test, no network** (runs on the Thor, doors included): a second character plays the player's own movement three seconds late.
-2. **Another player's look** (runs on the Thor; doors still to try): Max or Monica loaded by themselves, in clothes of their own.
-3. **Relay and room codes:** two players, then four, through a server, so players never see each other's addresses.
-4. **Bottom screen:** who is here, dots on the map, emotes.
+- **In:** **Play Online** on the bottom screen at the title, with how many are online. No codes, no accounts: the hub finds a plaza
+  with room. Out: back to the title.
+- **Who:** Max or Monica in an outfit picked for the hub.
+- **Saves:** the hub never loads or writes the player's saves. Everyone gets the same town, time and villagers.
+- **Plazas** of 8. The fullest one with room fills first, so few players still meet; a new one opens when all are full.
+- **Strangers:** no text anywhere. Names are made of the game's words ("Brave Porcuss"). Emotes from a set. Anyone can be hidden.
+  Players reach only the server, so they never see each other's addresses.
+- **An empty hub is no fun:** the villagers stay, the title shows who is about, and meet-up times can be announced.
+
+### Order
+
+1. **Ghost test** (done) and **another player's look** (done): the two sections below.
+2. **The server** (`server/hub`, written and tested on the PC; not deployed): joins, positions, emotes, names.
+3. **The game's side:** the connection, several visitors at once, names over heads, emotes, the title button, a hub session that
+   cannot touch saves. Then a beta.
+4. **Fishing** together: the town code already starts fishing (`SUBGAME_FISHING`, `editloop.cpp`).
+5. **Ridepods:** nothing in the town code knows them; a test of its own first, as the ghost had.
+6. **Golf** (Spheda): made for dungeon floors, so a course in town is the big one.
+
+### The connection
+
+A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened. Ten small messages a second each way;
+`server/hub/PROTOCOL.md` has them. TCP can stall for a moment on bad Wi-Fi: visitors are drawn a little in the past to cover it.
 
 ## Step 1: `online_ghost.cpp`
 
