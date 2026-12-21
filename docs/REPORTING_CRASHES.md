@@ -3,7 +3,28 @@
 Dark Chronicle DS is a work in progress, built on a decompilation that is itself in progress. Crashes and bugs will
 happen, and a good report is the fastest way to get one fixed. This page explains how to send one.
 
-## Where do I report it?
+## The quick way: let the app send it
+
+After a crash, the next time you open the app it asks whether to send a report (from the first release after build
+1283). Choose **Send**, and it shows a short code. If you post about the crash or open an issue, mention that code: it's
+how the report is found.
+
+Nothing is sent unless you say so. **Always send** agrees for later crashes too, and the message after each one lets you
+turn it off again.
+
+| Sent | Not sent |
+|---|---|
+| The crash report and the session's log, with folder paths removed | Your name, email or any account |
+| Your game settings | Your disc image or game data |
+| Your autosave and newest save, if you leave the box ticked | Your other saves and the photos in your album folder |
+| The Thor's model, Android version, the app's build, and why Android says the app closed | |
+
+A save can hold photos you took in the game and names you typed for things like fish or the Ridepod. Reports go to a server
+run by this project, only the developer can read them, and they are deleted after 90 days. Your internet address is used to
+limit how many reports one sender can make, and isn't stored with the report. To have one deleted sooner, open an issue with
+its code.
+
+## Where do I report it myself?
 
 Open an issue on GitHub: https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues/new/choose
 
@@ -75,7 +96,7 @@ Please don't report problems with this Android port on their page.
 
 - **Your disc image** (`Dark Chronicle (PAL).iso`), or the converted game data (`data.zip`). They're copyrighted, and
   they aren't needed to fix a bug.
-- **Your saves**, unless asked for one. If a bug only happens with your save, the issue can ask for it.
+- **Your saves** in a public issue, unless asked for one. The app's own report sends them privately.
 
 ## The game crashed but there's no folder in `saves/crashes/`
 

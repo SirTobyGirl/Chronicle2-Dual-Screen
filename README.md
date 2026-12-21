@@ -64,6 +64,8 @@ This is a work in progress, built on a decompilation that is itself in progress,
 
 - PAL only for now; NTSC-U is planned.
 - Ridepod information and controls are not built yet. The plan is to show them on the bottom screen while Max is in the Ridepod.
+- After a crash, the app offers to send a report the next time you open it. Nothing is sent without your say-so:
+  [what it sends](docs/REPORTING_CRASHES.md#the-quick-way-let-the-app-send-it).
 - Found a crash or a bug? [Report it here](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues/new/choose).
   The [crash reporting FAQ](docs/REPORTING_CRASHES.md) shows where the crash files and logs are, and how to get them
   off the Thor.
