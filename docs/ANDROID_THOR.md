@@ -890,3 +890,11 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - `IsLightBeam` (`thor_mapbake.cpp`) drops a triangle whose picture is pure white across the face and whose vertex alpha
   (`COLOR_0`) reaches nothing at a corner. In d02f01 that is all 608 triangles of the beams and no other. The `baked map` log line
   counts them.
+
+## Prompts that bounced (2026-12-21)
+
+- Build 1296's update prompt, with seven notes, was about as tall as the screen and bounced: the dialog kept gaining and losing room
+  for the hidden system bars. `ChronicleTwoPrompts.show` now takes the dialog out of inset layout, makes it 70% of the screen wide
+  with 14 sp text, and caps it at 80% of the height (a longer message scrolls).
+- **The next release's notes must be short** (four lines at most): build 1296 shows them with the old prompt.
+- **Test launch:** `--ez chronicle.show_update true` shows the prompt for the newest release even when it is installed.

@@ -4,11 +4,18 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.TextView;
 
 /**
  * The app's own dialogs on the top screen: showing one without losing the game's fullscreen, and the "Enjoying the
@@ -35,10 +42,29 @@ final class ChronicleTwoPrompts {
 
     /** Shows a dialog without bringing back the status or navigation bar over the game. */
     static void show(Activity activity, AlertDialog dialog) {
-        dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        Window window = dialog.getWindow();
+        window.setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        // The bars are hidden, so nothing needs room for them. A dialog about as tall as the screen otherwise gains and
+        // loses that room on every layout, and bounces up and down.
+        window.setDecorFitsSystemWindows(false);
+        window.getDecorView().setOnApplyWindowInsetsListener((view, insets) -> WindowInsets.CONSUMED);
         dialog.show();
-        dialog.getWindow().getDecorView().setSystemUiVisibility(activity.getWindow().getDecorView().getSystemUiVisibility());
-        dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        TextView message = dialog.findViewById(android.R.id.message);
+        if (message != null) message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        // Wide, and never taller than most of the screen: a long message scrolls inside.
+        View decor = window.getDecorView();
+        Rect screen = activity.getWindowManager().getCurrentWindowMetrics().getBounds();
+        int width = screen.width() * 7 / 10;
+        int tallest = screen.height() * 8 / 10;
+        decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(screen.height() * 4, View.MeasureSpec.AT_MOST));
+        window.setLayout(width, decor.getMeasuredHeight() > tallest ? tallest : WindowManager.LayoutParams.WRAP_CONTENT);
+        WindowInsetsController bars = window.getInsetsController();
+        if (bars != null) {
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
     }
 
     /** Counts this launch and, when it is time, asks a little after start. Test launches (chronicle.args) don't count. */

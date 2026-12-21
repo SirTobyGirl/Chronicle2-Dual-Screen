@@ -87,13 +87,15 @@ final class ChronicleTwoUpdater {
             if (release == null) return;
             long latest = buildNumber(release.optString("tag_name"));
             Log.i(TAG, "updater: installed build " + installed + ", latest release build " + latest);
-            if (latest <= installed) return;
+            // Test aid: am start ... --ez chronicle.show_update true shows the prompt for the newest release anyway.
+            boolean show = activity.getIntent().getBooleanExtra("chronicle.show_update", false);
+            if (latest <= installed && !show) return;
             String url = apkUrl(release);
             if (url == null) {
                 Log.w(TAG, "updater: release " + latest + " carries no APK");
                 return;
             }
-            if (prefs.getLong("skipped", -1) == latest) {
+            if (!show && prefs.getLong("skipped", -1) == latest) {
                 Log.i(TAG, "updater: build " + latest + " was skipped");
                 return;
             }
