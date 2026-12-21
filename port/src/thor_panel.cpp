@@ -367,9 +367,15 @@ void LoadSheets() {
 }
 
 // An item's icon from those sheets, drawn into a design-unit square. False when the sheet is missing or the item has none.
-bool Icon(int item_no, float x, float y, float size) {
+// A Spectrumized item (spectrum_of: the item it was made from) is drawn as that item, faded and tinted blue, as retail's
+// menu shows synthspheres made by Spectrumizing (DrawOneItem's MENU_ICON_MODE_SPECTRUM) rather than as its own icon.
+bool Icon(int item_no, float x, float y, float size, int spectrum_of = 0) {
     if (!g_sheets_tried) {
         LoadSheets();
+    }
+    const bool spectrum = spectrum_of > 0;
+    if (spectrum) {
+        item_no = spectrum_of;
     }
     const CDataCommon *common = GetCommonItemData(item_no);
     const int          icon = GetItemIconNo(item_no);
@@ -386,9 +392,10 @@ bool Icon(int item_no, float x, float y, float size) {
     const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
     const float               u = static_cast<float>(icon % 8) * 32.0f + 1.0f; // the cell's 30x30 picture, inside its border
     const float               v = static_cast<float>(icon / 8) * 32.0f + 1.0f;
+    const uint8_t             red = spectrum ? 0x38 : 0x80, green = spectrum ? 0x68 : 0x80, alpha = spectrum ? 0x58 : 0x80;
     auto                      V = [&](float px, float py, float tu, float tv) {
         return gfx::Vertex2D{
-            (px * sx - m.offset_x) / m.scale_x, (py * sy - m.offset_y) / m.scale_y, 0.0f, tu, tv, {0x80, 0x80, 0x80, 0x80}
+            (px * sx - m.offset_x) / m.scale_x, (py * sy - m.offset_y) / m.scale_y, 0.0f, tu, tv, {red, green, 0x80, alpha}
         };
     };
     const std::vector<gfx::Vertex2D> quad = {V(x, y, u, v), V(x + size, y, u + 30, v), V(x + size, y + size, u + 30, v + 30),
@@ -661,6 +668,7 @@ bool                     g_menu_open = false;
 Place                    g_menu_place;
 std::string              g_menu_name;
 int                      g_menu_item_no = 0;
+int                      g_menu_spectrum_of = 0;
 int                      g_menu_count = 0;
 Box                      g_menu_box{0, 0, 0, 0};
 std::vector<ItemCommand> g_menu;
@@ -676,6 +684,7 @@ void OpenMenu(Place place, const Snapshot::ActiveSlot &slot, const Box &cell) {
     g_menu_place = place;
     g_menu_name = slot.name;
     g_menu_item_no = slot.item_no;
+    g_menu_spectrum_of = slot.spectrum_of;
     g_menu_count = slot.count;
     const float rows = static_cast<float>(std::max<size_t>(1, g_menu.size()));
     const float h = kMenuHead + kMenuRowH * rows + 8.0f;
@@ -1434,7 +1443,7 @@ void DrawSlotButton(const Box &box, const Snapshot::ActiveSlot &slot, Place plac
     const Rgb edge = chosen ? kGoldBright : kGoldDim;
     Frame(box, chosen ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
     if (slot.filled && !(held && g_dragging)) {
-        const bool has_icon = Icon(slot.item_no, box.x + 8, box.y + 8, 64);
+        const bool has_icon = Icon(slot.item_no, box.x + 8, box.y + 8, 64, slot.spectrum_of);
         std::snprintf(line, sizeof line, "X%d", slot.count);
         Text(line, box.x + (has_icon ? 80.0f : 12.0f), box.y + 28, 3);
         std::snprintf(line, sizeof line, "%.11s", slot.name.c_str());
@@ -1774,7 +1783,7 @@ void DrawItemMenu(bool live) {
     Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 110);
     Plate(g_menu_box, kGoldBright, 245);
     char line[64];
-    Icon(g_menu_item_no, g_menu_box.x + 14, g_menu_box.y + 8, 54);
+    Icon(g_menu_item_no, g_menu_box.x + 14, g_menu_box.y + 8, 54, g_menu_spectrum_of);
     std::snprintf(line, sizeof line, "%.20s", g_menu_name.c_str());
     Text(line, g_menu_box.x + 80, g_menu_box.y + 24, 3);
     if (g_menu.empty()) {
@@ -1866,7 +1875,7 @@ void DrawItemsPage(const Snapshot &now) {
         }
         const float icon_size = 88.0f;
         const Box   icon{box.x + (box.w - icon_size) / 2, box.y + (box.h - icon_size) / 2, icon_size, icon_size};
-        if (!Icon(slot.item_no, icon.x, icon.y, icon_size)) {
+        if (!Icon(slot.item_no, icon.x, icon.y, icon_size, slot.spectrum_of)) {
             std::snprintf(line, sizeof line, "%.12s", slot.name.c_str());
             Text(line, box.x + 8, box.y + box.h / 2 - 8, 2);
         }
@@ -1891,7 +1900,7 @@ void DrawItemsPage(const Snapshot &now) {
     Plate(kHelp);
     if (g_selected.index >= 0 && !g_selected.active && g_selected.index < g_bag_size && now.bag[g_selected.index].filled) {
         const Snapshot::ActiveSlot &picked = now.bag[g_selected.index];
-        const bool                  has_icon = Icon(picked.item_no, kHelp.x + 14, kHelp.y + 18, 64);
+        const bool                  has_icon = Icon(picked.item_no, kHelp.x + 14, kHelp.y + 18, 64, picked.spectrum_of);
         const float                 text_x = kHelp.x + (has_icon ? 92.0f : 20.0f);
         std::snprintf(line, sizeof line, "%.28s  X%d", picked.name.c_str(), picked.count);
         Text(line, text_x, kHelp.y + 10, 3);
@@ -2782,7 +2791,7 @@ void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, int g
         return;
     }
     char        line[64];
-    const bool  has_icon = Icon(sphere.item_no, box.x + 8, box.y + 10, 64);
+    const bool  has_icon = Icon(sphere.item_no, box.x + 8, box.y + 10, 64, sphere.spectrum_of);
     const float text_x = box.x + (has_icon ? 82.0f : 12.0f);
     const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / 12.0f));
     std::snprintf(line, sizeof line, "%.*s", per_line, sphere.name.c_str());
@@ -3763,7 +3772,7 @@ void DrawPanel() {
         const Snapshot::ActiveSlot &slot = g_src.active ? now.active[g_src.index] : now.bag[g_src.index];
         const Box                   box{g_x - 52, g_y - 52, 104, 104};
         char                        line[32];
-        if (!Icon(slot.item_no, box.x + 4, box.y + 4, 96.0f)) {
+        if (!Icon(slot.item_no, box.x + 4, box.y + 4, 96.0f, slot.spectrum_of)) {
             Rect(box, kPlate.r, kPlate.g, kPlate.b, 230);
             std::snprintf(line, sizeof line, "%.15s", slot.name.c_str());
             Text(line, box.x + 8, box.y + 40, 2);

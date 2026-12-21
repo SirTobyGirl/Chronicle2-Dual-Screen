@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Publish the Thor APK as a GitHub release of this fork, for the in-app updater (ChronicleTwoUpdater.java).
 #
-#   ./release-apk.sh            build the profile APK at HEAD and release it as thor-build-<commit count>
+#   ./release-apk.sh [notes.txt]  build the profile APK at HEAD and release it as thor-build-<commit count>
+#
+# notes.txt, if given, is the player-facing "What's new:" list (one "- " line per change) that the app's update prompt
+# shows (ChronicleTwoUpdater.whatsNew). Without it the prompt lists the commit subjects, minus docs and test ones.
 #
 # The tag's number is the APK's versionCode (app/build.gradle counts the commits), which is what the updater
 # compares. HEAD must be committed and pushed so the release points at a commit on GitHub. Build on the machine
 # whose debug key signed the APKs already installed: Android refuses an update signed with another key.
 set -euo pipefail
+NOTES="${1:+$(realpath "$1")}" # before the cd below
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT"
@@ -40,8 +44,13 @@ notes="$(mktemp)"
 {
     echo "Thor dual-screen build $build ($(git rev-parse --short HEAD))."
     echo
-    echo "Install the APK, or let the app update itself at the title screen."
+    echo "Install the APK, or update from the prompt the app shows at start."
     echo "No game data is inside: the app converts your own Dark Chronicle (PAL) disc image on the device."
+    if [ -n "$NOTES" ]; then
+        echo
+        echo "What's new:"
+        cat "$NOTES"
+    fi
     if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" >/dev/null; then
         echo
         echo "Changes since $previous:"

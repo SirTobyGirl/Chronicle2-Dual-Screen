@@ -2,6 +2,14 @@
 
 Living log for the dual-screen Android build (see CLAUDE.md). Newest first.
 
+## Spectrumized items drawn as their source item (2026-12-21)
+- A Spectrumized item is a synthsphere (`ITEM_ID_SPECTOL`) that remembers what it was made from (`GetSpectolNo()`,
+  `data.attach.spectol_item_no`). The panel drew its own icon (a bag); retail's menu draws the source item instead,
+  in `MENU_ICON_MODE_SPECTRUM` (`DrawOneItem`: a reloaded palette, additive at quarter alpha, with a rainbow raster).
+- `Snapshot::ActiveSlot::spectrum_of` and `SphereCard::spectrum_of` carry the source, and `Icon(..., spectrum_of)` draws
+  that item faded and tinted blue (vertex colour 0x38, 0x68, 0x80, alpha 0x58) in the bag, the active slots, the help
+  line, the item menu, the dragged item and the Weapons tab's sphere list. The raster effect is not copied.
+
 ## Launch from the Cocoon frontend (2026-12-20)
 - Cocoon (`rip.moth.cocoonshell`, KansoMirai/CocoonFE Beta 3.13) installed on the Thor; the user launched Dark
   Chronicle DS from it (`START ... ChronicleTwoSetupActivity ... from uid 10141`, Cocoon's uid, which hands on to
@@ -698,6 +706,16 @@ The second staged update (1232) still asked: unattended updates also need the no
 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` in the manifest (Android 12+), which the installed build lacked. Added; the
 first update to a build carrying it is still confirmed once.
 1233 went in after one tap; the installed app now holds the permission.
+
+**Update prompt (2026-12-21).** At the user's request the updater no longer installs on its own. When a newer release
+exists it shows a dialog on the top screen, "Update available: build N", listing what the update contains and offering
+**Install**, **Later** and **Skip this update**. Install downloads, checks and installs as above (still only before play
+starts, else staged for the next start); Later asks again at the next start; Skip stores the build in the `updater`
+SharedPreferences and asks again only for a newer one. The list is the release's `What's new:` section, which
+`release-apk.sh notes.txt` writes from a player-facing file (one `- ` line per change); without one, the commit subjects
+minus `docs`, `test` and `README` ones (`ChronicleTwoUpdater.whatsNew`). The dialog is shown unfocusable first and
+copies the activity's system UI flags, so it doesn't bring back the status or navigation bar. Builds up to 1283 still
+install by themselves, so the first release with the prompt reaches them that way; the prompt applies after it.
 1234 then went in with no prompt at all (staged, normal launch). After an update Android drops to the home screen. A
 `MY_PACKAGE_REPLACED` receiver that reopened the game was tried (1235/1236) and removed: Android 13 blocks it as a
 background activity start (`allowBackgroundActivityStart: false`). The toast now says the game closes and to open it
@@ -792,7 +810,7 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 | Top screen info | Off, FPS, Details (FPS, battery %, `+` charging, the time) | `video.show_fps` + `thor-settings.txt` `overlay=` |
 | Power | High (uncapped, interpolated, 3D at display lines), Normal (60 FPS), Saver (30 FPS, interpolation off, 480 lines); Custom if Options set other values | `video.max_fps`, `video.interpolation`, `video.render_scale` |
 | Autosave, Skip intro | On, Off | `game.autosave`, `game.skip_intro` |
-| Auto updates | On, Off | the updater's `no-auto-update` marker |
+| Auto updates | On, Off (On: ask at start when an update exists) | the updater's `no-auto-update` marker |
 | Save sync | Choose folder / Sync now | `ChronicleTwoSaveSync` |
 
 - Changes are queued and run by `thor::ProcessSettings()` from `PumpHost` (`main.cpp`, Android only), outside any

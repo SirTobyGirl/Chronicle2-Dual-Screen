@@ -51,6 +51,7 @@ Snapshot::ActiveSlot Describe(CGameDataUsed *item) {
     slot.filled = true;
     slot.item_no = item->item_no;
     slot.count = item->GetNum();
+    slot.spectrum_of = item->GetSpectolNo(); // retail's menu draws a synthsphere as its source item (DrawOneItem)
     if (const char *name = item->GetName(ITEM_NAME_TYPE_PLAIN)) {
         slot.name = name; // the game's own text; plain ASCII in the English game
     }
@@ -385,6 +386,7 @@ WeaponsSnapshot ReadWeapons() {
             sphere.count = item->GetNum();
             item->GetStatusParam(sphere.param);
             sphere.newest = i == g_newest_sphere;
+            sphere.spectrum_of = item->GetSpectolNo();
             out.spheres.push_back(sphere);
         }
         SpectrumCard card;

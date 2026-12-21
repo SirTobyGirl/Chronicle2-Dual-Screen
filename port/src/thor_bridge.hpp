@@ -29,6 +29,7 @@ struct Snapshot {
         int         item_no = 0;
         int         count = 0;
         std::string name;
+        int         spectrum_of = 0; // a Spectrumized item (synthsphere): the item it was made from, drawn faded blue
     };
 
     ActiveSlot active[3];
@@ -266,7 +267,8 @@ struct SphereCard {
     int         cost = 0; // synthesis points it uses
     int         count = 1;
     int16_t     param[10] = {};
-    bool        newest = false; // the one Spectrumizing made last
+    bool        newest = false;  // the one Spectrumizing made last
+    int         spectrum_of = 0; // the item it was Spectrumized from, when it was
 };
 
 struct SpectrumCard {

@@ -1,16 +1,19 @@
 package org.themoonpeople.chronicletwo;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.util.Log;
+import android.view.WindowManager;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
@@ -26,8 +29,10 @@ import org.json.JSONObject;
 
 /**
  * Keeps the APK up to date from the GitHub releases of this fork. On start it asks for the latest release; when its
- * build number (the tag, thor-build-N, N being the versionCode) is newer than the installed one it downloads the APK
- * in the background, checks that it is this app signed with the same key, and installs it.
+ * build number (the tag, thor-build-N, N being the versionCode) is newer than the installed one, it asks the player:
+ * a prompt with what the update contains (the release's "What's new:" section), and Install, Later or Skip this
+ * update. Skip remembers that build and asks again only for a newer one. Install downloads the APK, checks that it is
+ * this app signed with the same key, and installs it.
  *
  * Installing closes the app (Android 13 does not let it reopen itself from the background), so it only happens before a town or dungeon has started (language select, title, load screen); if the player has already
  * started, the download waits in files/updates/ and is installed the next time the app starts. The first update
@@ -49,11 +54,13 @@ final class ChronicleTwoUpdater {
     private final File dir;
     private final File root;
     private volatile boolean installing;
+    private final SharedPreferences prefs;
 
     ChronicleTwoUpdater(Activity activity, File root) {
         this.activity = activity;
         this.root = root;
         this.dir = new File(root, "updates");
+        this.prefs = activity.getSharedPreferences("updater", Activity.MODE_PRIVATE);
     }
 
     /** Starts the check on its own thread; never blocks the caller. */
@@ -70,7 +77,7 @@ final class ChronicleTwoUpdater {
     private void run() {
         try {
             long installed = installedVersion();
-            // A download staged by an earlier run goes in first: the game has not started yet.
+            // A download the player chose to install in an earlier run goes in first: the game has not started yet.
             File staged = stagedApk(installed);
             if (staged != null) {
                 Log.i(TAG, "updater: installing staged " + staged.getName());
@@ -87,9 +94,51 @@ final class ChronicleTwoUpdater {
                 Log.w(TAG, "updater: release " + latest + " carries no APK");
                 return;
             }
-            toast("Downloading update (build " + latest + ")");
-            File apk = download(url, latest);
-            if (apk == null || !matches(apk, latest)) return;
+            if (prefs.getLong("skipped", -1) == latest) {
+                Log.i(TAG, "updater: build " + latest + " was skipped");
+                return;
+            }
+            String notes = whatsNew(release.optString("body"));
+            activity.runOnUiThread(() -> ask(latest, url, notes));
+        } catch (Exception e) {
+            Log.w(TAG, "updater: " + e);
+        }
+    }
+
+    /** The prompt: what the update holds, and the player's choice. */
+    private void ask(long build, String url, String notes) {
+        if (activity.isFinishing()) return;
+        String message = (notes.isEmpty() ? "" : "What's new:\n" + notes + "\n\n")
+                + "Installing closes the game; open it again to play. Your saves are kept.";
+        AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Update available: build " + build)
+                .setMessage(message)
+                .setPositiveButton("Install", (d, w) -> {
+                    Thread thread = new Thread(() -> downloadAndInstall(build, url), "apk-updater");
+                    thread.setDaemon(true);
+                    thread.start();
+                })
+                .setNeutralButton("Later", (d, w) -> Log.i(TAG, "updater: build " + build + " later"))
+                .setNegativeButton("Skip this update", (d, w) -> {
+                    prefs.edit().putLong("skipped", build).apply();
+                    Log.i(TAG, "updater: build " + build + " skipped");
+                })
+                .create();
+        // Shown without taking focus first, so the dialog keeps the game's fullscreen (no status or navigation bar).
+        dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        dialog.show();
+        dialog.getWindow().getDecorView().setSystemUiVisibility(activity.getWindow().getDecorView().getSystemUiVisibility());
+        dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+    }
+
+    private void downloadAndInstall(long build, String url) {
+        try {
+            toast("Downloading update (build " + build + ")");
+            File apk = download(url, build);
+            if (apk == null || !matches(apk, build)) {
+                toast("Update download failed: it will ask again next start");
+                return;
+            }
             // Only before play starts: installing mid-game would lose unsaved progress.
             for (int i = 0; i < 30; i++) {
                 if (beforePlay()) {
@@ -102,6 +151,42 @@ final class ChronicleTwoUpdater {
         } catch (Exception e) {
             Log.w(TAG, "updater: " + e);
         }
+    }
+
+    /**
+     * What the prompt lists: the release's "What's new:" section (one "- " line per change, release-apk.sh writes it),
+     * else its list of changes without the developer-only lines.
+     */
+    static String whatsNew(String body) {
+        if (body == null) return "";
+        String[] lines = body.replace("\r", "").split("\n");
+        StringBuilder section = new StringBuilder();
+        StringBuilder changes = new StringBuilder();
+        boolean inSection = false;
+        int count = 0;
+        for (String line : lines) {
+            String t = line.trim();
+            if (t.equalsIgnoreCase("What's new:")) {
+                inSection = true;
+                continue;
+            }
+            if (inSection) {
+                if (t.isEmpty()) {
+                    if (section.length() > 0) inSection = false;
+                    continue;
+                }
+                if (t.startsWith("- ")) section.append("\u2022 ").append(t.substring(2)).append('\n');
+                continue;
+            }
+            if (t.startsWith("- ") && count < 10) {
+                String c = t.substring(2);
+                String lower = c.toLowerCase(java.util.Locale.ROOT);
+                if (lower.startsWith("docs") || lower.startsWith("test") || lower.startsWith("readme")) continue;
+                changes.append("\u2022 ").append(c.replaceFirst("^Android: ", "")).append('\n');
+                count++;
+            }
+        }
+        return (section.length() > 0 ? section : changes).toString().trim();
     }
 
     private static boolean beforePlay() {

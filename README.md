@@ -55,7 +55,7 @@ breaks the game's state. Touching the bottom screen never takes the controller a
 - **Top screen info:** off, a frame-rate counter, or frame rate with battery level and the time.
 - **Saves that move with you:** saves use the PC port's format and folder layout. Save sync keeps them in step with a
   folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC.
-- **Automatic updates** from this page's releases, which you can switch off in Settings.
+- **Updates** from this page's releases: at start the app says when one exists and what it contains, and you choose to install or skip it. You can switch the check off in Settings.
 - **Custom GPU drivers:** put a Turnip driver package in the app's `drivers` folder and pick it in the game's Options.
 
 ## Status
