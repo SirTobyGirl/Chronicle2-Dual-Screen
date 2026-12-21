@@ -2792,13 +2792,9 @@ void DrawWeaponDetail(const WeaponCard &weapon, bool live) {
                live && chosen.stats_ok && chosen.monsters_ok);
 }
 
-// "PTS" struck out: the sphere costs more synthesis points than the weapon has left.
-void NoPointsTag(float right, float y) {
-    const float x = right - 3 * 12.0f;
-    Text("PTS", x, y, 2);
-    Rect({x - 6, y + 12, 3 * 12.0f + 10, 4}, 0xFF, 0x40, 0x30); // the glyphs sit 4 to 24 below y
-}
+constexpr float kCharW = 14.0f; // one character of size 2 text on the cards
 
+// short_of_points: the sphere costs more synthesis points than the weapon has left, so its cost is struck out.
 void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, bool short_of_points, int gain = -1, const char *stat = "") {
     Rect(box, kPlate.r, kPlate.g, kPlate.b, lifted ? 90 : 170);
     if (!lifted) {
@@ -2812,22 +2808,23 @@ void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, bool 
     char        line[64];
     const bool  has_icon = Icon(sphere.item_no, box.x + 8, box.y + 10, 64, sphere.spectrum_of);
     const float text_x = box.x + (has_icon ? 82.0f : 12.0f);
-    const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / 12.0f));
+    const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / kCharW));
     std::snprintf(line, sizeof line, "%.*s", per_line, sphere.name.c_str());
     Text(line, text_x, box.y + 12, 2);
-    std::snprintf(line, sizeof line, "POINTS %d  ATK %d", sphere.cost, sphere.param[0]);
+    const int cost_chars = std::snprintf(line, sizeof line, "PTS %d", sphere.cost);
+    std::snprintf(line + cost_chars, sizeof line - static_cast<size_t>(cost_chars), "  ATK %d", sphere.param[0]);
     Text(line, text_x, box.y + 38, 2);
+    if (short_of_points) {
+        Rect({text_x + 2, box.y + 50, kCharW * static_cast<float>(cost_chars) + 4, 5}, 0xFF, 0x30, 0x20);
+    }
     if (gain > 0) {
-        std::snprintf(line, sizeof line, short_of_points ? "+%d %s" : "HELPS +%d %s", gain, stat); // room for the tag
+        std::snprintf(line, sizeof line, "HELPS +%d %s", gain, stat);
         Text(line, text_x, box.y + 60, 2);
     } else if (sphere.newest) {
         Text("NEW", text_x, box.y + 60, 2);
     }
     if (gain == 0) {
         Rect(box, 0, 0, 0, 110); // it does nothing towards the chosen build-up
-    }
-    if (short_of_points) {
-        NoPointsTag(box.x + box.w - 8, box.y + 60);
     }
 }
 
@@ -2840,7 +2837,7 @@ void DrawSpectrumCard(const SpectrumCard &card, const Box &box) {
     char        line[64];
     const bool  has_icon = Icon(card.item_no, box.x + 8, box.y + 10, 64);
     const float text_x = box.x + (has_icon ? 82.0f : 12.0f);
-    const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / 12.0f));
+    const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / kCharW));
     std::snprintf(line, sizeof line, "%.*s", per_line, card.name.c_str());
     Text(line, text_x, box.y + 12, 2);
     if (static_cast<int>(card.name.size()) > per_line) {

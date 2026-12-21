@@ -879,6 +879,6 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 
 ## Weapons tab: spheres the weapon has no points for (2026-12-21)
 
-- A synthsphere that costs more synthesis points than the weapon has left shows **PTS** struck out on its card. It is checked
-  against the weapon in the middle of the spindle, or the one the sphere is dragged over (`NoPointsTag`, `thor_panel.cpp`). It
+- A synthsphere that costs more synthesis points than the weapon has left has its cost (**PTS 3**) struck out on its card. It is checked
+  against the weapon in the middle of the spindle, or the one the sphere is dragged over (`DrawSphereCard`, `thor_panel.cpp`). It
   only marks the card: dropping it still explains why it cannot be synthesized.
