@@ -211,6 +211,7 @@ struct RawTri {
     float pos[3][3];
     float uv[3][2];
     int   texture; // index into the baker's texture list, or -1
+    bool  fades;   // a corner's own alpha is nothing
 };
 
 struct RawModel {
@@ -313,8 +314,17 @@ struct Gltf {
                     if (!Accessor(prim["attributes"]["POSITION"].get<int>(), pos, pw)) {
                         continue;
                     }
-                    const bool            has_uv = prim["attributes"].contains("TEXCOORD_0") && Accessor(prim["attributes"]["TEXCOORD_0"].get<int>(), uv, uw);
-                    const size_t          vertex_count = pos.size() / 3;
+                    const bool          has_uv = prim["attributes"].contains("TEXCOORD_0") && Accessor(prim["attributes"]["TEXCOORD_0"].get<int>(), uv, uw);
+                    const size_t        vertex_count = pos.size() / 3;
+                    std::vector<double> colour;
+                    int                 cw = 0;
+                    const bool          has_alpha = prim["attributes"].contains("COLOR_0") &&
+                                           Accessor(prim["attributes"]["COLOR_0"].get<int>(), colour, cw) && cw == 4 && colour.size() / 4 >= vertex_count;
+                    double faint = 0.05;
+                    if (has_alpha) {
+                        const int component = doc["accessors"][prim["attributes"]["COLOR_0"].get<int>()]["componentType"].get<int>();
+                        faint *= component == 5121 ? 255.0 : (component == 5123 ? 65535.0 : 1.0);
+                    }
                     std::vector<uint32_t> indices;
                     if (prim.contains("indices") && Accessor(prim["indices"].get<int>(), idx, iw)) {
                         for (double d : idx) {
@@ -333,7 +343,7 @@ struct Gltf {
                     } else if (mode == 5) {
                         for (size_t i = 0; i + 2 < indices.size(); i++) {
                             tris.push_back(i % 2 == 0 ? std::array<uint32_t, 3>{indices[i], indices[i + 1], indices[i + 2]}
-                                                      : std::array<uint32_t, 3>{indices[i + 1], indices[i], indices[i + 2]});
+                                                             : std::array<uint32_t, 3>{indices[i + 1], indices[i], indices[i + 2]});
                         }
                     } else {
                         for (size_t i = 1; i + 1 < indices.size(); i++) {
@@ -362,12 +372,14 @@ struct Gltf {
                     for (const auto &t : tris) {
                         RawTri r;
                         r.texture = texture;
+                        r.fades = false;
                         bool ok = true;
                         for (int k = 0; k < 3; k++) {
                             if (t[static_cast<size_t>(k)] >= vertex_count) {
                                 ok = false;
                                 break;
                             }
+                            r.fades = r.fades || (has_alpha && colour[t[static_cast<size_t>(k)] * 4 + 3] <= faint);
                             const double *p = &pos[t[static_cast<size_t>(k)] * 3];
                             r.pos[k][0] = static_cast<float>(world.m[0] * p[0] + world.m[1] * p[1] + world.m[2] * p[2] + world.m[3]);
                             r.pos[k][1] = static_cast<float>(world.m[4] * p[0] + world.m[5] * p[1] + world.m[6] * p[2] + world.m[7]);
@@ -399,6 +411,22 @@ struct Gltf {
         }
     }
 };
+
+// A light beam: pure white across the face and faded away at one end. The game adds these to the picture behind them; drawn
+// here they would be solid bars across the map (the shafts of light in Rainbow Butterfly Wood).
+bool IsLightBeam(const RawTri &t, const Texture &picture) {
+    if (!t.fades) {
+        return false;
+    }
+    auto White = [&](float u, float v) {
+        const auto     x = std::min(picture.width - 1, static_cast<uint32_t>((u - std::floor(u)) * static_cast<float>(picture.width)));
+        const auto     y = std::min(picture.height - 1, static_cast<uint32_t>((v - std::floor(v)) * static_cast<float>(picture.height)));
+        const uint8_t *texel = &picture.rgba[(static_cast<size_t>(y) * picture.width + x) * 4];
+        return texel[0] >= 245 && texel[1] >= 245 && texel[2] >= 245;
+    };
+    return White(t.uv[0][0], t.uv[0][1]) && White(t.uv[1][0], t.uv[1][1]) && White(t.uv[2][0], t.uv[2][1]) &&
+           White((t.uv[0][0] + t.uv[1][0] + t.uv[2][0]) / 3.0f, (t.uv[0][1] + t.uv[1][1] + t.uv[2][1]) / 3.0f);
+}
 
 std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     Files files;
@@ -603,10 +631,15 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
         baked->textures[i].rgba = std::move(rgba);
     }
     baked->models.resize(raw.size());
+    size_t beams = 0;
     for (size_t i = 0; i < raw.size(); i++) {
         for (const RawTri &t : raw[i].tris) {
             if (t.texture < 0 || static_cast<size_t>(t.texture) >= baked->textures.size() || baked->textures[static_cast<size_t>(t.texture)].width == 0) {
                 continue; // no picture to show (collision hulls and helper planes)
+            }
+            if (IsLightBeam(t, baked->textures[static_cast<size_t>(t.texture)])) {
+                beams++;
+                continue;
             }
             for (int k = 0; k < 3; k++) {
                 Vertex v;
@@ -656,8 +689,8 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     for (const Model &m : baked->models) {
         triangles += m.verts.size() / 3;
     }
-    CT_LOG_INFO(Menu, "thor: baked map {}: {} models ({} triangles), {} parts, {} placed, {} textures, {} spinners", name, baked->models.size(),
-                triangles, baked->parts.size(), baked->placements.size(), textures.size(), baked->spinners.size());
+    CT_LOG_INFO(Menu, "thor: baked map {}: {} models ({} triangles), {} parts, {} placed, {} textures, {} spinners, {} light beam triangles left out", name, baked->models.size(),
+                triangles, baked->parts.size(), baked->placements.size(), textures.size(), baked->spinners.size(), beams);
     return baked;
 }
 

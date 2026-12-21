@@ -882,3 +882,11 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - A synthsphere that costs more synthesis points than the weapon has left has its cost (**PTS 3**) struck out on its card. It is checked
   against the weapon in the middle of the spindle, or the one the sphere is dragged over (`DrawSphereCard`, `thor_panel.cpp`). It
   only marks the card: dropping it still explains why it cannot be synthesized.
+
+## 3D map: light beams left out (2026-12-21)
+
+- Rainbow Butterfly Wood's shafts of light were solid white bars on the bottom screen's map. The game adds them to the picture
+  behind (texture `d02m01a_16`, black with a white patch), but neither the model nor the scene file says so.
+- `IsLightBeam` (`thor_mapbake.cpp`) drops a triangle whose picture is pure white across the face and whose vertex alpha
+  (`COLOR_0`) reaches nothing at a corner. In d02f01 that is all 608 triangles of the beams and no other. The `baked map` log line
+  counts them.
