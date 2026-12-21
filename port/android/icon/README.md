@@ -1,13 +1,13 @@
 # Launcher icon
 
-`make_icon.py` draws the launcher icon from scratch: "DC" in gold-orange over a cave-green glow inside a ring of orbs,
-echoing the title screen without using any of the game's art (CLAUDE.md constraint 2).
+The icon is the Dark Chronicle logo on a cave-green glow, the user's choice (2026-12-21). This is a deliberate
+exception to CLAUDE.md constraint 2: a launcher icon has to be inside the APK, it cannot be decoded from the disc image
+at run time. The logo is a trademark of Sony Interactive Entertainment; the README's notice covers it.
 
-The lettering is [Uncial Antiqua](https://fonts.google.com/specimen/Uncial+Antiqua) by Astigmatic, under the SIL Open
-Font License 1.1. Only the rendered picture is in the repo, not the font.
+`make_icon.py` builds the two layers from a copy of the logo on white (480x360; the source picture is not in the
+repo, only the resulting icon):
 
 ```bash
-curl -LO https://raw.githubusercontent.com/google/fonts/main/ofl/uncialantiqua/UncialAntiqua-Regular.ttf
-python make_icon.py UncialAntiqua-Regular.ttf out
+python make_icon.py logo.jpg out
 cp out/ic_launcher_foreground.png out/ic_launcher_background.png ../app/src/main/res/drawable-nodpi/
 ```
