@@ -9,14 +9,17 @@ After a crash, the next time you open the app it asks whether to send a report (
 1283). Choose **Send**, and it shows a short code. If you post about the crash or open an issue, mention that code: it's
 how the report is found.
 
-Nothing is sent unless you say so. **Always send** agrees for later crashes too, and the message after each one lets you
-turn it off again.
+Nothing is sent unless you say so. **See what's sent** opens every file in the report, exactly as it would go, before you
+decide. A copy of each report you send stays on your Thor, in the app's `sent_reports` folder (the last ten). After a report
+has gone you can choose **Always send after a crash**, and the message after each later one lets you turn that off again.
+
+Build 1296 has an older version of this message, with the saves box ticked: untick it if you don't want to send your saves.
 
 | Sent | Not sent |
 |---|---|
 | The crash report and the session's log, with folder paths removed | Your name, email or any account |
 | Your game settings | Your disc image or game data |
-| Your autosave and newest save, if you leave the box ticked | Your other saves and the photos in your album folder |
+| Your autosave and newest save, only if you tick the box | Your other saves and the photos in your album folder |
 | The Thor's model, Android version, the app's build, and why Android says the app closed | |
 
 A save can hold photos you took in the game and names you typed for things like fish or the Ridepod. Reports go to a server

@@ -898,3 +898,10 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   with 14 sp text, and caps it at 80% of the height (a longer message scrolls).
 - **The next release's notes must be short** (four lines at most): build 1296 shows them with the old prompt.
 - **Test launch:** `--ez chronicle.show_update true` shows the prompt for the newest release even when it is installed.
+
+## Crash report prompt: openness (2026-12-21)
+
+- Players could fear being tricked into an upload, so: saves are unticked by default (`include_saves`, a new preference: 1296's
+  ticked default does not carry over), the message says what is not in it, and **See what's sent** lists the files and opens each one.
+  They are the same bytes that `pack` zips, collected before the prompt shows.
+- `keepCopy` keeps the last ten sent zips in `files/sent_reports/<code>.zip`. **Always send** is offered only after a report has gone.
