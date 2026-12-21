@@ -57,6 +57,11 @@ public final class ChronicleTwoSetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Before the libraries load: a crash in them must not stop the player from reporting it.
+        ChronicleTwoCrashReport.beforeStart(this, runDir(), this::startSetup);
+    }
+
+    private void startSetup() {
         System.loadLibrary("SDL3");
         System.loadLibrary("main");
         if (!nativeDataMissing(dataRoot().getAbsolutePath())) {

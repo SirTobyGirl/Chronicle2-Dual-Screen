@@ -861,3 +861,17 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   newest progress was never lost, but Drive's date could be put on a newer save.
 - **Fix:** `save_sync_state.json` also records each file's SHA-256. A new date with the same contents is not a change. Any local
   file about to be replaced is now kept in `save_sync_backups/`, and a pull is dropped if the game saves in the meantime.
+
+## Crash reports to a collector (2026-12-21)
+
+- **What:** after a crash, the next launch asks Send / Don't send / Always send, with a tick box for the saves
+  (`ChronicleTwoCrashReport.java`). It asks in `ChronicleTwoSetupActivity`, before the native libraries load, so a crash at
+  startup can be reported too. The answer is a short code; after an automatic send, the same message can turn that off.
+- **What it knows:** the game's bundle in `saves/crashes/`, and Android's `ApplicationExitInfo`, which also covers kills for
+  memory and crashes before the handlers are installed. A kill in the background is not a crash.
+- **What it sends:** `report.txt`, `config.json`, the log (first 200 lines and the last 1.5 MB, without the renderer's timings),
+  the autosave and the newest slot by `unique_counter`, the device model and the Android version. Folder paths are cut out.
+- **Where:** `crashUrl` in `build.gradle`, or `CHRONICLE_CRASH_URL`. Empty by default, and then nothing is asked or sent. HTTPS only;
+  plain HTTP is allowed to `127.0.0.1` for tests over `adb reverse`, and `release-apk.sh` refuses such a build.
+- **The other end:** `server/crash-collector/`.
+- **Test launch:** `--ez chronicle.crash true` asks even with `chronicle.args`.

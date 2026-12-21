@@ -1,0 +1,27 @@
+[Unit]
+Description=ChronicleTwo crash collector
+After=network.target
+
+[Service]
+# /etc/crash-collector.env (mode 0600) sets CRASH_ADMIN_PASSWORD and CRASH_TRUST_PROXY=1.
+EnvironmentFile=/etc/crash-collector.env
+Environment=CRASH_DATA=/var/lib/crash-collector
+ExecStart=/usr/bin/python3 /opt/crash-collector/collector.py
+DynamicUser=yes
+StateDirectory=crash-collector
+StateDirectoryMode=0700
+Restart=on-failure
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

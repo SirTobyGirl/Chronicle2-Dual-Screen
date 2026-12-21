@@ -35,6 +35,14 @@ if gh release view -R "$REPO" "$tag" >/dev/null 2>&1; then
     exit 1
 fi
 
+# Players' reports would go nowhere (ChronicleTwoCrashReport.java).
+case "${CHRONICLE_CRASH_URL:-}" in
+    http://*)
+        echo "CHRONICLE_CRASH_URL is a test address: unset it, or give the collector's https:// one" >&2
+        exit 1
+        ;;
+esac
+
 "$HERE/build-android.sh" profile
 apk="$HERE/dist/chronicletwo-thor-$build.apk"
 cp "$HERE/dist/chronicletwo-profile.apk" "$apk"
