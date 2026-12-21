@@ -840,3 +840,24 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   '"--jump title --title-backdrop"'`. The lower screen shows the extended picture (the water below the mural).
 - Recorded 2 minutes of both screens with `screenrecord --display-id`; the camera's path returns to the mural after
   about 2 minutes. Verified on the Thor (build 1272).
+
+## Town crash after a larger town (2026-12-21)
+
+- **Report:** abort at 16:52 in build 1283 after almost three hours (`loop: edit`, map 16). The stack is `EditDraw` >
+  `mgCMemory::stSetBuffer` > abort; the disassembly of the released library shows the abort is `InvalidBinding`.
+- **Cause (upstream code, same at upstream/master):** `FitWorkBuffer` (`editloop.cpp`) keys one `ArenaBlock` to `WorkBuffer`, and
+  the block keeps the largest extent any town asked for. In a town with fewer Georama part slots the buffer is bound smaller. When
+  a frame uses more than half of it, the next one asks for twice the size; that still fits the block, so the same live block comes
+  back and `stSetBuffer` refuses to rebind past the current extent.
+- **Fix:** `FitWorkBuffer` detaches the buffer before binding it again. It holds nothing between frames.
+- **Checked:** a small program linked to the APK's `libmain.so` ran the sequence on the Thor (400000, 60000, then 120000 quadwords):
+  the same abort without the detach, and a working buffer with it. `MgMemory.DetachedRootGrowsWithinItsLiveBlock` covers it; the
+  test suite has not been run here (no PC toolchain image). The crash itself has not been replayed in the game.
+
+## Save sync and Google Drive dates (2026-12-21)
+
+- **Seen:** from build 1283 the slots do reach a Google Drive folder, but nearly every autosave also left a copy in
+  `save_sync_backups/`. Drive dates a file again after it was sent, so the sync took its own upload for a change made elsewhere. The
+  newest progress was never lost, but Drive's date could be put on a newer save.
+- **Fix:** `save_sync_state.json` also records each file's SHA-256. A new date with the same contents is not a change. Any local
+  file about to be replaced is now kept in `save_sync_backups/`, and a pull is dropped if the game saves in the meantime.

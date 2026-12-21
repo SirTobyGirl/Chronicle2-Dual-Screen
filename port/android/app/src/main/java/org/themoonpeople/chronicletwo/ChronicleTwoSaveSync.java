@@ -34,7 +34,7 @@ import org.json.JSONObject;
  * folder that the PC reads too. The game only ever touches its local copy.
  *
  * A file that changed on one side since the last sync is copied to the other. A file that changed on both takes the
- * newer one and the other is kept in save_sync_backups/. Nothing is ever deleted. The choice is kept here, not in
+ * newer one. A copy that gets replaced is kept in save_sync_backups/, and nothing is ever deleted. The choice is kept here, not in
  * config.json or a save, because Android needs it before the game starts (docs/ANDROID_THOR.md).
  */
 final class ChronicleTwoSaveSync {
@@ -170,6 +170,24 @@ final class ChronicleTwoSaveSync {
 
     // ---- the sync ----
 
+    /** A file as the last sync left it on both sides. */
+    private static final class Synced {
+        final long localModified, localSize, remoteModified, remoteSize;
+        final String hash; // of the contents; empty in a state written before the hash was added
+
+        Synced(long localModified, long localSize, long remoteModified, long remoteSize, String hash) {
+            this.localModified = localModified;
+            this.localSize = localSize;
+            this.remoteModified = remoteModified;
+            this.remoteSize = remoteSize;
+            this.hash = hash;
+        }
+
+        boolean sameLocal(File f) {
+            return localModified == f.lastModified() && localSize == f.length();
+        }
+    }
+
     private static final class Remote {
         String id;
         boolean dir;
@@ -203,8 +221,8 @@ final class ChronicleTwoSaveSync {
         return "Folder";
     }
 
-    private Map<String, long[]> loadState() {
-        Map<String, long[]> map = new HashMap<>();
+    private Map<String, Synced> loadState() {
+        Map<String, Synced> map = new HashMap<>();
         try (InputStream in = new FileInputStream(state)) {
             byte[] bytes = new byte[(int) state.length()];
             int n = 0;
@@ -217,7 +235,7 @@ final class ChronicleTwoSaveSync {
             for (java.util.Iterator<String> it = root.keys(); it.hasNext();) {
                 String key = it.next();
                 JSONArray a = root.getJSONArray(key);
-                map.put(key, new long[] {a.getLong(0), a.getLong(1), a.getLong(2), a.getLong(3)});
+                map.put(key, new Synced(a.getLong(0), a.getLong(1), a.getLong(2), a.getLong(3), a.optString(4, "")));
             }
         } catch (Exception ignored) {
             // none yet, or unreadable: every file is compared from scratch
@@ -225,11 +243,11 @@ final class ChronicleTwoSaveSync {
         return map;
     }
 
-    private void saveState(Map<String, long[]> map) throws Exception {
+    private void saveState(Map<String, Synced> map) throws Exception {
         JSONObject root = new JSONObject();
-        for (Map.Entry<String, long[]> e : map.entrySet()) {
-            long[] v = e.getValue();
-            root.put(e.getKey(), new JSONArray(new long[] {v[0], v[1], v[2], v[3]}));
+        for (Map.Entry<String, Synced> e : map.entrySet()) {
+            Synced v = e.getValue();
+            root.put(e.getKey(), new JSONArray().put(v.localModified).put(v.localSize).put(v.remoteModified).put(v.remoteSize).put(v.hash));
         }
         File temp = new File(state.getPath() + ".tmp");
         try (OutputStream out = new FileOutputStream(temp)) {
@@ -240,12 +258,12 @@ final class ChronicleTwoSaveSync {
 
     /** Whether a local save differs from what the last sync recorded and has stopped changing. */
     private boolean localDirty(long quietMs) {
-        Map<String, long[]> map = loadState();
+        Map<String, Synced> map = loadState();
         long now = System.currentTimeMillis();
         for (String path : localPaths()) {
             File f = new File(saves, path);
-            long[] s = map.get(path);
-            boolean changed = s == null || s[0] != f.lastModified() || s[1] != f.length();
+            Synced s = map.get(path);
+            boolean changed = s == null || !s.sameLocal(f);
             if (changed && now - f.lastModified() >= quietMs) return true;
         }
         return false;
@@ -274,7 +292,7 @@ final class ChronicleTwoSaveSync {
     }
 
     private void sync(Uri tree, int[] counts) throws Exception {
-        Map<String, long[]> map = loadState();
+        Map<String, Synced> map = loadState();
         String rootId = DocumentsContract.getTreeDocumentId(tree);
         Map<String, Remote> top = list(tree, rootId);
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
@@ -290,7 +308,7 @@ final class ChronicleTwoSaveSync {
     }
 
     /** One folder, both ways, then each sub-folder the same way. */
-    private void syncDir(Uri tree, String parentId, Map<String, Remote> parent, String name, String path, Map<String, long[]> map,
+    private void syncDir(Uri tree, String parentId, Map<String, Remote> parent, String name, String path, Map<String, Synced> map,
             int[] counts, String stamp) throws Exception {
         Remote remoteDir = parent.get(name);
         File localDir = new File(saves, path);
@@ -324,85 +342,117 @@ final class ChronicleTwoSaveSync {
         }
     }
 
-    private void syncFile(Uri tree, String parentId, String path, File local, Remote remote, Map<String, long[]> map,
+    private void syncFile(Uri tree, String parentId, String path, File local, Remote remote, Map<String, Synced> map,
             int[] counts, String stamp) throws Exception {
-        long[] s = map.get(path);
+        Synced s = map.get(path);
         boolean haveLocal = local.isFile();
         boolean haveRemote = remote != null && !remote.dir;
-        boolean localChanged = haveLocal && (s == null || s[0] != local.lastModified() || s[1] != local.length());
-        boolean remoteChanged = haveRemote && (s == null || s[2] != remote.modified || s[3] != remote.size);
         if (!haveLocal && !haveRemote) return;
-        boolean push;
-        if (!haveRemote) {
-            push = true; // never deletes: a file missing on one side is sent from the other
-        } else if (!haveLocal) {
-            push = false;
-        } else if (localChanged && remoteChanged) {
-            push = local.lastModified() >= remote.modified; // the newer wins, the older is kept
-            keepBackup(tree, path, push ? remote : null, push ? null : local, stamp);
-        } else if (localChanged) {
-            push = true;
-        } else if (remoteChanged) {
-            push = false;
-        } else {
+        long localModified = local.lastModified();
+        long localSize = local.length();
+        boolean localChanged = haveLocal && (s == null || !s.sameLocal(local));
+        boolean remoteChanged = haveRemote && (s == null || s.remoteModified != remote.modified || s.remoteSize != remote.size);
+        if (!localChanged && !remoteChanged && haveLocal && haveRemote) {
+            if (s.hash.isEmpty()) map.put(path, new Synced(s.localModified, s.localSize, s.remoteModified, s.remoteSize, hash(local)));
             return;
         }
-        if (push) {
-            Uri target;
-            if (haveRemote) {
-                target = DocumentsContract.buildDocumentUriUsingTree(tree, remote.id);
+
+        File temp = new File(local.getPath() + ".sync");
+        try {
+            String remoteHash = null;
+            if (haveRemote && (remoteChanged || !haveLocal)) {
+                remoteHash = fetch(tree, remote, temp, path);
+                // Google Drive stamps a file again some time after it was sent, so a new date alone is not a change.
+                if (s != null && remoteHash.equals(s.hash)) remoteChanged = false;
+                if (haveLocal && remoteHash.equals(hash(local))) {
+                    map.put(path, new Synced(localModified, localSize, remote.modified, remote.size, remoteHash));
+                    return;
+                }
+            }
+            boolean push;
+            if (!haveRemote) {
+                push = true; // never deletes: a file missing on one side is sent from the other
+            } else if (!haveLocal) {
+                push = false;
+            } else if (localChanged && remoteChanged) {
+                push = localModified >= remote.modified; // the newer wins, the older is kept
+                if (push) keepBackup(path, temp, stamp);
             } else {
-                String mime = path.endsWith(".txt") ? "text/plain" : "application/octet-stream";
-                target = DocumentsContract.createDocument(activity.getContentResolver(),
-                        DocumentsContract.buildDocumentUriUsingTree(tree, parentId), mime, local.getName());
+                push = localChanged;
             }
-            long before = local.lastModified();
-            try (InputStream in = new FileInputStream(local);
-                    OutputStream out = activity.getContentResolver().openOutputStream(target, "wt")) {
-                copy(in, out);
+            if (push) {
+                Uri target;
+                if (haveRemote) {
+                    target = DocumentsContract.buildDocumentUriUsingTree(tree, remote.id);
+                } else {
+                    String mime = path.endsWith(".txt") ? "text/plain" : "application/octet-stream";
+                    target = DocumentsContract.createDocument(activity.getContentResolver(),
+                            DocumentsContract.buildDocumentUriUsingTree(tree, parentId), mime, local.getName());
+                }
+                String sent;
+                try (InputStream in = new FileInputStream(local);
+                        OutputStream out = activity.getContentResolver().openOutputStream(target, "wt")) {
+                    sent = copy(in, out);
+                }
+                if (local.lastModified() != localModified || local.length() != localSize) {
+                    throw new java.io.IOException(path + " changed while it was sent");
+                }
+                Remote now = stat(tree, parentId, local.getName());
+                map.put(path, new Synced(localModified, localSize, now != null ? now.modified : 0, now != null ? now.size : 0, sent));
+                counts[0]++;
+            } else {
+                // Always kept, even when only the folder's copy changed: a cloud folder can hand back an old version.
+                if (haveLocal) keepBackup(path, local, stamp);
+                if (remote.modified > 0) temp.setLastModified(remote.modified);
+                if (local.isFile() != haveLocal || (haveLocal && (local.lastModified() != localModified || local.length() != localSize))) {
+                    throw new java.io.IOException(path + " was saved again during the sync");
+                }
+                if (!temp.renameTo(local)) throw new java.io.IOException("cannot replace " + local);
+                map.put(path, new Synced(local.lastModified(), local.length(), remote.modified, remote.size, remoteHash));
+                counts[1]++;
             }
-            if (local.lastModified() != before) throw new java.io.IOException(path + " changed while it was sent");
-            Remote now = stat(tree, parentId, local.getName());
-            map.put(path, new long[] {local.lastModified(), local.length(), now != null ? now.modified : 0, now != null ? now.size : 0});
-            counts[0]++;
-        } else {
-            File temp = new File(local.getPath() + ".sync");
-            local.getParentFile().mkdirs();
-            try (InputStream in = activity.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, remote.id));
-                    OutputStream out = new FileOutputStream(temp)) {
-                copy(in, out);
-            }
-            if (remote.size > 0 && temp.length() != remote.size) {
-                temp.delete();
-                throw new java.io.IOException(path + " was cut short");
-            }
-            if (remote.modified > 0) temp.setLastModified(remote.modified);
-            if (!temp.renameTo(local)) throw new java.io.IOException("cannot replace " + local);
-            map.put(path, new long[] {local.lastModified(), local.length(), remote.modified, remote.size});
-            counts[1]++;
+        } finally {
+            temp.delete();
         }
+    }
+
+    /** The folder's copy into temp; returns the hash of its contents. */
+    private String fetch(Uri tree, Remote remote, File temp, String path) throws Exception {
+        temp.getParentFile().mkdirs();
+        String hash;
+        try (InputStream in = activity.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, remote.id));
+                OutputStream out = new FileOutputStream(temp)) {
+            hash = copy(in, out);
+        }
+        if (remote.size > 0 && temp.length() != remote.size) throw new java.io.IOException(path + " was cut short");
+        return hash;
     }
 
     /** The side about to be overwritten, kept locally. */
-    private void keepBackup(Uri tree, String path, Remote remoteLoser, File localLoser, String stamp) throws Exception {
+    private void keepBackup(String path, File loser, String stamp) throws Exception {
         File out = new File(new File(backups, stamp), path);
         out.getParentFile().mkdirs();
-        if (localLoser != null) {
-            try (InputStream in = new FileInputStream(localLoser); OutputStream o = new FileOutputStream(out)) {
-                copy(in, o);
-            }
-        } else if (remoteLoser != null) {
-            try (InputStream in = activity.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, remoteLoser.id));
-                    OutputStream o = new FileOutputStream(out)) {
-                copy(in, o);
-            }
+        try (InputStream in = new FileInputStream(loser); OutputStream o = new FileOutputStream(out)) {
+            copy(in, o);
         }
     }
 
-    private static void copy(InputStream in, OutputStream out) throws java.io.IOException {
+    private static String hash(File file) throws Exception {
+        try (InputStream in = new FileInputStream(file)) {
+            return copy(in, null);
+        }
+    }
+
+    /** Copies in to out, when there is one, and returns the SHA-256 of what went through. */
+    private static String copy(InputStream in, OutputStream out) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
         byte[] buffer = new byte[64 * 1024];
         int n;
-        while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+        while ((n = in.read(buffer)) > 0) {
+            digest.update(buffer, 0, n);
+            if (out != null) out.write(buffer, 0, n);
+        }
+        return String.format("%064x", new java.math.BigInteger(1, digest.digest()));
     }
 
     private static String documentId(Uri document) {

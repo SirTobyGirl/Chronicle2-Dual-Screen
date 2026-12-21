@@ -3185,6 +3185,10 @@ void FitWorkBuffer() {
     if (std::cmp_less_equal(quadwords, WorkBuffer.stack_size)) {
         return;
     }
+    // The block keeps the largest extent any town asked for. Growing back into it after a smaller town returns the same
+    // live block, which stSetBuffer refuses as a rebind past the current extent, so the old binding goes first. The
+    // buffer holds nothing between frames.
+    WorkBuffer.stSetBuffer(nullptr, 0);
     WorkBuffer.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&WorkBuffer, quadwords * sizeof(u_long128))), static_cast<int>(quadwords));
 }
 

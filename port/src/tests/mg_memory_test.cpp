@@ -527,6 +527,20 @@ TEST_F(MgMemory, RootGrowthInvalidatesOldBindingsAndRejectsRetiredStorage) {
     EXPECT_NE(memory.Alloc(1), nullptr);
 }
 
+// The town work buffer: bound small in one town, then grown within the block a larger town left (FitWorkBuffer).
+TEST_F(MgMemory, DetachedRootGrowsWithinItsLiveBlock) {
+    static char key;
+    auto       *root = reinterpret_cast<u_long128 *>(ArenaBlock(&key, 128 * sizeof(u_long128)));
+    mgCMemory   memory;
+    memory.stSetBuffer(root, 32);
+    ASSERT_EQ(reinterpret_cast<u_long128 *>(ArenaBlock(&key, 64 * sizeof(u_long128))), root);
+    EXPECT_DEATH(memory.stSetBuffer(root, 64), "exceeds current root");
+    memory.stSetBuffer(nullptr, 0);
+    memory.stSetBuffer(root, 64);
+    EXPECT_EQ(memory.stack_size, 64);
+    EXPECT_NE(memory.stAlloc(48), nullptr);
+}
+
 TEST_F(MgMemory, AllocationProbeRejectsNonpositiveCounts) {
     mgCMemory memory;
     memory.stSetBuffer(buffer_, 16);
