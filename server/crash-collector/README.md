@@ -52,7 +52,7 @@ Run it as its own user, keep both listeners on `127.0.0.1` and let a web server 
 Set `CRASH_TRUST_PROXY=1` then. Reach the list through SSH rather than the internet:
 `ssh -L 8071:127.0.0.1:8071 server`, then open `http://127.0.0.1:8071`.
 
-`crash-collector.service` is a systemd unit for this. `Dockerfile` does the same in a container; publish its ports on the
+`sudo ./install.sh --caddy reports.example.org` does all of this with `crash-collector.service`, a systemd unit. `Dockerfile` does the same in a container; publish its ports on the
 host's loopback only: `docker run -d --restart unless-stopped --read-only -p 127.0.0.1:8070:8070 -p 127.0.0.1:8071:8071 -v crash-data:/data --env-file crash.env IMAGE`.
 
 Then build the app with the address: `CHRONICLE_CRASH_URL=https://reports.example.org ./build-android.sh profile`.
