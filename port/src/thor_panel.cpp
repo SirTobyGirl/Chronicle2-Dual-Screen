@@ -108,13 +108,13 @@ constexpr float kGap = 6.0f;
 constexpr float kGridX = 58.0f;
 constexpr float kGridY = 232.0f;
 constexpr Box   kGridPanel{30, 218, 1070, 582};
-constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
+constexpr Box   kSlider{1120, kGridY, 80, kRows *(kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
 constexpr Box   kHelp{40, 812, 940, 100};
 constexpr Box   kTrash{1000, 812, 200, 100};
 // The inventions page: two columns of ideas, scrolled by rows with a bar at the right edge.
 constexpr int                    kIdeaRows = 9;
 constexpr float                  kIdeaRowH = 76.0f;
-constexpr Box                    kIdeaSlider{1160, 140, 50, kIdeaRows * kIdeaRowH - 8};
+constexpr Box                    kIdeaSlider{1160, 140, 50, kIdeaRows *kIdeaRowH - 8};
 constexpr Box                    kIdeaFilter{880, 46, 300, 64};
 bool                             g_hide_found = false;
 std::vector<std::pair<Box, int>> g_idea_rows;       // each ideas row on screen with its idea, for taps
@@ -256,7 +256,7 @@ void Rect(const Box &box, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha = 255) 
             0.0f,
             0.0f,
             0.0f,
-            {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), static_cast<uint8_t>(alpha / 2)}
+                                 {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), static_cast<uint8_t>(alpha / 2)}
         };
     };
     const std::vector<gfx::Vertex2D> quad = {V(box.x, box.y), V(box.x + box.w, box.y), V(box.x + box.w, box.y + box.h),
@@ -338,6 +338,7 @@ void Text(const char *text, float x, float y, float size) {
 // the dungeon loads them only for a moment to fill its status bar and then deletes them, so the game's own copies are gone
 // by the time the panel draws. Sheet 0 (_0) holds items, 1 (_1) weapons and attachments.
 gfx::TextureHandle g_sheet[2] = {gfx::kNullTexture, gfx::kNullTexture};
+gfx::TextureHandle g_blue_sheet[2] = {gfx::kNullTexture, gfx::kNullTexture}; // the same pictures in shades of blue, for Spectrumized items
 bool               g_sheets_tried = false;
 
 void LoadSheets() {
@@ -363,11 +364,22 @@ void LoadSheets() {
         if (texture != gfx::kNullTexture && gfx::UpdateTextureNow(texture, 0, 0, 0, width, height, rgba.data())) {
             g_sheet[i] = texture;
         }
+        // A tint over the picture would leave a green bag green, so the colours go first.
+        for (size_t at = 0; at + 3 < rgba.size(); at += 4) {
+            const int light = (rgba[at] * 77 + rgba[at + 1] * 150 + rgba[at + 2] * 29) >> 8;
+            rgba[at] = static_cast<uint8_t>(light * 45 / 100);
+            rgba[at + 1] = static_cast<uint8_t>(20 + light * 70 / 100);
+            rgba[at + 2] = static_cast<uint8_t>(std::min(255, 70 + light));
+        }
+        const gfx::TextureHandle blue = gfx::CreateTexture(desc);
+        if (blue != gfx::kNullTexture && gfx::UpdateTextureNow(blue, 0, 0, 0, width, height, rgba.data())) {
+            g_blue_sheet[i] = blue;
+        }
     }
 }
 
 // An item's icon from those sheets, drawn into a design-unit square. False when the sheet is missing or the item has none.
-// A Spectrumized item (spectrum_of: the item it was made from) is drawn as that item, faded and tinted blue, as retail's
+// A Spectrumized item (spectrum_of: the item it was made from) is drawn as that item, faded and in blue, as retail's
 // menu shows synthspheres made by Spectrumizing (DrawOneItem's MENU_ICON_MODE_SPECTRUM) rather than as its own icon.
 bool Icon(int item_no, float x, float y, float size, int spectrum_of = 0) {
     if (!g_sheets_tried) {
@@ -383,7 +395,7 @@ bool Icon(int item_no, float x, float y, float size, int spectrum_of = 0) {
         return false;
     }
     // icon_texture_no 0 is the weapon sheet (_1) and 1 the item sheet (_0), as the menu names them (wepicon, itemicon).
-    const gfx::TextureHandle handle = g_sheet[1 - common->icon_texture_no];
+    const gfx::TextureHandle handle = (spectrum ? g_blue_sheet : g_sheet)[1 - common->icon_texture_no];
     if (handle == gfx::kNullTexture) {
         return false;
     }
@@ -392,10 +404,10 @@ bool Icon(int item_no, float x, float y, float size, int spectrum_of = 0) {
     const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
     const float               u = static_cast<float>(icon % 8) * 32.0f + 1.0f; // the cell's 30x30 picture, inside its border
     const float               v = static_cast<float>(icon / 8) * 32.0f + 1.0f;
-    const uint8_t             red = spectrum ? 0x38 : 0x80, green = spectrum ? 0x68 : 0x80, alpha = spectrum ? 0x58 : 0x80;
+    const uint8_t             alpha = spectrum ? 0x68 : 0x80;
     auto                      V = [&](float px, float py, float tu, float tv) {
         return gfx::Vertex2D{
-            (px * sx - m.offset_x) / m.scale_x, (py * sy - m.offset_y) / m.scale_y, 0.0f, tu, tv, {red, green, 0x80, alpha}
+            (px * sx - m.offset_x) / m.scale_x, (py * sy - m.offset_y) / m.scale_y, 0.0f, tu, tv, {0x80, 0x80, 0x80, alpha}
         };
     };
     const std::vector<gfx::Vertex2D> quad = {V(x, y, u, v), V(x + size, y, u + 30, v), V(x + size, y + size, u + 30, v + 30),
@@ -2043,7 +2055,7 @@ void DrawTownView(const TownModel &town) {
             0.0f,
             u,
             v,
-            {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), 0x80}
+                                 {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), 0x80}
         };
     };
 
@@ -2780,7 +2792,14 @@ void DrawWeaponDetail(const WeaponCard &weapon, bool live) {
                live && chosen.stats_ok && chosen.monsters_ok);
 }
 
-void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, int gain = -1, const char *stat = "") {
+// "PTS" struck out: the sphere costs more synthesis points than the weapon has left.
+void NoPointsTag(float right, float y) {
+    const float x = right - 3 * 12.0f;
+    Text("PTS", x, y, 2);
+    Rect({x - 6, y + 12, 3 * 12.0f + 10, 4}, 0xFF, 0x40, 0x30); // the glyphs sit 4 to 24 below y
+}
+
+void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, bool short_of_points, int gain = -1, const char *stat = "") {
     Rect(box, kPlate.r, kPlate.g, kPlate.b, lifted ? 90 : 170);
     if (!lifted) {
         PressTint(box);
@@ -2799,13 +2818,16 @@ void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, int g
     std::snprintf(line, sizeof line, "POINTS %d  ATK %d", sphere.cost, sphere.param[0]);
     Text(line, text_x, box.y + 38, 2);
     if (gain > 0) {
-        std::snprintf(line, sizeof line, "HELPS +%d %s", gain, stat);
+        std::snprintf(line, sizeof line, short_of_points ? "+%d %s" : "HELPS +%d %s", gain, stat); // room for the tag
         Text(line, text_x, box.y + 60, 2);
     } else if (sphere.newest) {
         Text("NEW", text_x, box.y + 60, 2);
     }
     if (gain == 0) {
         Rect(box, 0, 0, 0, 110); // it does nothing towards the chosen build-up
+    }
+    if (short_of_points) {
+        NoPointsTag(box.x + box.w - 8, box.y + 60);
     }
 }
 
@@ -2896,6 +2918,11 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
         Text("SYNTHSPHERES", kListX, 44, 3);
     }
     const int spheres = static_cast<int>(g_ws.spheres.size());
+    // Against the weapon in the middle, or the one a sphere is being dragged over.
+    const int  points_of = over >= 0 && over < weapons ? over : g_w_sel;
+    const auto short_of_points = [&](const SphereCard &sphere) {
+        return points_of < weapons && sphere.cost > g_ws.weapons[points_of].points_left;
+    };
     if (spheres == 0) {
         Text("NONE YET - SPECTRUMIZE AN ITEM BELOW", kListX, kSphereY + 20, 2);
     }
@@ -2904,7 +2931,7 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
         if (row < 0 || row >= kListRows) {
             continue;
         }
-        DrawSphereCard(g_ws.spheres[i], ListCell(kSphereY, i, g_sphere_first), dragging_sphere && g_w_src == i, g_gain[i], g_gain_stat[i]);
+        DrawSphereCard(g_ws.spheres[i], ListCell(kSphereY, i, g_sphere_first), dragging_sphere && g_w_src == i, short_of_points(g_ws.spheres[i]), g_gain[i], g_gain_stat[i]);
     }
     DrawListSlider(kSphereY, spheres, g_sphere_first);
 
@@ -2920,7 +2947,7 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
     DrawListSlider(kSpectrumY, items, g_spectrum_first);
 
     if (dragging_sphere && g_w_src >= 0 && g_w_src < spheres) {
-        DrawSphereCard(g_ws.spheres[g_w_src], {g_x - kCardW / 2, g_y - kCardH / 2, kCardW, kCardH}, false);
+        DrawSphereCard(g_ws.spheres[g_w_src], {g_x - kCardW / 2, g_y - kCardH / 2, kCardW, kCardH}, false, short_of_points(g_ws.spheres[g_w_src]));
     }
 }
 

@@ -388,6 +388,7 @@ WeaponsSnapshot ReadWeapons() {
             sphere.newest = i == g_newest_sphere;
             sphere.spectrum_of = item->GetSpectolNo();
             out.spheres.push_back(sphere);
+            continue; // it cannot be Spectrumized again
         }
         SpectrumCard card;
         card.bag = i;
@@ -839,7 +840,7 @@ MedalSnapshot ReadMedals() {
     const uint32_t     mask = BattleAreaScene->practice_actions;
     constexpr uint32_t kOffence = DNG_PRACTICE_ACTION_MAX_MELEE | DNG_PRACTICE_ACTION_MAX_GUN | DNG_PRACTICE_ACTION_MONICA_MELEE |
                                   DNG_PRACTICE_ACTION_MONICA_MAGIC | DNG_PRACTICE_ACTION_RIDEPOD | DNG_PRACTICE_ACTION_MONSTER;
-    const int          type = info->practice_type;
+    const int type = info->practice_type;
     out.condition_have = (saved->flag & DNG_FLOOR_FLAG_PRACTICE_CLEAR) != 0;
     switch (type) {
         case DNGMAP_PRACTICE_TYPE_TIME:
@@ -900,7 +901,7 @@ TownModel ModelFromMap(const MapSnapshot &map) {
     model.max[1] = 0.6f;
     model.max[2] = static_cast<float>(map.height);
     constexpr float kWall = 0.6f;
-    auto            Quad = [&](const float (&p)[4][3], bool wall, uint8_t r, uint8_t g, uint8_t b, uint8_t shade) {
+    auto            Quad = [&](const float(&p)[4][3], bool wall, uint8_t r, uint8_t g, uint8_t b, uint8_t shade) {
         for (int t = 0; t < 2; t++) {
             TownModel::Tri tri;
             const int      idx[3] = {0, t == 0 ? 1 : 2, t == 0 ? 2 : 3};

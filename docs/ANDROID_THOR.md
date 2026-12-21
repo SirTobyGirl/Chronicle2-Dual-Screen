@@ -876,3 +876,9 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - **The other end:** `server/crash-collector/`.
 - **The game's own notice** of a crash (`last_crash.json`) is cleared once this prompt is answered, so players see one message.
 - **Test launch:** `--ez chronicle.crash true` asks even with `chronicle.args`.
+
+## Weapons tab: spheres the weapon has no points for (2026-12-21)
+
+- A synthsphere that costs more synthesis points than the weapon has left shows **PTS** struck out on its card. It is checked
+  against the weapon in the middle of the spindle, or the one the sphere is dragged over (`NoPointsTag`, `thor_panel.cpp`). It
+  only marks the card: dropping it still explains why it cannot be synthesized.

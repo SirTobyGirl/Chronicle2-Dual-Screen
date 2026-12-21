@@ -43,6 +43,8 @@ case "${CHRONICLE_CRASH_URL:-}" in
         ;;
 esac
 
+# Repeated builds update the APK in place and leave empty space in it: 12 MB once. A release is packed anew.
+rm -rf "$HERE/app/build/outputs/apk/profile" "$HERE/app/build/intermediates/incremental/packageProfile"
 "$HERE/build-android.sh" profile
 apk="$HERE/dist/chronicletwo-thor-$build.apk"
 cp "$HERE/dist/chronicletwo-profile.apk" "$apk"
