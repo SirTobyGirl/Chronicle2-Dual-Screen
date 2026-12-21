@@ -6,13 +6,18 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
-#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <numbers>
-#include <system_error>
+#include <optional>
+#include <span>
+#include <string>
 
 #include "actionchara.hpp"
 #include "character.hpp"
+#include "charasetup.hpp"
+#include "dataread.hpp"
+#include "gamedata.hpp"
 #include "log/log.hpp"
 #include "map.hpp"
 #include "mg_frame.hpp"
@@ -25,6 +30,7 @@
 #include "platform/paths.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
+#include "userdata.hpp"
 
 namespace online {
 namespace {
@@ -45,8 +51,15 @@ struct Sample {
     float        turn = 0.0f; // rotation about the vertical
     int          set = -1;    // the motion: its set, and its place in the set's list
     int          key = -1;
+    char         motion[sizeof(CHRINFO_KEY_SET::name)] = {}; // its name, which Max and Monica share where the numbers may differ
     int          flags = 0;
     float        step = 0.0f; // the motion's speed
+};
+
+// Who a visitor is and what they wear: item numbers by CHARA_EQUIP_SLOT.
+struct Look {
+    int chara = USER_CHARA_MAX;
+    int item[5] = {};
 };
 
 struct Ghost {
@@ -54,6 +67,7 @@ struct Ghost {
     std::array<COutLineDraw, kParts>                  outline;
     std::array<std::unique_ptr<CActionChara>, kParts> part;
     bool                                              made = false;
+    std::array<mgCMemory, CHARA_MEM_STACK_NUM>        stacks; // the loader's split of memory
     int                                               texture_block = 0;
     int                                               set = -1;
     int                                               key = -1;
@@ -65,16 +79,50 @@ std::deque<Sample>     g_samples;
 std::int64_t           g_tick = 0;
 std::int64_t           g_retry_at = 0;
 
-// The step 1 test is on while the run directory holds a file of this name.
-bool Enabled() {
-    static const bool on = [] {
-        std::error_code error;
-        return std::filesystem::exists(PathsSaveRoot() / ".." / "online-ghost-test", error);
+// The test, from the run directory's online-ghost-test: "copy" of the player, or "max" or "monica", and after those, if
+// wanted, five item numbers to wear, by CHARA_EQUIP_SLOT (0: as the save has it). No file, no test.
+struct TestOrder {
+    std::string kind;
+    int         item[5] = {};
+};
+
+const TestOrder &Test() {
+    static const TestOrder order = [] {
+        TestOrder     read;
+        std::ifstream in(PathsSaveRoot() / ".." / "online-ghost-test");
+        if (in && !(in >> read.kind)) {
+            read.kind = "copy";
+        }
+        for (int &item : read.item) {
+            if (!(in >> item)) {
+                break;
+            }
+        }
+        return read;
     }();
-    return on;
+    return order;
 }
 
+bool Enabled() { return !Test().kind.empty(); }
+
 CActionChara *Player(CScene *scene) { return static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara)); }
+
+// The ghost with nothing in it.
+Ghost &Fresh() {
+    if (!g_ghost) {
+        g_ghost = std::make_unique<Ghost>();
+        g_ghost->memory.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&kArenaKey, static_cast<std::size_t>(kArenaQuadwords) * sizeof(u_long128))),
+                                    kArenaQuadwords);
+    }
+    g_ghost->made = false;
+    g_ghost->shown = false;
+    for (auto &part : g_ghost->part) {
+        part.reset();
+    }
+    g_ghost->memory.stReset();
+    g_ghost->set = g_ghost->key = -1;
+    return *g_ghost;
+}
 
 // Copies the player's loaded character, with what hangs on it, into memory of the ghost's own. The copy still uses the
 // player's motions and pictures, so it goes stale when those are reloaded (another costume, Max to Monica, a new map).
@@ -84,18 +132,7 @@ bool Make(CScene *scene) {
         return false;
     }
     const auto start = std::chrono::steady_clock::now();
-    if (!g_ghost) {
-        g_ghost = std::make_unique<Ghost>();
-        g_ghost->memory.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&kArenaKey, static_cast<std::size_t>(kArenaQuadwords) * sizeof(u_long128))),
-                                    kArenaQuadwords);
-    }
-    Ghost &ghost = *g_ghost;
-    ghost.made = false;
-    for (auto &part : ghost.part) {
-        part.reset();
-    }
-    ghost.memory.stReset();
-    ghost.set = ghost.key = -1;
+    Ghost     &ghost = Fresh();
 
     int count = 0;
     for (CActionChara *source = player; source != nullptr && count < kParts; source = source->next) {
@@ -152,6 +189,124 @@ bool Make(CScene *scene) {
     return true;
 }
 
+// The visitor's files, read apart from the game's own loading.
+std::span<u8> ReadSpace() {
+    static const char     key = 0;
+    constexpr std::size_t kBytes = 16U << 20;
+    return {ArenaBlock(&key, kBytes), kBytes};
+}
+
+// Loads Max or Monica by themselves, dressed as told, beside the player's character: as SetupMainUnit does for a town, but with
+// memory, parts and a texture block of the visitor's own.
+bool Load(const Look &look) {
+    const auto start = std::chrono::steady_clock::now();
+    Ghost     &ghost = Fresh();
+    const auto space = ReadSpace();
+    auto      *data = reinterpret_cast<u_int *>(space.data());
+    char       info[] = "info";
+    char       all[] = "";
+    auto       Read = [&](std::optional<std::string> path) {
+        return path && !path->empty() && LoadFile2(path->data(), space, nullptr, LOAD_FILE_READ) != 0;
+    };
+    auto Item = [&](int slot) { return look.item[slot] > 0 && Read(ItemFilePath(look.item[slot], 0)); };
+    auto Fail = [&](const char *what) {
+        CT_LOG_WARN(Menu, "ghost: {} of character {} did not load", what, look.chara);
+        return false;
+    };
+
+    constexpr int block = kVisitorTextureBlock;
+    mgTexManager.DeleteBlock(block);
+    if (GetCharaMemAllocPtr(&ghost.memory, ghost.stacks.data(), look.chara, 1) == 0) {
+        return Fail("memory");
+    }
+    ghost.part[0] = std::make_unique<CActionChara>();
+    CActionChara &body = *ghost.part[0];
+    body.Initialize(nullptr);
+    const auto model = MainCharaModelName(look.chara, 1);
+    if (!model || !Read(dc2::character::ModelAssetPath("chara", *model, false))) {
+        return Fail("body");
+    }
+    body.LoadPack(data, info, &ghost.stacks[0], &ghost.stacks[0], &ghost.stacks[0], block, nullptr);
+    body.texture_block = block;
+    if (body.GetFrame() == nullptr) {
+        return Fail("body");
+    }
+    if (Item(CHARA_EQUIP_CLOTHES)) {
+        body.LoadSkin(data, info, all, &ghost.stacks[1], block);
+    }
+    if (Item(CHARA_EQUIP_FEET)) {
+        body.LoadSkin(data, info, all, &ghost.stacks[5], block);
+    }
+
+    // What a town body wears: Max his hat; Monica her armband and what is in her hair.
+    struct Worn {
+        int  slot;
+        int  stack;
+        char place[4];
+    };
+
+    std::array<Worn, 2> worn = {
+        {{CHARA_EQUIP_HEAD, 4, "hat"}, {-1, 0, ""}}
+    };
+    if (look.chara == USER_CHARA_MONICA) {
+        worn = {
+            {{CHARA_EQUIP_SUB, 3, "wr"}, {CHARA_EQUIP_HEAD, 4, "ac"}}
+        };
+    }
+    std::size_t count = 1;
+    for (Worn &wear : worn) {
+        if (wear.slot < 0 || !Item(wear.slot)) {
+            continue;
+        }
+        auto       part = std::make_unique<CActionChara>();
+        mgCMemory *stack = &ghost.stacks[static_cast<std::size_t>(wear.stack)];
+        part->Initialize(nullptr);
+        part->LoadPack(data, info, stack, stack, stack, block, &body);
+        if (body.SetRef(part.get(), wear.place) == 0) {
+            CT_LOG_WARN(Menu, "ghost: nowhere to put item {}", look.item[wear.slot]);
+            continue;
+        }
+        part->CopyOutLine(&body);
+        ghost.part[count++] = std::move(part);
+    }
+    body.move_type = ACTION_MOVE_HUMAN;
+    body.chara_type = look.chara == USER_CHARA_MONICA ? ACTION_CHARA_MONICA : ACTION_CHARA_MAX;
+    ghost.texture_block = block;
+    ghost.made = true;
+    long long used = 0;
+    for (const mgCMemory &stack : ghost.stacks) {
+        used += stack.stack_used;
+    }
+    CT_LOG_INFO(Menu, "ghost: loaded character {} in {} parts, items {} {} {} {}, {} KiB, in {:.1f} ms", look.chara, count, look.item[CHARA_EQUIP_SUB],
+                look.item[CHARA_EQUIP_HEAD], look.item[CHARA_EQUIP_FEET], look.item[CHARA_EQUIP_CLOTHES], used * 16 / 1024,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    return true;
+}
+
+// The visitor of the test: a copy of the player, or Max or Monica in what the save has them wearing.
+bool Arrive(CScene *scene) {
+    if (Test().kind == "copy") {
+        return Make(scene);
+    }
+    CUserDataManager *user = GetUserDataMan();
+    if (user == nullptr) {
+        return false;
+    }
+    Look look;
+    look.chara = Test().kind == "max" ? USER_CHARA_MAX : USER_CHARA_MONICA;
+    int usual[6] = {};
+    GetCharaDefaultWeapon(look.chara, usual);
+    const CHARA_DATA *data = user->GetCharaDataPtr(look.chara);
+    for (int i = 0; i < 5; i++) {
+        if (Test().item[i] > 0) {
+            look.item[i] = Test().item[i];
+            continue;
+        }
+        look.item[i] = data != nullptr && data->equip[i].item_no > 0 ? data->equip[i].item_no : usual[i];
+    }
+    return Load(look);
+}
+
 bool Live() {
     if (!g_ghost || !g_ghost->made) {
         return false;
@@ -174,6 +329,7 @@ void Record(CScene *scene) {
         if (key >= 0 && key < player->key_num[player->now_set]) {
             sample.set = player->now_set;
             sample.key = static_cast<int>(key);
+            std::copy_n(player->now_key->name, sizeof sample.motion, sample.motion);
             sample.flags = player->now_flags;
             sample.step = player->step;
         }
@@ -211,12 +367,12 @@ void Play(CScene *scene) {
     float           rotation[4] = {0.0f, from.turn + (std::remainder(to.turn - from.turn, kTurn) * t), 0.0f, 0.0f};
     body.SetPosition(position);
     body.SetRotation(rotation);
-    if (from.set >= 0 && from.set < CHARA_MOTION_SET_MAX && body.key_list[from.set] != nullptr && from.key < body.key_num[from.set]) {
-        if (from.set != ghost.set || from.key != ghost.key) {
-            body.CCharacter2::SetMotion(body.key_list[from.set][from.key].name, from.flags);
-            ghost.set = from.set;
-            ghost.key = from.key;
-        }
+    if (from.set >= 0 && (from.set != ghost.set || from.key != ghost.key)) {
+        std::array<char, sizeof(CHRINFO_KEY_SET::name)> name;
+        std::ranges::copy(from.motion, name.begin());
+        body.CCharacter2::SetMotion(name.data(), from.flags); // keeps the last motion when this character has none of the name
+        ghost.set = from.set;
+        ghost.key = from.key;
     }
     float feet[4];
     if (body.GetEntryObjectPos(1, feet) != 0) {
@@ -231,6 +387,13 @@ bool Visible(CScene *scene) { return Enabled() && Live() && g_ghost->shown && sc
 
 } // namespace
 
+void TownStarts() {
+    if (g_ghost) {
+        Fresh(); // the town's texture table is about to be made anew
+    }
+    g_samples.clear();
+}
+
 void GhostStep(CScene *scene) {
     if (!Enabled() || scene == nullptr) {
         return;
@@ -243,7 +406,7 @@ void GhostStep(CScene *scene) {
         if (g_ghost) {
             g_ghost->shown = false;
         }
-        if (g_tick < g_retry_at || !Make(scene)) {
+        if (g_tick < g_retry_at || !Arrive(scene)) {
             g_retry_at = std::max(g_retry_at, g_tick >= g_retry_at ? g_tick + kRetryTicks : g_retry_at);
             return;
         }
