@@ -190,6 +190,8 @@ final class ChronicleTwoCrashReport {
         // Both records of this crash, whichever came last.
         long last = Math.max(crash.at, crash.exit != null ? crash.exit.getTimestamp() : 0);
         prefs.edit().putLong("handled", last).apply();
+        // The game's own notice of the same crash (crash_dialog.cpp) would only ask again; it clears this file itself too.
+        new File(runDir, "saves/crashes/last_crash.json").delete();
     }
 
     private void send(Crash crash, int build, boolean withSaves, boolean always) {

@@ -874,4 +874,5 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - **Where:** `crashUrl` in `build.gradle`, or `CHRONICLE_CRASH_URL`. Empty by default, and then nothing is asked or sent. HTTPS only;
   plain HTTP is allowed to `127.0.0.1` for tests over `adb reverse`, and `release-apk.sh` refuses such a build.
 - **The other end:** `server/crash-collector/`.
+- **The game's own notice** of a crash (`last_crash.json`) is cleared once this prompt is answered, so players see one message.
 - **Test launch:** `--ez chronicle.crash true` asks even with `chronicle.args`.
