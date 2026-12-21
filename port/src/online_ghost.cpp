@@ -20,6 +20,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "online_ghost.hpp"
+#include "outline.hpp"
 #include "platform/arena.hpp"
 #include "platform/paths.hpp"
 #include "scene.hpp"
@@ -50,6 +51,7 @@ struct Sample {
 
 struct Ghost {
     mgCMemory                                         memory;
+    std::array<COutLineDraw, kParts>                  outline;
     std::array<std::unique_ptr<CActionChara>, kParts> part;
     bool                                              made = false;
     int                                               texture_block = 0;
@@ -102,20 +104,38 @@ bool Make(CScene *scene) {
         }
         auto copy = std::make_unique<CActionChara>();
         copy->Initialize(nullptr);
-        if (!source->Copy(*copy, &ghost.memory)) {
+        // A part's own top frame can have the name of the frame it hangs from ("hat"), and the copier finds parents by name:
+        // it would hang the copy from itself. So the part is let go for the copy.
+        mgCFrame *link = count > 0 ? source->GetFrame()->parent : nullptr;
+        if (count > 0) {
+            source->GetFrame()->DeleteReference();
+        }
+        const bool copied = source->Copy(*copy, &ghost.memory);
+        if (count > 0) {
+            source->GetFrame()->SetReference(link);
+        }
+        if (!copied) {
             CT_LOG_WARN(Menu, "ghost: part {} was not copied", count);
             return false;
         }
         if (count > 0) {
             // Hang it from the frame of the same name on the ghost's own body.
-            const mgCFrame *link = source->GetFrame()->parent;
-            mgCFrame       *own = link != nullptr && link->name != nullptr ? ghost.part[0]->GetFrame()->SearchFrame(link->name) : nullptr;
+            mgCFrame *own = link != nullptr && link->name != nullptr ? ghost.part[0]->GetFrame()->SearchFrame(link->name) : nullptr;
             if (own == nullptr) {
                 CT_LOG_WARN(Menu, "ghost: part {} has no place on the body", count);
                 continue;
             }
             copy->GetFrame()->DeleteReference();
             copy->GetFrame()->SetReference(own);
+            // An outlined part is drawn through its outline. Copy clones the body's, but a hat's (no texture number of its own)
+            // stays the player's object, so the two would fight over one hat.
+            if (copy->outline != nullptr && copy->outline == source->outline) {
+                COutLineDraw &line = ghost.outline[static_cast<std::size_t>(count)];
+                line = *source->outline;
+                line.next = nullptr;
+                line.SetFrame(copy->GetFrame());
+                copy->outline = &line;
+            }
             copy->chara_kind = ACTION_KIND_PART;
             copy->parent = ghost.part[0].get();
             ghost.part[static_cast<std::size_t>(count) - 1]->next = copy.get();
