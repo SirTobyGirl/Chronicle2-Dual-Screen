@@ -327,7 +327,8 @@ final class ChronicleTwoCrashReport {
         JSONObject meta = new JSONObject();
         meta.put("app", "chronicletwo-thor");
         meta.put("build", build);
-        meta.put("device", cut(Build.MANUFACTURER + " " + Build.MODEL, 80));
+        boolean named = Build.MODEL.toLowerCase(java.util.Locale.ROOT).startsWith(Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT));
+        meta.put("device", cut(named ? Build.MODEL : Build.MANUFACTURER + " " + Build.MODEL, 80));
         meta.put("android", cut(Build.VERSION.RELEASE, 40));
         if (crash.bundle != null) meta.put("session", cut(crash.bundle.getName(), 40));
         if (crash.exit != null) {
