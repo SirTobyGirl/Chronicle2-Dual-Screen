@@ -2,6 +2,17 @@
 
 Living log for the dual-screen Android build (see CLAUDE.md). Newest first.
 
+## "Enjoying the app?" prompt (2026-12-21)
+- `ChronicleTwoPrompts.countLaunch` (end of `ChronicleTwoActivity.onCreate`) counts launches in the `feedback`
+  SharedPreferences (never a save). From the 5th, 10 s after start, it asks "Enjoying Dark Chronicle DS?" on the top
+  screen: **Yes!** leads to Ko-fi or a GitHub star, **Not really** to the issue form (`issues/new/choose`); either ends it
+  for good. **Ask me later** waits 5 more launches. Not on a launch where the update prompt showed
+  (`ChronicleTwoPrompts.updateAsked`), nor once play started (`ChronicleTwoUpdater.beforePlay()`); it then tries the
+  next launch. adb test launches (`chronicle.args`) don't count unless `--ez chronicle.feedback true`.
+- `ChronicleTwoPrompts.show` is the shared way to show a dialog without the system bars (used by the updater too).
+- Test: `adb shell run-as` can't edit a release-signed app's prefs, so launch with `--ez chronicle.feedback true` five times,
+  or clear the app's `feedback` prefs.
+
 ## Spectrumized items drawn as their source item (2026-12-21)
 - A Spectrumized item is a synthsphere (`ITEM_ID_SPECTOL`) that remembers what it was made from (`GetSpectolNo()`,
   `data.attach.spectol_item_no`). The panel drew its own icon (a bag); retail's menu draws the source item instead,

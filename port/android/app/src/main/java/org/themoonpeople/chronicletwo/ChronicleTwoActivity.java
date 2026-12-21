@@ -42,6 +42,8 @@ public final class ChronicleTwoActivity extends SDLActivity {
         if (getIntent().getBooleanExtra("chronicle.pick_sync", false)) saveSync.pick();
         // Looks for a newer APK on the fork's GitHub releases and installs it at the title screen.
         new ChronicleTwoUpdater(this, runDir()).start();
+        // From the 5th launch on: "Enjoying the app?" (ChronicleTwoPrompts).
+        ChronicleTwoPrompts.countLaunch(this);
     }
 
     @Override

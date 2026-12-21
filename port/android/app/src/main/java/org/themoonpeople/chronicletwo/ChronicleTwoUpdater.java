@@ -13,7 +13,6 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.util.Log;
-import android.view.WindowManager;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
@@ -124,11 +123,8 @@ final class ChronicleTwoUpdater {
                     Log.i(TAG, "updater: build " + build + " skipped");
                 })
                 .create();
-        // Shown without taking focus first, so the dialog keeps the game's fullscreen (no status or navigation bar).
-        dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        dialog.show();
-        dialog.getWindow().getDecorView().setSystemUiVisibility(activity.getWindow().getDecorView().getSystemUiVisibility());
-        dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        ChronicleTwoPrompts.updateAsked = true;
+        ChronicleTwoPrompts.show(activity, dialog);
     }
 
     private void downloadAndInstall(long build, String url) {
@@ -189,7 +185,7 @@ final class ChronicleTwoUpdater {
         return (section.length() > 0 ? section : changes).toString().trim();
     }
 
-    private static boolean beforePlay() {
+    static boolean beforePlay() {
         try {
             return nativeBeforePlay();
         } catch (UnsatisfiedLinkError e) {
