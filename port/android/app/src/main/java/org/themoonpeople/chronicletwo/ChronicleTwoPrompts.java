@@ -28,6 +28,8 @@ final class ChronicleTwoPrompts {
 
     /** Set when the update prompt showed this launch: one question per launch is enough. */
     static volatile boolean updateAsked;
+    /** Set when this launch followed a crash (ChronicleTwoCrashReport): no time to ask whether they enjoy it. */
+    static volatile boolean afterCrash;
 
     private ChronicleTwoPrompts() {}
 
@@ -51,7 +53,7 @@ final class ChronicleTwoPrompts {
         prefs.edit().putInt("launches", launches).apply();
         if (launches < prefs.getInt("ask_at", FIRST_ASK)) return;
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (activity.isFinishing() || updateAsked || !ChronicleTwoUpdater.beforePlay()) {
+            if (activity.isFinishing() || updateAsked || afterCrash || !ChronicleTwoUpdater.beforePlay()) {
                 Log.i(TAG, "feedback: not this launch");
                 return;
             }
@@ -67,8 +69,8 @@ final class ChronicleTwoPrompts {
         Log.i(TAG, "feedback: asking at launch " + launches);
         show(activity, builder(activity)
                 .setTitle("Enjoying Dark Chronicle DS?")
-                .setMessage("You've started it a few times now. How is it going?")
-                .setPositiveButton("Yes!", (d, w) -> {
+                .setMessage("You've played a few times now, and your answer helps the project.")
+                .setPositiveButton("Yes, I am", (d, w) -> {
                     done(prefs);
                     thanks(activity);
                 })
@@ -84,7 +86,8 @@ final class ChronicleTwoPrompts {
     private static void thanks(Activity activity) {
         show(activity, builder(activity)
                 .setTitle("Thank you!")
-                .setMessage("Dark Chronicle DS is a free project made by one person. If you'd like to help it keep going, "
+                .setMessage("Dark Chronicle DS is a free fan project, built on the ChronicleTwo decompilation with help from AI. "
+                        + "If you'd like to help it keep going, "
                         + "you can support it on Ko-fi, or star it on GitHub so more Thor owners find it.")
                 .setPositiveButton("Support on Ko-fi", (d, w) -> open(activity, KOFI))
                 .setNeutralButton("Star on GitHub", (d, w) -> open(activity, GITHUB))

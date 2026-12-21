@@ -80,6 +80,7 @@ final class ChronicleTwoCrashReport {
         } catch (RuntimeException e) {
             Log.w(TAG, "crash report: could not look for one", e);
         }
+        ChronicleTwoPrompts.afterCrash = crash != null; // each launch anew: the process can outlive one
         if (crash == null) {
             next.run();
         } else if (prefs.getBoolean("always", false)) {

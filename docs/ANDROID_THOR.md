@@ -5,7 +5,7 @@ Living log for the dual-screen Android build (see CLAUDE.md). Newest first.
 ## "Enjoying the app?" prompt (2026-12-21)
 - `ChronicleTwoPrompts.countLaunch` (end of `ChronicleTwoActivity.onCreate`) counts launches in the `feedback`
   SharedPreferences (never a save). From the 5th, 10 s after start, it asks "Enjoying Dark Chronicle DS?" on the top
-  screen: **Yes!** leads to Ko-fi or a GitHub star, **Not really** to the issue form (`issues/new/choose`); either ends it
+  screen: **Yes, I am** leads to Ko-fi or a GitHub star, **Not really** to the issue form (`issues/new/choose`); either ends it
   for good. **Ask me later** waits 5 more launches. Not on a launch where the update prompt showed
   (`ChronicleTwoPrompts.updateAsked`), nor once play started (`ChronicleTwoUpdater.beforePlay()`); it then tries the
   next launch. adb test launches (`chronicle.args`) don't count unless `--ez chronicle.feedback true`.
