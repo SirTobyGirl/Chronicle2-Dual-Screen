@@ -21,7 +21,7 @@ It replaces a hub beside the story, planned earlier the same day. In their own g
 1. **The title option, and the connection only in town** (done, below).
 2. **Chat:** the set phrases on the bottom screen, and names that keep clear of each other (done, below).
 3. **Ghosts:** the look, recording and playing (done, below).
-4. **Story saves:** cutscenes, doors, shops, changing characters, losing Wi-Fi.
+4. **Story saves:** cutscenes, doors, shops, changing characters, a lost connection (done, below).
 5. **The user's server**, then a second real player.
 6. **One release** with all of it.
 
@@ -60,6 +60,16 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   driver five milliseconds a picture (Starlight Temple 43 FPS; 60 without).
 - On the Thor (2026-12-22, own driver): with six more players round the start of each new town 60 FPS (lowest 58), 10 to 11 ms; a recorded walk
   came back as a ghost. Maps 101, 110 and 143 (houses) join their towns; 0, 16 and 22 join nothing. Doors in the new towns not tried.
+
+### With a story save (2026-12-22, a copy of a Chapter 1 save, own driver, four or five walkers round the player)
+
+- Loaded from the title's Continue: joined on arriving. The save menu, saving over the file and going on worked with others there. Between the
+  files only the clocks and the play time differ. The player's own 426 files under `saves/` were the same before and after.
+- Morton's Sundries: the others outside are gone inside and back after, by the game's own `EditGotoInterior` and `EditExitInterior`.
+- The gate guards' scene (event 550) with walkers in its picture: nobody shows, and they are back when it ends. The Starbre walk (540), which goes on into
+  another map, plays through.
+- 53 to 57 FPS with four players and the two guards close before the camera; 60 elsewhere.
+- Not tried: a door by hand with others at it, a second real player, Wi-Fi itself (the hub going away was, above).
 
 ### The title option and joining
 
@@ -109,7 +119,8 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - **Nobody meets their own:** the welcome gives the walk's number, the last 30 stay in `my-walks.bin` beside the saves' folder, and the game
   says them back on joining. The server forgets them when the player leaves.
 - **Coming and going:** every visitor fades in and out over 25 ticks (`Visitor::Go`), players too.
-- During a scene of the story the player's place is not sent, so it is neither seen nor recorded.
+- During a scene or a talk the player's place is not sent, so it is neither seen nor recorded, and nobody else is drawn (`InScene`): the town
+  loop's `ControlMode` says so. `CScene::event_run` does not: it stayed 0 through a cutscene.
 - On the Thor (2026-12-22): four walks recorded from `walker.py --players 4 --seconds 40`; alone, three ghosts came; they left when a player
   joined and came back after; the Thor's own walk was kept, and with only that one on the shelf nobody came.
 

@@ -15,9 +15,11 @@
 #include <vector>
 
 #include "actionchara.hpp"
+#include "editloop.hpp"
 #include "gamepad.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "object/world/town_control.hpp"
 #include "online_hub.hpp"
 #include "online_label.hpp"
 #include "online_visitor.hpp"
@@ -63,6 +65,10 @@ constexpr float  kLinedWithin = 160.0f;
 constexpr int    kShadows = 2; // the same for shadows
 constexpr float  kShadowsWithin = 200.0f;
 constexpr int    kLoadTicks = 20; // between two visitors' loads: each stops the game for a moment
+
+// A scene of the story or a talk has the town, not the player. The town marks that by who has control; event_run is set only by
+// the few events the player walks through.
+bool InScene(const CScene *scene) { return scene->event_run != 0 || PortTownControlMode == EDIT_CONTROL_EVENT; }
 
 struct Hub {
     std::array<std::unique_ptr<Visitor>, kVisitors> slot;
@@ -326,7 +332,7 @@ void Drive(CScene *scene) {
     }
     const bool outside = scene->active_map == 0;
     const bool asked = std::exchange(g_hub.toggle, false) || GamePad__2.Down(PAD_L3) != 0;
-    if (outside && scene->event_run == 0 && asked) {
+    if (outside && !InScene(scene) && asked) {
         g_hub.riding = !g_hub.riding;
     }
     if (!outside) {
@@ -353,7 +359,7 @@ void Drive(CScene *scene) {
 }
 
 void Say(CScene *scene, double now) {
-    if (g_hub.me < 0 || scene->event_run != 0) { // a scene of the story moves the player about: nobody's business
+    if (g_hub.me < 0 || InScene(scene)) { // a scene of the story moves the player about: nobody's business
         return;
     }
     if (g_hub.tick % 30 == 0) {
@@ -424,7 +430,7 @@ void DrawLabels(CScene *scene) {
     }
 }
 
-bool Showing(CScene *scene) { return g_hub.joined != 0 && scene != nullptr && scene->event_run == 0; }
+bool Showing(CScene *scene) { return g_hub.joined != 0 && scene != nullptr && !InScene(scene); }
 
 // The visitors on screen and how far they are from the player, squared, the nearest first.
 std::vector<std::pair<float, Visitor *>> Nearest(CScene *scene) {
@@ -536,6 +542,9 @@ void Step(CScene *scene) {
     for (auto &visitor : g_hub.slot) {
         if (visitor) {
             visitor->Step(scene, now);
+            if (InScene(scene)) {
+                visitor->Hide(); // and fades in again after it
+            }
             if (visitor->Gone()) {
                 visitor.reset();
             }
