@@ -1,0 +1,14 @@
+diff --git a/src/cpp/gfx/displaylist.cpp b/src/cpp/gfx/displaylist.cpp
+index 7456194..9128ddc 100644
+--- a/src/cpp/gfx/displaylist.cpp
++++ b/src/cpp/gfx/displaylist.cpp
+@@ -2461,7 +2461,8 @@ std::vector<PresentationCoverage> ResolvePresentationCoverage(const DisplayList
+     }
+     for (size_t i = 0; i < count; ++i) {
+         const auto &region = list.presentation_regions[i];
+-        if (!valid[i] || !seen[i] || !alpha_reset[i] || !alpha_body[i]) {
++        // Without a colour write mask there is no reset of alpha alone: outside the bounds it stays as it was.
++        if (!valid[i] || !seen[i] || (!alpha_reset[i] && g.dynamic_color_write_mask) || !alpha_body[i]) {
+             if (valid[i]) {
+                 invalidate(i, CoverageFailure::Incomplete);
+             }

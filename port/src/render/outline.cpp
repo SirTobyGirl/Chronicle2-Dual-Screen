@@ -301,13 +301,15 @@ int COutLineDraw::Draw(float scale, float alpha) {
     gfx::DrawState body_state = mgPortDrawState();
     body_state.blend = true;
     mgPortApplyDrawEnv(body_state, env);
-    const bool body_overwrites_alpha = previous == gfx::kMainTarget &&
-                                       gfx::ActiveRendererFeatures().dynamic_color_write_mask &&
-                                       body_state.depth_test == gfx::DepthTest::Always && !body_state.depth_write && !body_state.stencil_test &&
-                                       body_state.cull == gfx::CullMode::None && (body_state.color_write_mask & gfx::kWriteAlpha) != 0 &&
-                                       body_state.alpha.a == 0 && body_state.alpha.b == 1 && body_state.alpha.c == 0 && body_state.alpha.d == 1 &&
-                                       (!body_state.alpha_test || body_state.alpha_func == gfx::AlphaFunc::Always ||
-                                        (body_state.alpha_func == gfx::AlphaFunc::GEqual && body_state.alpha_ref == 0));
+    const bool bounded_body = previous == gfx::kMainTarget &&
+                              body_state.depth_test == gfx::DepthTest::Always && !body_state.depth_write && !body_state.stencil_test &&
+                              body_state.cull == gfx::CullMode::None && (body_state.color_write_mask & gfx::kWriteAlpha) != 0 &&
+                              body_state.alpha.a == 0 && body_state.alpha.b == 1 && body_state.alpha.c == 0 && body_state.alpha.d == 1 &&
+                              (!body_state.alpha_test || body_state.alpha_func == gfx::AlphaFunc::Always ||
+                               (body_state.alpha_func == gfx::AlphaFunc::GEqual && body_state.alpha_ref == 0));
+    // A driver that cannot write alpha alone (the Thor's own) keeps the alpha outside the object's bounds, as the tick's
+    // image does, instead of blending every part over the whole screen.
+    const bool body_overwrites_alpha = bounded_body && gfx::ActiveRendererFeatures().dynamic_color_write_mask;
 
     if (hide_edge == 0 && !(alpha < 1.0f) && edge_offset > 0 && !(opacity < 0.1f)) {
         const uint8_t edge_colour[4] = {static_cast<uint8_t>(static_cast<int>(color[0])),
@@ -346,7 +348,7 @@ int COutLineDraw::Draw(float scale, float alpha) {
     }
     const uint8_t body_colour[4] = {128, 128, 128, static_cast<uint8_t>(static_cast<int>(128.0f * alpha))};
     DrawCopy(box, display, 0, 0, body_colour, mgPortDepth(static_cast<uint32_t>(depth)), binding, body_state);
-    gfx::EndPresentationRegion(body_overwrites_alpha);
+    gfx::EndPresentationRegion(bounded_body);
 
     // The composite's packets are the last writes to these registers.
     gs.test = env.test.value;
