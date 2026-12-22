@@ -375,7 +375,7 @@ class Hub:
             if player:
                 self.leave(player)
                 if walk := player.recorder.finish(player.name, player.look):
-                    self.shelves[town].add(walk)
+                    self.shelves[town].add(walk, player.mine, {walk.name} if player.own_name else set())
             self.addresses[address] -= 1
             if self.addresses[address] <= 0:
                 del self.addresses[address]

@@ -78,6 +78,10 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - **Fixed: with everyone standing still the connection went after 60 seconds.** The hub says nothing when nobody moves, and the game pinged only when it
   had nothing to send, but someone standing still says so every five seconds. It pings every ten now; 2.5 minutes stood on the Thor.
 
+- One ghost per player in each town: the newest walk replaces their last, by the numbers the game already says as Mine, so no account is needed.
+  On another device, or with the app's files gone, someone is new again.
+- The user tried groups, fishing and losing the connection with the Thor and the Pixel on the live server: "looks great".
+
 ### Fishing
 
 - Whoever fishes in a town is seen fishing: 21 motions from 16 on (`kFishing`), which Max has from `chara/c01_fishing.gltf`, loaded beside a visitor's own the

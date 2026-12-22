@@ -214,6 +214,19 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(setattr, hub, name, getattr(hub, name))
             setattr(hub, name, value)
 
+    async def test_a_new_walk_takes_the_place_of_the_players_last(self):
+        shelf = hub.Shelf(self.enterContext(tempfile.TemporaryDirectory()))
+        for number in (b"old1", b"old2", b"else"):
+            shelf.add(self.a_walk(number))
+        shelf.add(self.a_walk(b"new1"), {b"old1", b"old2", b"gone"})
+        self.assertEqual([w.number for w in shelf.walks], [b"else", b"new1"])
+        self.assertEqual({p.stem for p in shelf.folder.glob("*.walk")}, {b"else".hex(), b"new1".hex()})
+        for number in (b"own1", b"own2"):
+            walk = self.a_walk(number)
+            walk.name = bytes([hub.OWN_NAME, 1])
+            shelf.add(walk, set(), {walk.name})
+        self.assertEqual([w.number for w in shelf.walks], [b"else", b"new1", b"own2"])
+
     async def test_one_ghost_of_a_known_name_at_a_time(self):
         self.hurry()
         for number in range(6):

@@ -95,7 +95,15 @@ class Shelf:
     def path(self, walk: Walk) -> Path:
         return self.folder / f"{walk.number.hex()}.walk"
 
-    def add(self, walk: Walk) -> None:
+    def drop(self, walk: Walk) -> None:
+        self.walks.remove(walk)
+        if self.folder:
+            self.path(walk).unlink(missing_ok=True)
+
+    def add(self, walk: Walk, instead: set[bytes] = frozenset(), names: set[bytes] = frozenset()) -> None:
+        """Keeps a walk in place of its player's earlier ones: those with these numbers, or with a name of their own."""
+        for old in [w for w in self.walks if w.number in instead or w.name in names]:
+            self.drop(old)
         self.walks.append(walk)
         if self.folder:
             try:
@@ -108,9 +116,7 @@ class Shelf:
 
     def trim(self) -> None:
         while len(self.walks) > self.keep:
-            old = self.walks.pop(0)
-            if self.folder:
-                self.path(old).unlink(missing_ok=True)
+            self.drop(self.walks[0])
 
     def pick(self, never: set[bytes], rather_not: set[bytes]) -> Walk | None:
         allowed = [w for w in self.walks if w.number not in never]
