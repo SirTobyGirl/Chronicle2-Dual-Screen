@@ -102,6 +102,20 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             bad.hello(town=town)
             await self.gone(bad)
 
+    async def test_a_name_of_ones_own_needs_its_key(self):
+        key = bytes(range(16))
+        self.hub.own_names = [hub.hashlib.sha256(key).hexdigest()]
+        names = []
+        for given in (key, bytes(16), b""):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, 1]) + hub.LOOK.pack(*LOOKS[0]) + given)
+            names.append((await self.next(client))[2:4])
+        self.assertEqual(names[0], bytes([hub.OWN_NAME, 1]))
+        self.assertTrue(all(name[0] < 32 for name in names[1:]))
+        bad = await self.connect()
+        bad.send(bytes([hub.C_HELLO, hub.VERSION, 1]) + hub.LOOK.pack(*LOOKS[0]) + b"short")
+        await self.gone(bad)
+
     async def test_an_empty_plaza_goes(self):
         a, _ = await self.join()
         a.close()

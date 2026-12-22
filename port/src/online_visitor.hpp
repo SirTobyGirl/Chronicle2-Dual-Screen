@@ -135,7 +135,8 @@ public:
     void Top(float out[4]) const;
 
     std::string name;
-    int         emote = -1; // kEmotes, until emote_until
+    bool        known = false; // a name of their own, which the server gives only for its key
+    int         emote = -1;    // kEmotes, until emote_until
     double      emote_until = 0.0;
 
     void DrawShadow();

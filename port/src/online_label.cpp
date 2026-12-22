@@ -1,6 +1,7 @@
 #include "common.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -30,12 +31,34 @@ struct FontGlyph {
 
 #include "platform/overlay_font.inc"
 
+// The overlay's font has capitals only: the few small letters a name of its own needs, drawn after it.
+constexpr std::uint8_t kSmall_i[] = {0, 185, 255, 0, 110, 60, 0, 0, 0, 0, 255, 255, 0, 255, 255, 185, 255, 60, 185, 255, 0, 255, 255, 0, 255, 255, 0, 110, 255, 0};
+constexpr std::uint8_t kSmall_l[] = {0, 255, 255, 0, 255, 255, 0, 255, 255, 185, 255, 60, 185, 255, 0, 185, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 60, 110, 255, 185};
+constexpr std::uint8_t kSmall_r[] = {255, 255, 0, 185, 255, 255, 255, 255, 255, 185, 255, 255, 185, 0, 0, 255, 255, 0, 0, 0, 255, 255, 0, 0, 0, 255, 185, 0, 0, 0, 255, 110, 0, 0, 0};
+constexpr std::uint8_t kSmall_o[] = {0, 110, 255, 255, 185, 0, 185, 255, 185, 0, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 0, 185, 255, 110, 0, 185, 255, 255, 110, 0};
+constexpr std::uint8_t kSmall_b[] = {0, 255, 255, 0, 0, 0, 0, 255, 255, 0, 0, 0, 185, 255, 185, 0, 0, 0, 185, 255, 185, 185, 255, 185, 255, 255, 255, 255, 185, 255, 255, 255, 185, 0, 0, 255, 255, 255, 0, 0, 185, 255, 255, 255, 0, 0, 255, 255, 255, 255, 185, 255, 255, 110, 185, 255, 255, 255, 110, 0};
+constexpr std::uint8_t kSmall_y[] = {255, 255, 0, 0, 185, 255, 185, 255, 0, 0, 255, 255, 110, 255, 110, 0, 255, 185, 0, 255, 255, 185, 255, 110, 0, 185, 255, 255, 255, 0, 0, 0, 255, 255, 185, 0, 0, 0, 255, 255, 0, 0, 0, 185, 255, 110, 0, 0, 0, 255, 185, 0, 0, 0};
+constexpr FontGlyph    kSmall[] = {
+    {'i', 4, 1, 0, 3, 10, kSmall_i},
+    {'l', 4, 1, 0, 3, 10, kSmall_l},
+    {'r', 6, 1, 3, 5, 7,  kSmall_r},
+    {'o', 7, 1, 3, 6, 7,  kSmall_o},
+    {'b', 7, 1, 0, 6, 10, kSmall_b},
+    {'y', 7, 0, 3, 6, 9,  kSmall_y},
+};
+
 constexpr int kSpace = 2; // round the letters, in font pixels
 constexpr int kEdge = 4;  // to the screen's edge, in pixels
 
+using Colour = std::array<uint8_t, 3>;
+
 const FontGlyph *Find(char c) {
     const auto *glyph = std::ranges::find_if(kFont, [&](const FontGlyph &each) { return each.c == c; });
-    return glyph != std::end(kFont) ? glyph : nullptr;
+    if (glyph != std::end(kFont)) {
+        return glyph;
+    }
+    const auto *small = std::ranges::find_if(kSmall, [&](const FontGlyph &each) { return each.c == c; });
+    return small != std::end(kSmall) ? small : nullptr;
 }
 
 int Width(std::string_view text) {
@@ -50,21 +73,21 @@ int Width(std::string_view text) {
 // A rectangle in screen pixels, as two triangles. Not as a quad: the renderer takes a quad across the edge of the
 // original's 4:3 picture for a piece of a fade and carries it on to the wide screen's edge (kazarov's FrameFlanks).
 void Add(std::vector<gfx::Vertex2D> &out, const gfx::LogicalMapping &mapping, float left, float top, float right, float bottom,
-         uint8_t grey, uint8_t alpha) {
+         Colour colour, uint8_t alpha) {
     const float x[2] = {(left - mapping.offset_x) / mapping.scale_x, (right - mapping.offset_x) / mapping.scale_x};
     const float y[2] = {(top - mapping.offset_y) / mapping.scale_y, (bottom - mapping.offset_y) / mapping.scale_y};
     for (const int corner : {0, 1, 2, 2, 1, 3}) {
         out.push_back(gfx::Vertex2D{
-            x[corner & 1], y[corner >> 1], 0.0f, 0.0f, 0.0f, {grey, grey, grey, alpha}
+            x[corner & 1], y[corner >> 1], 0.0f, 0.0f, 0.0f, {colour[0], colour[1], colour[2], alpha}
         });
     }
 }
 
-void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, int x, int y, gfx::InterpKey key, uint8_t grey = 0xFF) {
+void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, int x, int y, gfx::InterpKey key, Colour colour = {0xFF, 0xFF, 0xFF}) {
     const auto                 At = [&](int origin, int cells) { return static_cast<float>(origin + (cells * pixel)); };
     std::vector<gfx::Vertex2D> back;
     std::vector<gfx::Vertex2D> letters;
-    Add(back, mapping, At(x, 0), At(y, 0), At(x, Width(text)), At(y, kFontHeight + (2 * kSpace)), 0, 0x50);
+    Add(back, mapping, At(x, 0), At(y, 0), At(x, Width(text)), At(y, kFontHeight + (2 * kSpace)), {0, 0, 0}, 0x50);
     int pen = kSpace;
     for (const char c : text) {
         const FontGlyph *glyph = Find(c);
@@ -81,7 +104,7 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
                 if (line[column] != 0) {
                     const int down = kSpace + glyph->y + row;
                     Add(letters, mapping, At(x, pen + glyph->x + column), At(y, down), At(x, pen + glyph->x + end), At(y, down + 1),
-                        grey, static_cast<uint8_t>(((line[column] * 0x80) + 127) / 255));
+                        colour, static_cast<uint8_t>(((line[column] * 0x80) + 127) / 255));
                 }
                 column = end;
             }
@@ -99,7 +122,7 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
 
 // Where a label's two lines go before it is lifted.
 struct Layout {
-    int small = 0, large = 0;
+    int small = 0, large = 0;                     // a font pixel of the name and of what is said
     int left = 0, top = 0, right = 0, bottom = 0; // round both lines
     int name_left = 0, name_top = 0, words_left = 0;
 };
@@ -109,6 +132,7 @@ Layout LayoutOf(const Label &label) {
     Layout                    out;
     out.small = OverlayPixelSize(world);
     out.large = 2 * out.small;
+    out.small += label.gold ? 1 : 0;
     const int  line = kFontHeight + (2 * kSpace);
     const int  wide = static_cast<int>(world.pixel_width);
     const int  middle = static_cast<int>(std::lround(label.x));
@@ -199,7 +223,8 @@ void DrawLabel(const Label &label) {
         Line(label.words, ui, at.large, at.words_left, at.top - lift, label.key + 1);
     }
     if (!label.name.empty()) {
-        Line(label.name, ui, at.small, at.name_left, at.name_top - lift, label.key, label.faint ? 0x90 : 0xFF);
+        Line(label.name, ui, at.small, at.name_left, at.name_top - lift, label.key,
+             label.gold ? (label.faint ? Colour{0xC0, 0x9A, 0x40} : Colour{0xFF, 0xD0, 0x30}) : (label.faint ? Colour{0x90, 0x90, 0x90} : Colour{0xFF, 0xFF, 0xFF}));
     }
 }
 

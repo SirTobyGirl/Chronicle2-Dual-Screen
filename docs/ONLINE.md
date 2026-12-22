@@ -68,6 +68,15 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - He stands, walks with his bomb (running is that, hurried), talks and shouts by motions the model has. In the player's own game nothing changes.
 - Loads in 33 to 40 ms. `walker.py --flotsam` brings one.
 
+### A name of one's own
+
+- **SirTobyGirl**, in gold and a little larger, on the player and the ghost: the user's, so that players know them (`kOwnNames`). The name cannot be
+  taken by a setting: the hello carries the 16 secret bytes of `online_key` in `thor-settings.txt`, and the hub, which knows only their SHA-256
+  (`HUB_OWN_NAMES`), answers with the name. A wrong key gets an ordinary name.
+- The key is on the user's Thor and in `~/.local/share/chronicle-hub/` on the PC (readable by them only), with the `env` line for the server. Never in git,
+  a log or a crash report.
+- The overlay's font has capitals only; `online_label.cpp` has the six small letters the name needs. The bottom screen writes it in capitals.
+
 ### With a story save (2026-12-22, a copy of a Chapter 1 save, own driver, four or five walkers round the player)
 
 - Loaded from the title's Continue: joined on arriving. The save menu, saving over the file and going on worked with others there. Between the

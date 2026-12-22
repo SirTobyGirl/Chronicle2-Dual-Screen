@@ -5,7 +5,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 
 | From the game | Bytes after the kind |
 |---|---|
-| 1 Hello, first and once | version u8, town u8, then a look |
+| 1 Hello, first and once | version u8, town u8, then a look; 16 more for someone with a key |
 | 2 Move, up to ten a second | a move |
 | 3 Emote | number u8, below 16; one a second is passed on |
 | 4 Look, when it changes | a look |
@@ -25,7 +25,9 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 - **Look:** character u8 (0 Max, 1 Monica, 2 Flotsam, who wears none of the items), then u16 item numbers for armband, head, feet and clothes,
   then for the Ridepod they are in: arm, body, energy pack and legs, or four zeros on foot.
 - **Move:** map i16; x, y, z f32; turn u16 (65536 a full turn); motion u8 (0 stand, 1 walk, 2 run; below 64); motion flags u8.
-- **Name:** two numbers, each below 32, for the game's lists of describing words and nouns.
+- **Name:** two numbers, each below 32, for the game's lists of describing words and nouns. Or 255 and the number of a name of someone's own
+  (`kOwnNames`), shown in gold: the hub gives it only for that name's key, of which it knows just the SHA-256 (`HUB_OWN_NAMES`, in order,
+  with spaces between). A wrong key is no error.
 - Send a move at least every 20 seconds, even when standing still, or the hub lets the player go.
 
 **Ghosts** (`ghosts.py`): a player's walk is recorded while they are here and kept when they leave, with the look and the made-up name

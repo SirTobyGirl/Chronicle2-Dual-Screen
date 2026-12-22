@@ -76,6 +76,11 @@ inline constexpr std::array<const char *, 32> kNamed = {
     "SPROCKET",
 };
 
+// Names of their own, by number from 1. The hub gives one only to a device with its key, and sends kOwnName before the number in
+// place of a describing word.
+inline constexpr int                         kOwnName = 255;
+inline constexpr std::array<const char *, 1> kOwnNames = {"SirTobyGirl"};
+
 struct Emote {
     const char *words;
     int         motion; // kMotions, or -1 for none

@@ -62,8 +62,8 @@ class Client:
         mask = os.urandom(4)
         self.writer.write(struct.pack("!BB", 0x80 | opcode, 0x80 | len(payload)) + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(payload)))
 
-    def hello(self, look=LOOKS[0], version: int = hub.VERSION, town: int = 1) -> None:
-        self.send(bytes([hub.C_HELLO, version, town]) + hub.LOOK.pack(*look))
+    def hello(self, look=LOOKS[0], version: int = hub.VERSION, town: int = 1, key: bytes = b"") -> None:
+        self.send(bytes([hub.C_HELLO, version, town]) + hub.LOOK.pack(*look) + key)
 
     def move(self, x: float, y: float, z: float, turn: float = 0.0, motion: int = STAND, place: int = 10) -> None:
         self.send(bytes([hub.C_MOVE]) + hub.MOVE.pack(place, x, y, z, int(turn / (2 * math.pi) * 65536) & 0xFFFF, motion, 0))
@@ -85,7 +85,8 @@ class Client:
 
 async def walk(args, number: int) -> None:
     client = await Client.connect(args.url)
-    client.hello(FLOTSAM if args.flotsam and number == 0 else LOOKS[number % len(LOOKS)], town=args.town)
+    client.hello(FLOTSAM if args.flotsam and number == 0 else LOOKS[number % len(LOOKS)], town=args.town,
+                 key=bytes.fromhex(open(args.key_file).read()) if args.key_file and number == 0 else b"")
 
     async def listen():
         while True:
@@ -125,6 +126,7 @@ async def main() -> None:
     parser.add_argument("--radius", type=float, default=80.0)
     parser.add_argument("--seconds", type=float, default=0.0, help="leave after this long, and so become ghosts")
     parser.add_argument("--flotsam", action="store_true", help="the first one is Flotsam")
+    parser.add_argument("--key-file", help="a file with the first one's online_key")
     parser.add_argument("--talk", action="store_true", help="print what the hub says")
     args = parser.parse_args()
     await asyncio.gather(*(walk(args, n) for n in range(args.players)))

@@ -186,7 +186,12 @@ Look MyLook() {
 }
 
 // "BRAVE WRENCH", from the two numbers of a name.
+bool Known(uint8_t describing, uint8_t named) { return describing == kOwnName && named >= 1 && named <= kOwnNames.size(); }
+
 std::string Name(uint8_t describing, uint8_t named) {
+    if (Known(describing, named)) {
+        return kOwnNames[named - 1U];
+    }
     return std::string(kDescribing[describing % kDescribing.size()]) + " " + kNamed[named % kNamed.size()];
 }
 
@@ -258,6 +263,7 @@ void Hear(std::span<const uint8_t> in) {
             if (in.size() == 4 + kLookBytes && in[0] < kCapacity && in[0] != g_hub.me) {
                 const int         id = in[0];
                 const std::string name = Name(in[1], in[2]);
+                const bool        known = Known(in[1], in[2]);
                 const bool        ghost = in[3] == 1;
                 in = in.subspan(4);
                 const Look look = TakeLook(in);
@@ -275,6 +281,7 @@ void Hear(std::span<const uint8_t> in) {
                 }
                 Find(id)->SetLook(look, ghost);
                 Find(id)->name = name;
+                Find(id)->known = known;
             }
             break;
         case kLeave:
@@ -416,6 +423,7 @@ void DrawLabels(CScene *scene) {
         if (away < kNameWithin) {
             label.name = visitor->name;
             label.faint = visitor->Ghost();
+            label.gold = visitor->known;
         }
         labels.push_back(std::move(label));
     }
@@ -524,6 +532,8 @@ void Step(CScene *scene) {
         g_hub.my_look = MyLook();
         std::vector<uint8_t> hello{kHello, kVersion, static_cast<uint8_t>(town)};
         PutLook(hello, g_hub.my_look);
+        const std::vector<uint8_t> key = thor_settings::OnlineKey();
+        hello.insert(hello.end(), key.begin(), key.end());
         hub_link::Start(Address(), hello);
     }
     bool lost = false;

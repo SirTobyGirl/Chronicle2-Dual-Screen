@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -41,6 +42,8 @@ C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE = 1, 2, 3, 4, 5
 S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED = 1, 2, 3, 4, 5, 6
 REFUSED_VERSION, REFUSED_FULL = 1, 2
 PLAYER, GHOST = 0, 1  # what a join is of
+KEY = 16  # bytes after the look in the hello of someone with a name of their own
+OWN_NAME = 255  # in place of a name's first number; the second is whose
 GHOSTS = 3  # at once, for someone alone
 GHOST_FIRST = 2.5  # seconds alone before the first
 GHOST_NEXT = 4.0, 12.0  # and between two, at random
@@ -101,6 +104,7 @@ class Player:
         self.moved = False
         self.next_emote = 0.0
         self.recorder = Recorder()
+        self.own_name = 0  # its number, for whoever has its key
         self.mine: set[bytes] = set()  # the numbers of their own walks, never shown to them
 
     def send(self, payload: bytes) -> None:
@@ -152,7 +156,7 @@ class Plaza:
     def add(self, player: Player, online: int) -> None:
         player.id = next(i for i in range(CAPACITY) if i not in self.players)
         taken = {p.name for p in self.players.values()}
-        player.name = random.choice([n for n in NAMES if n not in taken])
+        player.name = bytes([OWN_NAME, player.own_name]) if player.own_name else random.choice([n for n in NAMES if n not in taken])
         player.send(bytes([S_WELCOME, player.id]) + player.name + struct.pack("<BHH", CAPACITY, self.number, online) + player.recorder.number)
         for other in self.players.values():
             player.send(other.card())
@@ -211,14 +215,20 @@ class Plaza:
 
 
 class Hub:
-    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False):
+    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False, own_names: str = ""):
         self.max_players = max_players
         self.per_address = per_address
         self.trust_proxy = trust_proxy
         self.shelves = {town: Shelf(os.path.join(walks, str(town)) if walks else "", keep_walks) for town in range(1, TOWNS + 1)}
+        self.own_names = own_names.split()  # the SHA-256 of each key, in the order of the game's kOwnNames
         self.own_ghosts = own_ghosts  # to test alone: players meet their own ghosts too
         self.plazas: dict[int, Plaza] = {}
         self.addresses: Counter[str] = Counter()  # who is connected now, in memory only
+
+    def whose(self, key: bytes) -> int:
+        """The number of the name this key is for; 0 for none, and a wrong key is only a player like the rest."""
+        digest = hashlib.sha256(key).hexdigest()
+        return next((n for n, known in enumerate(self.own_names, 1) if key and hmac.compare_digest(digest, known)), 0)
 
     def online(self) -> int:
         return sum(len(p.players) for p in self.plazas.values())
@@ -308,7 +318,11 @@ class Hub:
             if len(data) < 3 or not 1 <= data[2] <= TOWNS:
                 raise Bad("town")
             town = data[2]
-            player = Player(writer, check_look(data[3:]))
+            look, key = data[3 : 3 + LOOK.size], data[3 + LOOK.size :]
+            if len(key) not in (0, KEY):
+                raise Bad("key")
+            player = Player(writer, check_look(look))
+            player.own_name = self.whose(key)
             if self.online() >= self.max_players:
                 return self.refuse(writer, REFUSED_FULL)
             plaza = self.join(player, town)
@@ -383,7 +397,7 @@ async def start(hub: Hub, host: str, port: int) -> asyncio.Server:
 async def main() -> None:
     env = os.environ.get
     hub = Hub(int(env("HUB_MAX_PLAYERS", "200")), int(env("HUB_PER_ADDRESS", "4")), env("HUB_TRUST_PROXY") == "1",
-              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1")
+              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1", env("HUB_OWN_NAMES", ""))
     server = await start(hub, env("HUB_HOST", "127.0.0.1"), int(env("HUB_PORT", "18080")))
     print("hub on http://{}:{}".format(*server.sockets[0].getsockname()), flush=True)
     async with server:

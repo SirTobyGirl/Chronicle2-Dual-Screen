@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 // The AYN Thor's own settings, shown on the lower screen's Settings tab (thor_panel.cpp). Those that are the game's
 // (frame cap, interpolation, 3D resolution, the FPS counter, autosave, skip intro) stay in config.json, so the PC port
@@ -39,5 +41,8 @@ bool Online();
 void SetOnline(bool on);
 // Whether others see the player as Flotsam: online_model=flotsam in thor-settings.txt, which no menu offers.
 bool OnlineFlotsam();
+// online_key: 32 hexadecimal digits, by which the hub knows someone with a name of their own. Empty for everyone else. A secret:
+// never logged, sent only to the hub.
+std::vector<uint8_t> OnlineKey();
 
 } // namespace thor_settings

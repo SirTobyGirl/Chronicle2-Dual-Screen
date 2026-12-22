@@ -11,6 +11,7 @@ struct Label {
     std::string name;          // small; empty for none
     std::string words;         // large, above the name; empty for none
     bool        faint = false; // the name in grey: a ghost's
+    bool        gold = false;  // the name in gold, a little larger: someone the server knows
     float       top[4] = {};   // the point in the world they stand on
     uint64_t    key = 0;       // the same character's from tick to tick
     int         depth = 0;     // set by Place: the larger, the nearer

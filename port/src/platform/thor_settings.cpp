@@ -145,6 +145,17 @@ bool OnlineFlotsam() {
     return flotsam;
 }
 
+std::vector<uint8_t> OnlineKey() {
+    const std::string    text = Read()["online_key"];
+    std::vector<uint8_t> key;
+    if (text.size() == 32 && text.find_first_not_of("0123456789abcdef") == std::string::npos) {
+        for (std::size_t i = 0; i < text.size(); i += 2) {
+            key.push_back(static_cast<uint8_t>(std::stoi(text.substr(i, 2), nullptr, 16)));
+        }
+    }
+    return key;
+}
+
 void SetOnline(bool on) {
     Write("online", on ? "on" : "off");
 }
@@ -185,6 +196,10 @@ void SetOnline(bool) {}
 
 bool OnlineFlotsam() {
     return false;
+}
+
+std::vector<uint8_t> OnlineKey() {
+    return {};
 }
 
 } // namespace thor_settings
