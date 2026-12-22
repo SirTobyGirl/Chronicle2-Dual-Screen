@@ -932,9 +932,15 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - **Reports:** 49PXU and 5WVXQ (players, build 1341) and XRREN (the user's Thor) have the same trace: `abort` from `art::JavaVMExt::JniAbort`, `CheckInstance`,
   under `android_os_Parcel_writeInterfaceToken` (`libandroid_runtime.so+0x163f5f`), with `sp` in a heap block (`0xb4...`).
 - **Cause:** Kazarov runs PS2 threads as fibers whose stacks come from `malloc`. A debuggable app has CheckJNI on, and it takes an object passed from a
-  stack that is not the OS thread's for an invalid one. So any SDL call that reaches a Java system service aborts there. Not proven by a reproduction yet.
+  stack that is not the OS thread's for an invalid one. So any SDL call that reaches a Java system service aborts there.
 - **Triggers:** the first rumble of a pad that has it (the controller thread; in both players' logs the `rumble: pad` line is the last), and by inference the battery
   text of TOP SCREEN INFO, read once a second, when a loading screen presents (XRREN). The user's pad says `rumble no`.
 - **Fix:** `KzRunOnMainStack` (`patches/kazarov-main-stack.patch`) runs such work below the suspended main thread's frames. Used by `ClockPump`, the controller
   thread's step, the battery read and the two polls in `present.cpp`. New host code that can run on a PS2 thread and reaches Java must use it too.
-- **Checked:** a standalone program on the Thor, 100,000 switches from a worker, always on the OS stack, nothing overwritten. Not yet: the game itself.
+- **Checked on the Thor (2026-12-22):** a standalone program, 100,000 switches from a worker, always on the OS stack, nothing overwritten. Build 1341 aborted again as a
+  dungeon floor loaded, battery text on (FDT3J, the user's). Build 1343 loaded floors with the battery text on, a controller coming and going, and three hits
+  gave three `EV_FF` effects on a pad with rumble, no abort. The rumble abort itself was not reproduced on 1341 here; the players' logs show it.
+- **Testing rumble:** the Thor (system of 2026-02-06) hides real pads and passes on copies without force feedback, a DualSense too; its own pad has none. Both players'
+  had it, one named "Odin Controller (Wayfinder)". `adb shell uinput FILE` adds a pad with `FF_RUMBLE`; with id 2020:0111 the system leaves it alone. It must
+  join second: the game takes two pads and reads the first.
+- **Open:** when the first pad goes while a second is connected, the game stays on the empty first place, and any pad that joins next gets it. Reconnecting the pad helps.
