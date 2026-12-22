@@ -13,7 +13,9 @@
 #include <vector>
 
 #include "actionchara.hpp"
+#include "gamepad.hpp"
 #include "log/log.hpp"
+#include "mainloop.hpp"
 #include "online_hub.hpp"
 #include "online_visitor.hpp"
 #include "platform/hub_link.hpp"
@@ -27,7 +29,7 @@ namespace {
 
 // server/hub/PROTOCOL.md.
 constexpr uint8_t     kVersion = 1;
-constexpr std::size_t kLookBytes = 9, kMoveBytes = 18, kCapacity = 8;
+constexpr std::size_t kLookBytes = 17, kMoveBytes = 18, kCapacity = 8;
 
 enum FromGame : uint8_t {
     kHello = 1,
@@ -56,6 +58,8 @@ struct Hub {
     std::vector<uint8_t>                            sent;
     double                                          sent_at = 0.0;
     Look                                            my_look;
+    bool                                            riding = false;
+    std::unique_ptr<Visitor>                        ridepod;
 
     Hub() { slot_of.fill(-1); }
 };
@@ -93,6 +97,9 @@ void PutLook(std::vector<uint8_t> &out, const Look &look) {
     for (const int item : {look.arm, look.head, look.feet, look.clothes}) {
         Put(out, static_cast<uint16_t>(item));
     }
+    for (const int item : look.robo) {
+        Put(out, static_cast<uint16_t>(item));
+    }
 }
 
 Look TakeLook(std::span<const uint8_t> &in) {
@@ -102,6 +109,9 @@ Look TakeLook(std::span<const uint8_t> &in) {
     look.head = Take<uint16_t>(in);
     look.feet = Take<uint16_t>(in);
     look.clothes = Take<uint16_t>(in);
+    for (int &item : look.robo) {
+        item = Take<uint16_t>(in);
+    }
     return look;
 }
 
@@ -130,6 +140,12 @@ Look MyLook() {
             look.head = data->equip[CHARA_EQUIP_HEAD].item_no;
             look.feet = data->equip[CHARA_EQUIP_FEET].item_no;
             look.clothes = data->equip[CHARA_EQUIP_CLOTHES].item_no;
+        }
+        if (g_hub.riding) {
+            for (int i = 0; i < 4; i++) {
+                look.robo[i] = user->robo_data.parts[i].item_no;
+            }
+            look.robo[ROBO_PART_LEG] = std::max(look.robo[ROBO_PART_LEG], 1); // a save without a Ridepod gets the first parts
         }
     }
     return Checked(look);
@@ -212,6 +228,53 @@ void Hear(std::span<const uint8_t> in) {
     }
 }
 
+// Where the player is; no map when there is nobody to ask.
+Move MyMove(CScene *scene) {
+    Move        move;
+    const auto *player = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara));
+    if (player == nullptr) {
+        return move;
+    }
+    move.map = std::max(scene->GetMainMapNo(), 0);
+    std::copy_n(player->position, 3, move.position);
+    move.turn = player->rotation[1];
+    if (player->now_key != nullptr) {
+        const auto found = std::ranges::find_if(kMotions, [&](const char *name) { return std::strncmp(name, player->now_key->name, sizeof player->now_key->name) == 0; });
+        move.motion = found != kMotions.end() ? static_cast<int>(found - kMotions.begin()) : 0;
+    }
+    move.flags = static_cast<uint8_t>(player->now_flags & 0xFF);
+    return move;
+}
+
+// The player's own Ridepod. In and out with a press of the left stick, outdoors only: it does not fit through a door.
+void Drive(CScene *scene) {
+    const bool outside = scene->active_map == 0;
+    if (outside && scene->event_run == 0 && GamePad__2.Down(PAD_L3) != 0) {
+        g_hub.riding = !g_hub.riding;
+    }
+    if (!outside) {
+        g_hub.riding = false;
+    }
+    if (!g_hub.riding) {
+        if (g_hub.ridepod) {
+            g_hub.ridepod->Hide();
+        }
+        return;
+    }
+    if (!g_hub.ridepod) {
+        g_hub.ridepod = std::make_unique<Visitor>(kVisitors);
+    }
+    g_hub.ridepod->SetLook(MyLook());
+    if (g_hub.ridepod->WantsLoad()) {
+        g_hub.ridepod->Load();
+    }
+    if (scene->CheckDrawChara(scene->player_chara) != 0) {
+        g_hub.ridepod->Place(scene, MyMove(scene));
+    } else {
+        g_hub.ridepod->Hide(); // looking through the player's own eyes
+    }
+}
+
 void Say(CScene *scene, double now) {
     if (g_hub.me < 0) {
         return;
@@ -224,23 +287,21 @@ void Say(CScene *scene, double now) {
             hub_link::Send(out);
         }
     }
-    const auto *player = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara));
-    if (g_hub.tick % kSendTicks != 0 || player == nullptr) {
+    if (g_hub.tick % kSendTicks != 0) {
         return;
     }
-    int motion = 0;
-    if (player->now_key != nullptr) {
-        const auto found = std::ranges::find_if(kMotions, [&](const char *name) { return std::strncmp(name, player->now_key->name, sizeof player->now_key->name) == 0; });
-        motion = found != kMotions.end() ? static_cast<int>(found - kMotions.begin()) : 0;
+    const Move move = MyMove(scene);
+    if (move.map < 0) {
+        return;
     }
     std::vector<uint8_t> out{kMove};
-    Put(out, static_cast<int16_t>(std::max(scene->GetMainMapNo(), 0)));
-    for (int i = 0; i < 3; i++) {
-        Put(out, player->position[i]);
+    Put(out, static_cast<int16_t>(move.map));
+    for (const float axis : move.position) {
+        Put(out, axis);
     }
-    Put(out, static_cast<uint16_t>(static_cast<int>(std::lround(player->rotation[1] / kTurn * 65536.0f)) & 0xFFFF));
-    out.push_back(static_cast<uint8_t>(motion));
-    out.push_back(static_cast<uint8_t>(player->now_flags & 0xFF));
+    Put(out, static_cast<uint16_t>(static_cast<int>(std::lround(move.turn / kTurn * 65536.0f)) & 0xFFFF));
+    out.push_back(static_cast<uint8_t>(move.motion));
+    out.push_back(move.flags);
     if (out != g_hub.sent || now - g_hub.sent_at > kStillSeconds) {
         hub_link::Send(out);
         g_hub.sent = std::move(out);
@@ -257,6 +318,9 @@ void TownStarts() {
         if (visitor) {
             visitor->Unload();
         }
+    }
+    if (g_hub.ridepod) {
+        g_hub.ridepod->Unload();
     }
 }
 
@@ -279,6 +343,7 @@ void Step(CScene *scene) {
         CT_LOG_INFO(Menu, "hub: connection lost");
         Clear();
     }
+    Drive(scene);
     Say(scene, now);
     for (auto &visitor : g_hub.slot) {
         if (visitor && visitor->WantsLoad() && g_hub.tick >= g_hub.load_at) {
@@ -300,6 +365,9 @@ void DrawShadows(CScene *scene) {
                 visitor->DrawShadow();
             }
         }
+        if (g_hub.ridepod) {
+            g_hub.ridepod->DrawShadow();
+        }
     }
 }
 
@@ -310,7 +378,16 @@ void Draw(CScene *scene) {
                 visitor->Draw(scene);
             }
         }
+        if (g_hub.ridepod) {
+            g_hub.ridepod->Draw(scene);
+        }
     }
 }
+
+bool InHub() { return !Address().empty(); }
+
+bool Riding() { return g_hub.riding && g_hub.ridepod && g_hub.ridepod->Loaded(); }
+
+float Speed() { return Riding() ? 1.6f : 1.0f; }
 
 } // namespace online

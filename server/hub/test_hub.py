@@ -96,7 +96,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         nan = hub.MOVE.pack(10, math.nan, 0, 0, 0, 0, 0)
         far = hub.MOVE.pack(10, 1e9, 0, 0, 0, 0, 0)
         for message in (b"", b"\x63", b"\x02", bytes([2]) + nan, bytes([2]) + far, bytes([2]) + hub.MOVE.pack(-1, 0, 0, 0, 0, 0, 0),
-                        bytes([2]) + hub.MOVE.pack(10, 0, 0, 0, 0, 200, 0), bytes([3, 99]), bytes([4]) + hub.LOOK.pack(7, 0, 0, 0, 0)):
+                        bytes([2]) + hub.MOVE.pack(10, 0, 0, 0, 0, 200, 0), bytes([3, 99]), bytes([4]) + hub.LOOK.pack(7, *[0] * 8)):
             with self.subTest(message):
                 bad, _ = await self.join()
                 bad.send(message)

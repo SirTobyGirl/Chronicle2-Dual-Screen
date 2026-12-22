@@ -38,7 +38,7 @@ C_HELLO, C_MOVE, C_EMOTE, C_LOOK = 1, 2, 3, 4
 S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED = 1, 2, 3, 4, 5, 6
 REFUSED_VERSION, REFUSED_FULL = 1, 2
 
-LOOK = struct.Struct("<B4H")  # character, then armband, head, feet and clothes item numbers
+LOOK = struct.Struct("<B8H")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers
 HELLO = struct.Struct("<B")  # version, before a look
 MOVE = struct.Struct("<h3fHBB")  # map, position, turn, motion, motion flags
 

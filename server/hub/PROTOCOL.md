@@ -19,7 +19,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 5 Emote | id u8, number u8 |
 | 6 Refused | why u8 (1 another version, 2 full), the hub's version u8 |
 
-- **Look:** character u8 (0 Max, 1 Monica), then u16 item numbers for armband, head, feet and clothes.
+- **Look:** character u8 (0 Max, 1 Monica), then u16 item numbers for armband, head, feet and clothes,
+  then for the Ridepod they are in: arm, body, energy pack and legs, or four zeros on foot.
 - **Move:** map i16; x, y, z f32; turn u16 (65536 a full turn); motion u8 (0 stand, 1 walk, 2 run; below 64); motion flags u8.
 - **Name:** two numbers, each below 32, for the game's lists of describing words and nouns.
 - Send a move at least every 20 seconds, even when standing still, or the hub lets the player go.

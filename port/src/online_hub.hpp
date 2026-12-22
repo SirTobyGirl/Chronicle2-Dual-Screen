@@ -14,4 +14,12 @@ void Step(CScene *scene);
 void DrawShadows(CScene *scene);
 void Draw(CScene *scene);
 
+// Whether the hub is on. The press that changes between Max and Monica is the Ridepod's here.
+bool InHub();
+
+// Whether the player is in their Ridepod: drawn in place of Max, who goes on walking unseen inside it.
+bool Riding();
+// How much faster than on foot.
+float Speed();
+
 } // namespace online

@@ -20,7 +20,7 @@ A place of its own beside the story: players run around Palm Brinks together, fo
 3. **The game's side:** the connection and several visitors at once (done, below); names over heads, emotes, the title button, a hub session that
    cannot touch saves. Then a beta.
 4. **Fishing** together: the town code already starts fishing (`SUBGAME_FISHING`, `editloop.cpp`).
-5. **Ridepods:** nothing in the town code knows them; a test of its own first, as the ghost had.
+5. **Ridepods** (they run in town: below). To do: a button on the bottom screen, picking parts, sounds, and what Monica rides.
 6. **Golf** (Spheda): made for dungeon floors, so a course in town is the big one.
 
 ### The connection
@@ -33,7 +33,7 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - **`online_visitor.cpp`**, one other player's character. `Load` follows `SetupMainUnit`'s town branch (body, clothes and shoes as
   skins, hat or armband and ribbon as parts) with 4 MiB, parts and a texture block of the visitor's own. It is not in the scene's
   slots, which feed photos, talking and events: `editctrl.cpp` steps and draws it beside them, lit as `CScene::DrawChara` does.
-- **Pictures:** the town's texture table gets 7 blocks and 168 textures beyond retail's 221 and 350. `TownStarts` drops the
+- **Pictures:** the town's texture table gets 8 blocks and 192 textures beyond retail's 221 and 350. `TownStarts` drops the
   visitors when the town makes its table anew, and they load again.
 - **Looks are checked** (`Checked`): an item number from another player is used only when it is an item of that kind for that
   character; otherwise the usual clothes. No other file can be asked for.
@@ -44,6 +44,21 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - **To turn it on:** a file `online-hub-test` in the run directory (`files/` on the Thor) with the hub's address. Plain `ws://` only to
   127.0.0.1 (`adb reverse tcp:18080 tcp:18080`). Without the file nothing runs.
 
+- **Texture names:** models find textures by name in every block, and two Maxes' have the same names. `Load` sets the texture
+  manager's `name_suffix` to the visitor's own, as retail does for monsters and menu characters. Without it a Ridepod's Max wore
+  the next Max's shirt.
+
+### Ridepods
+
+- A Ridepod is a visitor like any other: `LoadRidepod` follows `SetupMainUnit` and `SetupRobo` (the legs are the character; arm, body, Max,
+  energy pack and hat hang on them). A look carries its four part numbers; four zeros mean on foot. `Checked` allows only parts of
+  the right kind, and only Max has a seat.
+- **The player's own** is a visitor too, slot 7, put where Max is with no delay. Max is not drawn, but goes on walking unseen inside it, so
+  the town's controls, collision, doors and events are untouched. `online::Speed` makes him 1.6 times as fast.
+- Motions: standing, walking and running with the endings for legs or tracks, by what the legs have.
+- In and out with a press of the left stick (in the hub it no longer swaps Max and Monica); indoors the player is on foot.
+- A save without a Ridepod gets the first part of each kind.
+
 ### On the Thor (2026-12-22, Palm Brinks, seven walkers from `server/hub/walker.py`)
 
 - **No outlines on visitors.** With them 7 visitors ran at 17 FPS: each outlined part is drawn to a target of its own and copied back,
@@ -52,3 +67,4 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - Footsteps of visitors are off.
 - An earlier test copied the player's own character (`CCharacter2::Copy`). A copy of an outlined part shares its `COutLineDraw`, so only
   one of the two showed a hat.
+- Eight on screen, four of them in Ridepods: 60 FPS. A Ridepod loads in 35 to 47 ms.

@@ -19,7 +19,16 @@ from urllib.parse import urlsplit
 import hub
 
 STAND, WALK, RUN = 0, 1, 2  # motion numbers (PROTOCOL.md)
-LOOKS = [(1, 91, 123, 129, 263), (0, 0, 113, 119, 260), (0, 0, 111, 117, 258), (1, 91, 124, 130, 264)]
+ON_FOOT = (0, 0, 0, 0)
+LOOKS = [
+    (1, 91, 123, 129, 263, *ON_FOOT),
+    (0, 0, 111, 117, 258, 145, 135, 165, 155),  # the first Ridepod, on legs
+    (0, 0, 113, 119, 260, *ON_FOOT),
+    (0, 0, 112, 118, 259, 148, 137, 167, 156),  # one on tracks
+    (1, 91, 124, 130, 264, *ON_FOOT),
+    (0, 0, 111, 117, 258, 152, 140, 168, 163),
+    (0, 0, 113, 119, 260, *ON_FOOT),
+]
 
 
 class Client:
@@ -84,7 +93,7 @@ async def walk(args, number: int) -> None:
 
     listener = asyncio.create_task(listen())
     x0, y0, z0 = args.at
-    speed = 4.0 * 30  # about the town's running speed, units a second
+    speed = 5.0 * 30 * (1.6 if LOOKS[number % len(LOOKS)][-1] else 1.0)  # the town's running speed, units a second
     angle = 2 * math.pi * number / args.players
     try:
         while not listener.done():

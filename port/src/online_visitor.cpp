@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "actionchara.hpp"
 #include "character.hpp"
@@ -20,6 +22,7 @@
 #include "platform/arena.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
+#include "text/bounded.hpp"
 #include "userdata.hpp"
 
 namespace online {
@@ -39,7 +42,28 @@ std::span<u8> ReadSpace() {
 
 } // namespace
 
+bool Look::Riding() const { return robo[ROBO_PART_LEG] > 0; }
+
 Look Checked(Look look) {
+    if (look.Riding()) {
+        look.chara = USER_CHARA_MAX; // only he has a seat in it
+        constexpr std::array<std::pair<int, int>, 4> kKinds = {
+            {{ROBO_PART_ARM, ITEM_DATA_ROBO_ARM}, {ROBO_PART_BODY, ITEM_DATA_ROBO_BODY}, {ROBO_PART_PACK, ITEM_DATA_ROBO_ENERGY_PACK}, {ROBO_PART_LEG, ITEM_DATA_ROBO_LEG}}
+        };
+        for (const auto &[slot, kind] : kKinds) {
+            auto Fits = [&](int item) {
+                const CDataCommon *common = item > 0 ? GetCommonItemData(item) : nullptr;
+                return common != nullptr && common->type == kind && GetRoboPartInfoData(item) != nullptr;
+            };
+            for (int item = 1; !Fits(look.robo[slot]) && item < 600; item++) {
+                if (Fits(item)) {
+                    look.robo[slot] = item; // the first of its kind
+                }
+            }
+        }
+    } else {
+        std::ranges::fill(look.robo, 0);
+    }
     const bool monica = look.chara == USER_CHARA_MONICA;
     look.chara = monica ? USER_CHARA_MONICA : USER_CHARA_MAX;
     int usual[6] = {};
@@ -62,7 +86,7 @@ Look Checked(Look look) {
 }
 
 Visitor::Visitor(int slot) : slot_(slot) {
-    static const std::array<char, kVisitors> keys{};
+    static const std::array<char, kBodies> keys{};
     memory_.stSetBuffer(nullptr, 0);
     memory_.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&keys[static_cast<std::size_t>(slot)], static_cast<std::size_t>(kQuadwords) * sizeof(u_long128))),
                         kQuadwords);
@@ -102,11 +126,109 @@ bool Visitor::Live() const {
     return loaded_ && std::ranges::all_of(part_, [](const auto &part) { return !part || dc2::character::ResourcesLive(*part); });
 }
 
-// As SetupMainUnit does for a town: the body, clothes and shoes as skins, and what is worn hung on it.
 bool Visitor::Load() {
     const auto start = std::chrono::steady_clock::now();
     Unload();
     gave_up_ = true;
+    mgTexManager.DeleteBlock(kVisitorTextureBlock + slot_);
+    const bool riding = look_.Riding();
+    // Textures are found by name wherever they are, and one Max's have the same names as another's: the names loaded here end
+    // in this visitor's own, as a monster's or a menu character's do.
+    const std::string suffix = std::format("_v{}", slot_);
+    dc2::text::Copy(mgTexManager.name_suffix, dc2::text::View(suffix));
+    const bool ok = !(GetCharaMemAllocPtr(&memory_, stacks_.data(), riding ? USER_CHARA_ROBO : look_.chara, 1) == 0 || !(riding ? LoadRidepod() : LoadPerson()));
+    mgTexManager.name_suffix[0] = 0;
+    if (!ok) {
+        CT_LOG_WARN(Menu, "hub: visitor {} did not load", slot_);
+        Unload();
+        return false;
+    }
+    for (auto &part : part_) {
+        if (part) {
+            part->sound_info.se_volume = 0.0f; // not heard: seven others' footsteps
+        }
+    }
+    loaded_ = true;
+    gave_up_ = false;
+    CT_LOG_INFO(Menu, "hub: visitor {} is character {} in {} {} {} {}, Ridepod {} {} {} {}, loaded in {:.1f} ms", slot_, look_.chara, look_.arm, look_.head,
+                look_.feet, look_.clothes, look_.robo[0], look_.robo[1], look_.robo[2], look_.robo[3],
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    return true;
+}
+
+// As SetupMainUnit and SetupRobo: the legs are the character, and the arm, body, Max, energy pack and his hat hang on them.
+bool Visitor::LoadRidepod() {
+    const auto space = ReadSpace();
+    auto      *data = reinterpret_cast<u_int *>(space.data());
+    char       info[] = "info";
+    const int  block = kVisitorTextureBlock + slot_;
+    auto       Read = [&](std::string path) { return !path.empty() && LoadFile2(path.data(), space, nullptr, LOAD_FILE_READ) != 0; };
+    auto       PartFile = [&](int slot) {
+        const auto name = ItemFileName(look_.robo[slot], 0);
+        return name ? dc2::character::ModelAssetPath("dungeon/robo", *name, true) : std::string();
+    };
+    const int arm_no = GetRoboPartInfoData(look_.robo[ROBO_PART_ARM])->GetOffsetNo();
+    const int body_no = GetRoboPartInfoData(look_.robo[ROBO_PART_BODY])->GetOffsetNo();
+    const int costume = std::clamp(look_.clothes - GetGameDataPt()->GetDataTypeStartListNo(ITEM_DATA_MAX_CLOTHES), 0, 4);
+
+    if (!Read(PartFile(ROBO_PART_LEG))) {
+        return false;
+    }
+    part_[0] = std::make_unique<CActionChara>();
+    CActionChara &legs = *part_[0];
+    legs.Initialize(nullptr);
+    legs.LoadPackNoLine(data, info, &stacks_[0], &stacks_[0], &stacks_[0], block, nullptr);
+    if (legs.GetFrame() == nullptr) {
+        return false;
+    }
+    legs.texture_block = block;
+
+    struct Hung {
+        std::string file;
+        std::string where;
+        int         stack;
+    };
+
+    const std::array<Hung, 5> hung = {
+        {{PartFile(ROBO_PART_ARM), std::format("body{}", arm_no), 1},
+         {PartFile(ROBO_PART_BODY), "spine", 2},
+         {dc2::character::ModelAssetPath("dungeon/robo", std::format("mints{:02}{}.gltf", body_no, static_cast<char>('a' + costume)), false), "joint2", 2},
+         {PartFile(ROBO_PART_PACK), "joint1", 3},
+         {ItemFilePath(look_.head, 0).value_or(""), "hat", 2}}
+    };
+    std::size_t count = 1;
+    for (const Hung &thing : hung) {
+        if (!Read(thing.file)) {
+            CT_LOG_WARN(Menu, "hub: no Ridepod part {}", thing.file);
+            continue;
+        }
+        std::string where = thing.where;
+        auto        part = std::make_unique<CActionChara>();
+        mgCMemory  *stack = &stacks_[static_cast<std::size_t>(thing.stack)];
+        part->Initialize(nullptr);
+        part->LoadPackNoLine(data, info, stack, stack, stack, block, &legs);
+        if (legs.SetRef(part.get(), where.data()) == 0) {
+            CT_LOG_WARN(Menu, "hub: nowhere to hang {}", thing.file);
+            continue;
+        }
+        part_[count++] = std::move(part);
+    }
+    // The arm sits where this body holds it.
+    std::string mount = std::format("arm{}", body_no);
+    char        shoulder[] = "ude";
+    mgCFrame   *arm = legs.SearchObject(shoulder);
+    mgCFrame   *place = legs.SearchObject(mount.data());
+    if (arm != nullptr && place != nullptr) {
+        sceVu0FMATRIX matrix;
+        sceVu0CopyMatrix(matrix, place->trans_matrix);
+        arm->SetTransMatrix(matrix);
+    }
+    legs.chara_type = ACTION_CHARA_ROBO;
+    return true;
+}
+
+// As SetupMainUnit does for a town: the body, clothes and shoes as skins, and what is worn hung on it.
+bool Visitor::LoadPerson() {
     const auto space = ReadSpace();
     auto      *data = reinterpret_cast<u_int *>(space.data());
     char       info[] = "info";
@@ -117,11 +239,8 @@ bool Visitor::Load() {
     };
     auto Item = [&](int item) { return item > 0 && Read(ItemFilePath(item, 0)); };
 
-    mgTexManager.DeleteBlock(block);
     const auto model = MainCharaModelName(look_.chara, 1);
-    if (GetCharaMemAllocPtr(&memory_, stacks_.data(), look_.chara, 1) == 0 || !model ||
-        !Read(dc2::character::ModelAssetPath("chara", *model, false))) {
-        CT_LOG_WARN(Menu, "hub: character {} did not load", look_.chara);
+    if (!model || !Read(dc2::character::ModelAssetPath("chara", *model, false))) {
         return false;
     }
     part_[0] = std::make_unique<CActionChara>();
@@ -131,7 +250,6 @@ bool Visitor::Load() {
     // each. Seven of those took the Thor from 60 frames a second to 17.
     body.LoadPackNoLine(data, info, stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
     if (body.GetFrame() == nullptr) {
-        CT_LOG_WARN(Menu, "hub: character {} has no body", look_.chara);
         return false;
     }
     body.texture_block = block;
@@ -161,17 +279,25 @@ bool Visitor::Load() {
     Wear(look_.head, stacks_[4], monica ? "ac" : "hat");
     body.move_type = ACTION_MOVE_HUMAN;
     body.chara_type = monica ? ACTION_CHARA_MONICA : ACTION_CHARA_MAX;
-    // Not heard: seven others' footsteps, from bodies that are not the player's.
-    for (auto &part : part_) {
-        if (part) {
-            part->sound_info.se_volume = 0.0f;
-        }
-    }
-    loaded_ = true;
-    gave_up_ = false;
-    CT_LOG_INFO(Menu, "hub: visitor {} is character {} in {} {} {} {}, loaded in {:.1f} ms", slot_, look_.chara, look_.arm, look_.head, look_.feet, look_.clothes,
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     return true;
+}
+
+// Plays a motion of the town's on whatever this is. A Ridepod has its own names for three of them, by what it stands on.
+void Visitor::Play(int motion, int flags) {
+    if (motion == motion_ || motion < 0 || motion >= static_cast<int>(kMotions.size())) {
+        return;
+    }
+    motion_ = motion;
+    CActionChara &body = *part_[0];
+    if (!look_.Riding()) {
+        std::string name = kMotions[static_cast<std::size_t>(motion)];
+        body.CCharacter2::SetMotion(name.data(), flags);
+        return;
+    }
+    const int   base = motion == 1 ? 1 : (motion == 2 || motion == 5 ? 2 : 0);
+    std::string legs = std::string(kMotions[static_cast<std::size_t>(base)]) + "-\x91\xAB";                                   // on legs
+    std::string tracks = std::string(kMotions[static_cast<std::size_t>(base)]) + "-\x83\x4C\x83\x83\x83\x5E\x83\x73\x83\x89"; // on tracks
+    body.SetMotion(body.GetKeyListPtr(legs.data(), nullptr) != nullptr ? legs.data() : tracks.data(), 0, 1);
 }
 
 void Visitor::Step(CScene *scene, double now) {
@@ -209,16 +335,24 @@ void Visitor::Step(CScene *scene, double now) {
             move.turn += std::remainder(to.move.turn - from.move.turn, kTurn) * t;
         }
     }
+    Place(scene, move);
+}
+
+void Visitor::Place(CScene *scene, const Move &move) {
+    shown_ = false;
+    if (!loaded_) {
+        return;
+    }
+    if (!Live()) {
+        Unload();
+        return;
+    }
     CActionChara &body = *part_[0];
     float         position[4] = {move.position[0], move.position[1], move.position[2], 1.0f};
     float         rotation[4] = {0.0f, move.turn, 0.0f, 0.0f};
     body.SetPosition(position);
     body.SetRotation(rotation);
-    if (move.motion != motion_ && move.motion >= 0 && move.motion < static_cast<int>(kMotions.size())) {
-        std::string name = kMotions[static_cast<std::size_t>(move.motion)];
-        body.CCharacter2::SetMotion(name.data(), move.flags & (CHARA_MOTION_RESTART | CHARA_MOTION_HOLD));
-        motion_ = move.motion;
-    }
+    Play(move.motion, move.flags & (CHARA_MOTION_RESTART | CHARA_MOTION_HOLD));
     float feet[4];
     if (body.GetEntryObjectPos(1, feet) != 0) {
         body.SetFloor(feet[1]);

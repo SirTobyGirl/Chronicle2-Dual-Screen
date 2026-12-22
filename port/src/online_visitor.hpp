@@ -15,16 +15,19 @@ class CScene;
 
 namespace online {
 
-inline constexpr int kVisitors = 7; // everyone else in a plaza of eight
+inline constexpr int kVisitors = 7;           // everyone else in a plaza of eight
+inline constexpr int kBodies = kVisitors + 1; // and the player's own Ridepod
 
 // Each visitor's pictures have a texture block of their own, beyond the 221 blocks and 350 textures of retail's town table.
 inline constexpr int kVisitorTextureBlock = 221;
-inline constexpr int kVisitorTextures = 24 * kVisitors;
+inline constexpr int kVisitorTextures = 24 * kBodies;
 
 // Who someone is and what a town shows them wearing.
 struct Look {
     int  chara = 0;                                // USER_CHARA_MAX or USER_CHARA_MONICA
     int  arm = 0, head = 0, feet = 0, clothes = 0; // item numbers
+    int  robo[4] = {};                             // the Ridepod they are in, by ROBO_PART_SLOT; no legs, no Ridepod
+    bool Riding() const;
     bool operator==(const Look &) const = default;
 };
 
@@ -74,7 +77,15 @@ public:
     bool WantsLoad() const { return !loaded_ && !gave_up_; }
 
     bool Load();
+
+    bool Loaded() const { return loaded_; }
+
     void Step(CScene *scene, double now);
+    // Puts the character straight where someone is: the player's own Ridepod, which nothing delays.
+    void Place(CScene *scene, const Move &move);
+
+    void Hide() { shown_ = false; }
+
     void DrawShadow();
     void Draw(CScene *scene);
 
@@ -93,9 +104,12 @@ private:
     std::deque<Heard>                            heard_;
     mgCMemory                                    memory_;
     std::array<mgCMemory, CHARA_MEM_STACK_NUM>   stacks_;
-    std::array<std::unique_ptr<CActionChara>, 3> part_; // the body and what it wears
+    std::array<std::unique_ptr<CActionChara>, 6> part_; // the body and what it wears; or the Ridepod's legs and all on them
 
     bool Live() const;
+    bool LoadPerson();
+    bool LoadRidepod();
+    void Play(int motion, int flags);
 };
 
 } // namespace online
