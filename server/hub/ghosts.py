@@ -13,6 +13,8 @@ LONGEST = 180.0  # seconds of one walk
 PAUSE = 2.0  # a longer stand becomes this
 SHORTEST = 20.0  # seconds, and
 NEAREST = 400.0  # units walked: less is not worth showing
+NEAR = 400.0  # units: a walk that comes this close to a player is seen
+AHEAD = 8.0  # seconds before that it begins
 STEP_JUMP = 200.0  # further between two moves is a door or a trick, not walking
 MAGIC = b"PBG2"
 HEAD = struct.Struct("<4s4s2s18sH")  # magic, number, name, look, steps
@@ -24,6 +26,17 @@ class Walk:
     def __init__(self, number: bytes, name: bytes, look: bytes, steps: list[tuple[float, bytes]]):
         self.number, self.name, self.look = number, name, look
         self.steps = steps  # when, in seconds from the start, and the move
+        self.places = [(at, *PLACE.unpack_from(move)) for at, move in steps[::5]]
+
+    def passes(self, map_no: int, x: float, z: float) -> float | None:
+        """When to begin so as to come by this place soon, from some way off; None when it never does."""
+        latest = self.steps[-1][0] - SHORTEST
+        for at, there, a, _, c in self.places:
+            if at > latest:
+                break
+            if there == map_no and (a - x) ** 2 + (c - z) ** 2 < NEAR**2:
+                return max(at - AHEAD, 0.0)
+        return None
 
     def pack(self) -> bytes:
         out, last = [HEAD.pack(MAGIC, self.number, self.name, self.look, len(self.steps))], 0
@@ -119,7 +132,13 @@ class Shelf:
         while len(self.walks) > self.keep:
             self.drop(self.walks[0])
 
-    def pick(self, never: set[bytes], rather_not: set[bytes]) -> Walk | None:
+    def pick(self, never: set[bytes], rather_not: set[bytes], beside: list[tuple[int, float, float]] = ()) -> tuple[Walk, float] | None:
+        """A walk and where in it to begin. Most come by one of these places: a town is large, and seems empty with everyone elsewhere."""
         allowed = [w for w in self.walks if w.number not in never]
         fresh = [w for w in allowed if w.number not in rather_not]
-        return random.choice(fresh or allowed) if allowed else None
+        if beside and random.random() < 0.75:
+            place = random.choice(beside)
+            for walks in (fresh, allowed):
+                if near := [(w, at) for w in walks if (at := w.passes(*place)) is not None]:
+                    return random.choice(near)
+        return (random.choice(fresh or allowed), 0.0) if allowed else None

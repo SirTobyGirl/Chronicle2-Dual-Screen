@@ -239,8 +239,10 @@ class Plaza:
             here = {g.walk.number for g in self.ghosts.values()}
             known = self.known()
             twice = {w.number for w in shelf.walks if w.name in known}
-            if walk := shelf.pick(here | mine | twice, set(self.shown)):
-                ghost = Ghost(next(n for n in range(CAPACITY - 1, -1, -1) if n not in self.ghosts and n not in self.players), walk, now)
+            beside = [(m[0], m[1], m[3]) for p in self.players.values() if p.move and (m := MOVE.unpack(p.move))]
+            if found := shelf.pick(here | mine | twice, set(self.shown), beside):
+                walk, begin = found
+                ghost = Ghost(next(n for n in range(CAPACITY - 1, -1, -1) if n not in self.ghosts and n not in self.players), walk, now - begin)
                 self.ghosts[ghost.id] = ghost
                 self.shown.append(walk.number)
                 self.tell(ghost.card())

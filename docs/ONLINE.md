@@ -86,6 +86,12 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   and clothes. `HUB_TAKES` keeps the whole of a visit, up to an hour, of someone with a name of their own only; nobody else's. Such ghosts are
   not of players, so do not say anywhere that every ghost is one.
 
+  2026-12-22: 24 in Palm Brinks from 14 minutes of the user's.
+- Three in four ghosts are picked to come within 400 units of a player, and begin eight seconds before that (`Walk.passes`). At random none came past the
+  entrance in two minutes: the town is large and half the walks are in houses.
+- **Open:** the Pixel's game aborted at 14:04 that day, four seconds after a PS5 controller connected again: `art::Runtime::Abort` from
+  `ibinderForJavaObject` on the game's thread, Android's own reason lost. Seen once. Next time take `adb logcat` at once.
+
 ### Fishing
 
 - Whoever fishes in a town is seen fishing: 21 motions from 16 on (`kFishing`), which Max has from `chara/c01_fishing.gltf`, loaded beside a visitor's own the

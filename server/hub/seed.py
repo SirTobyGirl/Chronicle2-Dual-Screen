@@ -18,7 +18,7 @@ from pathlib import Path
 import hub
 from ghosts import NEAREST, PLACE, SHORTEST, STEP_JUMP, Walk
 
-LENGTH = 50.0, 130.0  # seconds of one ghost
+LENGTH = 45.0, 80.0  # seconds of one ghost
 FISHING = 16  # the first of the motions that only Max has
 MAX = (0, (0,), (111, 112, 113), (117, 118, 119), (258, 259, 260))
 MONICA = (1, (91,), (123, 124), (129, 130), (263, 264))

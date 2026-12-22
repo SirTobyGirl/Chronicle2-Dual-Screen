@@ -40,7 +40,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 
 **Ghosts** (`ghosts.py`): a player's walk is recorded while they are here and kept when they leave, with the look and the made-up name
 but nothing of whose it was: at least 20 seconds and 400 units, at most three minutes, with stands cut to two seconds. Ghosts have
-all the places of a plaza that players leave empty, each sent as a join of a ghost, states and a leave; one goes when a player needs the place. The welcome's walk
+all the places of a plaza that players leave empty, each sent as a join of a ghost, states and a leave; one goes when a player needs the place. Most are walks that pass near a player, begun a little before that. The welcome's walk
 number is the new recording's. The game keeps its last 30 and says them as Mine, so that nobody meets their own ghost. Each player has
 one walk a town: a new one takes the place of those the game said were Mine, and of any with the same name of someone's own; one too short
 to keep leaves the last. The newest 50 of each town are

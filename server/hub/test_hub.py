@@ -229,6 +229,21 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             shelf.add(walk, set(), {walk.name})
         self.assertEqual([w.number for w in shelf.walks], [b"else", b"new1", b"own2"])
 
+    async def test_most_ghosts_come_by_a_player(self):
+        steps = [(i / 10, hub.MOVE.pack(10, i * 8.0, 0.0, 0.0, 0, 2, 0)) for i in range(1000)]  # in a line, 80 units a second
+        walk = ghosts.Walk(b"line", b"\0\0", hub.LOOK.pack(*LOOKS[0]), steps)
+        self.assertAlmostEqual(walk.passes(10, 4000.0, 0.0), 37.5, delta=1.0)  # 400 short of it at 45 seconds, 8 before that
+        self.assertEqual(walk.passes(10, 100.0, 0.0), 0.0)
+        self.assertIsNone(walk.passes(10, 4000.0, 900.0))
+        self.assertIsNone(walk.passes(11, 4000.0, 0.0))
+        self.assertIsNone(walk.passes(10, 8000.0, 0.0))  # too near its end
+        shelf = hub.Shelf()
+        shelf.add(walk)
+        shelf.add(self.a_walk(b"else"))
+        found = [shelf.pick(set(), set(), [(10, 4000.0, 0.0)]) for _ in range(300)]
+        self.assertGreater(sum(w is walk and at > 30 for w, at in found), 180)
+        self.assertGreater(sum(w is not walk for w, _ in found), 10)
+
     async def test_first_ghosts_from_one_long_take(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         rides = (0, 0, 111, 117, 258, 145, 135, 165, 155, 0)
