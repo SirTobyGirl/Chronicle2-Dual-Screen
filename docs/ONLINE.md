@@ -18,7 +18,7 @@ It replaces a hub beside the story, planned earlier the same day. In their own g
 ### Order
 
 1. **The title option, and the connection only in Palm Brinks** (done, below).
-2. **Chat:** the set phrases on the bottom screen, which already work, under that name.
+2. **Chat:** the set phrases on the bottom screen, and names that keep clear of each other (done, below).
 3. **Ghosts:** the look first, then recording and playing.
 4. **Story saves:** cutscenes, doors, shops, changing characters, losing Wi-Fi.
 5. **The user's server**, then a second real player.
@@ -58,7 +58,7 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   dungeon or the title. Palm Brinks is five joined maps, 10 to 14 (`InPalmBrinks`): people in different ones see each other.
 - While a menu is open the town does not read. Of the messages that wait, old positions are dropped first, never who came or went.
 - When the game has not run for 30 seconds (the Thor sleeps) the connection closes, and opens again when it runs.
-- The bottom screen has the online buttons only while in a plaza. The player's outline is left out only while others are there.
+- The bottom screen has the online buttons only while in a plaza. 
 - On the Thor (2026-12-22): off, nothing connects. On: joined, changed to Monica, a menu for 80 seconds, slept 50 seconds (left and came
   back), Palm Brinks to Sindain and back, then a dungeon; the hub absent, up, down and up again. All as meant, by a temporary probe in
   `editloop.cpp` that called the game's own travel code. The first dungeon floor is 44 FPS with online on or off.
@@ -87,17 +87,17 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - They are drawn as triangles: the renderer takes a quad across the edge of the original 4:3 picture for part of a fade and carries it on
   to the wide screen's edge (`FrameFlanks`), which smeared letters.
 - An emote's gesture (talking, or shaking the head) takes the place of standing for two seconds; walking or riding shows the words only.
-- Bottom screen, in the hub: the bar's three item buttons, no use in a town, are Emotes, Ridepod, and how many are here.
+- Labels keep off each other (`Arrange`): the nearest first, others lifted above; a name that would go more than two lines up is left out, what
+  is said never is. The lift is eased, so names do not jump. Names show within 550 units.
+- Bottom screen, in a plaza: the bar's three item buttons, no use in a town, make way for **Chat** (two buttons wide) and how many are here.
 
 ### On the Thor (2026-12-22, Palm Brinks, seven walkers from `server/hub/walker.py`)
 
-- **No outlines on visitors.** With them 7 visitors ran at 17 FPS: each outlined part is drawn to a target of its own and copied back,
-  and a tiled GPU pays for every switch. With `LoadPackNoLine` it is 60 FPS; stepping and drawing them takes the CPU 2.3 ms a tick.
+- **Outlines:** the player and the nearest visitor within 160 units (`kLined`). Each outlined visitor costs the Thor's own driver about a
+  millisecond a picture, so all seven ran at 46 FPS, two at 57. Before outlines were bounded on that driver (docs/ANDROID_THOR.md) seven
+  ran at 17, and the player's own alone made one start in four 42 FPS.
 - A visitor loads in 43 to 84 ms on the game thread, once: two or three dropped frames when someone arrives.
 - Footsteps of visitors are off.
 - An earlier test copied the player's own character (`CCharacter2::Copy`). A copy of an outlined part shares its `COutLineDraw`, so only
   one of the two showed a hat.
-- **No outline on the player either** (`online::PlainPlayer`). The outlines are eight passes over the whole picture. In 4 starts of 15 the
-  same work took the GPU 18.6 ms a picture instead of 11.7, for as long as the game ran: 42 FPS. Why the driver does so is not known. Nine
-  starts of the plain town without the hub did not show it. Without the outline 10 starts of 10 settled at 9 ms.
 - Eight on screen, four of them in Ridepods: 60 FPS. A Ridepod loads in 35 to 47 ms.

@@ -1607,7 +1607,6 @@ void EditDrawChara(CScene *scene) {
     int slot = {};
 
     if (!online::Riding()) {
-        const online::PlainPlayer plain(scene);
         scene->DrawChara(scene->player_chara, 0);
     }
 

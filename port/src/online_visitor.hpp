@@ -98,6 +98,8 @@ public:
 
     bool Shown() const { return shown_; }
 
+    // Squared, from a point in the world; only while shown.
+    float Away(const float from[4]) const;
     // Just over the head, in the world.
     void Top(float out[4]) const;
 
@@ -106,7 +108,8 @@ public:
     double      emote_until = 0.0;
 
     void DrawShadow();
-    void Draw(CScene *scene);
+    // lined: with the game's dark line round them.
+    void Draw(CScene *scene, bool lined);
 
 private:
     struct Heard {

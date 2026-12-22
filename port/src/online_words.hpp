@@ -94,7 +94,7 @@ inline constexpr std::array<Emote, 12> kEmotes = {
      {"HA HA", kTalking},
      {"SORRY", kNoNo},
      {"NICE ONE", kTalking},
-     {"LET'S RIDE", kTalking},
+     {"NICE OUTFIT", kTalking},
      {"BYE", kTalking}}
 };
 

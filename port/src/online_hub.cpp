@@ -56,6 +56,9 @@ constexpr int    kSendTicks = 3;      // the town runs 30 ticks a second
 constexpr double kStillSeconds = 5.0; // someone who stands still says so this often
 constexpr double kEmoteSeconds = 4.0;
 constexpr double kGestureSeconds = 2.0;
+constexpr float  kNameWithin = 550.0f;
+constexpr int    kLined = 1; // how many visitors have the game's dark line, and how near
+constexpr float  kLinedWithin = 160.0f;
 constexpr int    kLoadTicks = 20; // between two visitors' loads: each stops the game for a moment
 
 struct Hub {
@@ -365,7 +368,7 @@ void DrawLabels(CScene *scene) {
         Label label{.words = Words(visitor->emote, visitor->emote_until), .key = 0x4855420000ULL + (slot * 2)};
         visitor->Top(label.top);
         const float away = std::hypot(label.top[0] - player->position[0], label.top[1] - player->position[1], label.top[2] - player->position[2]);
-        if (away < 700.0f) {
+        if (away < kNameWithin) {
             label.name = visitor->name;
         }
         labels.push_back(std::move(label));
@@ -378,7 +381,7 @@ void DrawLabels(CScene *scene) {
         });
     }
     std::erase_if(labels, [](Label &label) { return (label.name.empty() && label.words.empty()) || !Place(label); });
-    std::ranges::sort(labels, {}, &Label::depth); // the nearest last, over the others
+    Arrange(labels);
     for (const Label &label : labels) {
         DrawLabel(label);
     }
@@ -449,23 +452,6 @@ void Gesture(CScene *scene) {
     player->SetStep(player->next_key->step);
 }
 
-PlainPlayer::PlainPlayer(CScene *scene) {
-    if (scene == nullptr || std::ranges::none_of(g_hub.slot, [](const auto &visitor) { return visitor != nullptr; })) {
-        return;
-    }
-    for (auto *part = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara)); part != nullptr; part = part->next) {
-        for (COutLineDraw *line = part->outline; line != nullptr; line = line->next) {
-            widths_.emplace_back(line, std::exchange(line->width, 0.0f)); // no width: the part goes straight to the screen
-        }
-    }
-}
-
-PlainPlayer::~PlainPlayer() {
-    for (const auto &[line, width] : widths_) {
-        line->width = width;
-    }
-}
-
 void Step(CScene *scene) {
     if (scene == nullptr || !InPalmBrinks(scene->GetNowMapNo()) || !Enabled()) {
         return;
@@ -517,13 +503,20 @@ void DrawShadows(CScene *scene) {
 
 void Draw(CScene *scene) {
     if (Showing(scene)) {
+        // The dark line only round the nearest: each lined character costs the GPU a millisecond, and from afar it hardly shows.
+        const auto                              *player = scene->GetCharacter(scene->player_chara);
+        std::vector<std::pair<float, Visitor *>> shown;
         for (auto &visitor : g_hub.slot) {
-            if (visitor) {
-                visitor->Draw(scene);
+            if (visitor && visitor->Shown()) {
+                shown.emplace_back(player != nullptr ? visitor->Away(player->position) : 0.0f, visitor.get());
             }
         }
+        std::ranges::sort(shown);
+        for (std::size_t i = 0; i < shown.size(); i++) {
+            shown[i].second->Draw(scene, std::cmp_less(i, kLined) && shown[i].first < kLinedWithin * kLinedWithin);
+        }
         if (g_hub.ridepod) {
-            g_hub.ridepod->Draw(scene);
+            g_hub.ridepod->Draw(scene, false);
         }
     }
 }

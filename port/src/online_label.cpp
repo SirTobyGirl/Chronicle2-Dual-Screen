@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <string_view>
 #include <vector>
 
@@ -96,6 +97,37 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
     }
 }
 
+// Where a label's two lines go before it is lifted.
+struct Layout {
+    int small = 0, large = 0;
+    int left = 0, top = 0, right = 0, bottom = 0; // round both lines
+    int name_left = 0, name_top = 0, words_left = 0;
+};
+
+Layout LayoutOf(const Label &label) {
+    const gfx::LogicalMapping world = gfx::GetPresentationMapping(false);
+    Layout                    out;
+    out.small = OverlayPixelSize(world);
+    out.large = 2 * out.small;
+    const int  line = kFontHeight + (2 * kSpace);
+    const int  wide = static_cast<int>(world.pixel_width);
+    const int  middle = static_cast<int>(std::lround(label.x));
+    const auto Left = [&](int width) { return std::max(kEdge, std::min(middle - (width / 2), wide - width - kEdge)); };
+    const int  name_width = label.name.empty() ? 0 : Width(label.name) * out.small;
+    const int  words_width = label.words.empty() ? 0 : Width(label.words) * out.large;
+    const int  words_height = label.words.empty() ? 0 : line * out.large;
+    const int  height = words_height + (label.name.empty() ? 0 : line * out.small);
+    out.name_left = Left(name_width);
+    out.words_left = Left(words_width);
+    // Both stand on the point, pushed down together where the top of the screen is in the way.
+    out.top = std::max(kEdge, static_cast<int>(std::lround(label.y)) - height);
+    out.name_top = out.top + words_height;
+    out.bottom = out.top + height;
+    out.left = Left(std::max(name_width, words_width));
+    out.right = out.left + std::max(name_width, words_width);
+    return out;
+}
+
 } // namespace
 
 bool Place(Label &label) {
@@ -111,29 +143,63 @@ bool Place(Label &label) {
            label.y <= static_cast<float>(world.pixel_height);
 }
 
+void Arrange(std::vector<Label> &labels) {
+    static std::map<uint64_t, float> lifts; // eased, so that nobody's name jumps as others pass
+    std::map<uint64_t, float>        next;
+    std::vector<Layout>              taken;
+    std::vector<Label>               kept;
+    std::ranges::sort(labels, std::ranges::greater{}, &Label::depth);
+    for (Label &label : labels) {
+        const auto Lift = [&](const Layout &at) {
+            int lift = 0;
+            for (bool moved = true; moved;) {
+                moved = false;
+                for (const Layout &other : taken) {
+                    if (at.left < other.right && other.left < at.right && at.top - lift < other.bottom && other.top < at.bottom - lift) {
+                        lift = at.bottom - other.top + 1;
+                        moved = true;
+                    }
+                }
+            }
+            return lift;
+        };
+        Layout at = LayoutOf(label);
+        int    lift = Lift(at);
+        // What is said goes as far up as it must; a name alone stays by its owner or is left out.
+        const int name_room = 2 * (kFontHeight + (2 * kSpace)) * at.small;
+        if (lift > name_room || at.top - lift < kEdge) {
+            if (label.words.empty()) {
+                continue;
+            }
+            label.name.clear();
+            at = LayoutOf(label);
+            lift = std::min(Lift(at), at.top - kEdge);
+        }
+        const auto before = lifts.find(label.key);
+        label.lift = before != lifts.end() ? before->second + ((static_cast<float>(lift) - before->second) * 0.3f) : static_cast<float>(lift);
+        next[label.key] = label.lift;
+        at.top -= lift;
+        at.bottom -= lift;
+        taken.push_back(at);
+        kept.push_back(std::move(label));
+    }
+    lifts = std::move(next);
+    std::ranges::reverse(kept);
+    labels = std::move(kept);
+}
+
 void DrawLabel(const Label &label) {
-    const gfx::LogicalMapping world = gfx::GetPresentationMapping(false);
     const gfx::LogicalMapping ui = gfx::GetPresentationMapping(true);
     if (ui.scale_x <= 0.0f || ui.scale_y <= 0.0f) {
         return;
     }
-    const int  small = OverlayPixelSize(world);
-    const int  large = 2 * small;
-    const int  line = kFontHeight + (2 * kSpace);
-    const int  wide = static_cast<int>(world.pixel_width);
-    const auto Left = [&](std::string_view text, int pixel) {
-        const int width = Width(text) * pixel;
-        return std::max(kEdge, std::min(static_cast<int>(std::lround(label.x)) - (width / 2), wide - width - kEdge));
-    };
-    const int name_height = label.name.empty() ? 0 : line * small;
-    const int words_height = label.words.empty() ? 0 : line * large;
-    // Both stand on the point, pushed down together where the top of the screen is in the way.
-    const int y = std::max(kEdge, static_cast<int>(std::lround(label.y)) - name_height - words_height);
+    const Layout at = LayoutOf(label);
+    const int    lift = static_cast<int>(std::lround(label.lift));
     if (!label.words.empty()) {
-        Line(label.words, ui, large, Left(label.words, large), y, label.key + 1);
+        Line(label.words, ui, at.large, at.words_left, at.top - lift, label.key + 1);
     }
     if (!label.name.empty()) {
-        Line(label.name, ui, small, Left(label.name, small), y + words_height, label.key);
+        Line(label.name, ui, at.small, at.name_left, at.name_top - lift, label.key);
     }
 }
 

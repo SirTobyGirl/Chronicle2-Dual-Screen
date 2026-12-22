@@ -246,9 +246,7 @@ bool Visitor::LoadPerson() {
     part_[0] = std::make_unique<CActionChara>();
     CActionChara &body = *part_[0];
     body.Initialize(nullptr);
-    // Without the dark line round them: the game draws each lined character apart and copies them back, two or three times
-    // each. Seven of those took the Thor from 60 frames a second to 17.
-    body.LoadPackNoLine(data, info, stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
+    body.LoadPack(data, info, stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
     if (body.GetFrame() == nullptr) {
         return false;
     }
@@ -267,7 +265,7 @@ bool Visitor::LoadPerson() {
         std::string place = where;
         auto        part = std::make_unique<CActionChara>();
         part->Initialize(nullptr);
-        part->LoadPackNoLine(data, info, &stack, &stack, &stack, block, &body);
+        part->LoadPack(data, info, &stack, &stack, &stack, block, &body);
         if (body.SetRef(part.get(), place.data()) != 0) {
             part_[count++] = std::move(part);
         }
@@ -362,6 +360,14 @@ void Visitor::Place(CScene *scene, const Move &move) {
     shown_ = true;
 }
 
+float Visitor::Away(const float from[4]) const {
+    float away = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        away += (part_[0]->position[i] - from[i]) * (part_[0]->position[i] - from[i]);
+    }
+    return away;
+}
+
 void Visitor::Top(float out[4]) const {
     std::copy_n(part_[0]->position, 3, out);
     out[1] += HeadHeight(look_.Riding());
@@ -386,7 +392,7 @@ void Visitor::DrawShadow() {
 }
 
 // As CScene::DrawChara for a character the scene holds.
-void Visitor::Draw(CScene *scene) {
+void Visitor::Draw(CScene *scene, bool lined) {
     if (!shown_) {
         return;
     }
@@ -408,7 +414,16 @@ void Visitor::Draw(CScene *scene) {
         lights += maps[i]->GetCharaLight(&body, &points[lights], 2 - lights, 0);
     }
     mgTexManager.ReloadTexture(kVisitorTextureBlock + slot_, static_cast<sceVif1Packet *>(nullptr));
+    std::vector<std::pair<COutLineDraw *, float>> widths;
+    for (const auto &part : part_) {
+        for (COutLineDraw *line = part && !lined ? part->outline : nullptr; line != nullptr; line = line->next) {
+            widths.emplace_back(line, std::exchange(line->width, 0.0f)); // no width: the part goes straight to the screen
+        }
+    }
     body.DrawDirect();
+    for (const auto &[line, width] : widths) {
+        line->width = width;
+    }
     mgActiveLighting(lighting, 0);
 }
 

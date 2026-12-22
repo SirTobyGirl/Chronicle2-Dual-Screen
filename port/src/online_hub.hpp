@@ -3,10 +3,7 @@
 // Other players in Palm Brinks (docs/ONLINE.md), from server/hub, drawn in the town of the player's own game. The title menu
 // turns it on and off. The address is the build's own; a file online-hub-test in the run directory gives another.
 #include <string>
-#include <utility>
-#include <vector>
 
-class COutLineDraw;
 class CScene;
 
 namespace online {
@@ -27,19 +24,6 @@ void TownStarts();
 
 // Before the town steps the player's character: an emote's gesture takes the place of standing.
 void Gesture(CScene *scene);
-
-// While it lives, the player's character is, when others are in town, drawn without its outline, as the visitors are. Its outlines take eight
-// passes over the whole picture, which about one start in four the Thor's driver does at four times their usual cost: 42 FPS.
-class PlainPlayer {
-public:
-    explicit PlainPlayer(CScene *scene);
-    ~PlainPlayer();
-    PlainPlayer(const PlainPlayer &) = delete;
-    PlainPlayer &operator=(const PlainPlayer &) = delete;
-
-private:
-    std::vector<std::pair<COutLineDraw *, float>> widths_;
-};
 
 // Where the town steps and draws its own characters.
 void Step(CScene *scene);
