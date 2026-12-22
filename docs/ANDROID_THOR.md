@@ -926,3 +926,15 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   ticked default does not carry over), the message says what is not in it, and **See what's sent** lists the files and opens each one.
   They are the same bytes that `pack` zips, collected before the prompt shows.
 - `keepCopy` keeps the last ten sent zips in `files/sent_reports/<code>.zip`. **Always send** is offered only after a report has gone.
+
+## Java calls from a PS2 thread's stack (2026-12-22)
+
+- **Reports:** 49PXU and 5WVXQ (players, build 1341) and XRREN (the user's Thor) have the same trace: `abort` from `art::JavaVMExt::JniAbort`, `CheckInstance`,
+  under `android_os_Parcel_writeInterfaceToken` (`libandroid_runtime.so+0x163f5f`), with `sp` in a heap block (`0xb4...`).
+- **Cause:** Kazarov runs PS2 threads as fibers whose stacks come from `malloc`. A debuggable app has CheckJNI on, and it takes an object passed from a
+  stack that is not the OS thread's for an invalid one. So any SDL call that reaches a Java system service aborts there. Not proven by a reproduction yet.
+- **Triggers:** the first rumble of a pad that has it (the controller thread; in both players' logs the `rumble: pad` line is the last), and by inference the battery
+  text of TOP SCREEN INFO, read once a second, when a loading screen presents (XRREN). The user's pad says `rumble no`.
+- **Fix:** `KzRunOnMainStack` (`patches/kazarov-main-stack.patch`) runs such work below the suspended main thread's frames. Used by `ClockPump`, the controller
+  thread's step, the battery read and the two polls in `present.cpp`. New host code that can run on a PS2 thread and reaches Java must use it too.
+- **Checked:** a standalone program on the Thor, 100,000 switches from a worker, always on the OS stack, nothing overwritten. Not yet: the game itself.

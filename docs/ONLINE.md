@@ -89,8 +89,8 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   2026-12-22: 24 in Palm Brinks from 14 minutes of the user's.
 - Three in four ghosts are picked to come within 400 units of a player, and begin eight seconds before that (`Walk.passes`). At random none came past the
   entrance in two minutes: the town is large and half the walks are in houses.
-- **Open:** the Pixel's game aborted at 14:04 that day, four seconds after a PS5 controller connected again: `art::Runtime::Abort` from
-  `ibinderForJavaObject` on the game's thread, Android's own reason lost. Seen once. Next time take `adb logcat` at once.
+- The Pixel's abort at 14:04 that day, after a PS5 controller connected again, is probably the Java call from a worker's stack: see
+  "Java calls from a PS2 thread's stack" in ANDROID_THOR.md.
 
 ### The flairs, from the real prompts (2026-12-22, on the Thor)
 

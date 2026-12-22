@@ -29,6 +29,7 @@
 #include "present_timing.hpp"
 #include "profile.hpp"
 #include "render/renderer.hpp"
+#include "sce/threads.hpp"
 
 namespace {
 
@@ -405,12 +406,21 @@ gfx::DisplayListRef RecordHostOverlay(bool fps) {
     return gfx::EndRecording();
 }
 
+// A loading screen presents from a PS2 thread's stack, and polling asks Java on Android.
+static void PollHost() {
+    KzRunOnMainStack(
+        [](void *) {
+            if (!WindowPollEvents()) {
+                std::exit(kExitOk);
+            }
+            InputPoll();
+        },
+        nullptr);
+}
+
 const gfx::DisplayList *DisplayOverlayList() {
     if (PresentMouseActive() && !ClockUnbounded()) {
-        if (!WindowPollEvents()) {
-            std::exit(kExitOk);
-        }
-        InputPoll();
+        PollHost();
     }
     MouseSetPointerCursor(MenuMousePointerVisible());
     if (!overlay.on && !MenuMousePointerVisible()) {
@@ -517,10 +527,7 @@ bool PresentCanonicalFrame() {
 // pointer and the fixed-camera look move with the display frames rather than once a tick.
 void RepublishMouse() {
     CT_PROFILE_ZONE("Republish mouse");
-    if (!WindowPollEvents()) {
-        std::exit(kExitOk);
-    }
-    InputPoll();
+    PollHost();
     const bool pointer = MenuMousePointerVisible();
     MouseSetPointerCursor(pointer);
     gfx::DisplayListRef overlay_list;

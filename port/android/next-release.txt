@@ -1,0 +1,2 @@
+- Fixed a crash when the controller first vibrated, for example at the start of a boss fight.
+- Fixed a crash that could happen with the battery shown on the top screen.

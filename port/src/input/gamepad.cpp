@@ -27,6 +27,7 @@
 #include "pad_rumble.hpp"
 #include "platform/input.hpp"
 #include "platform/paths.hpp"
+#include "sce/threads.hpp"
 #include "test_hooks.hpp"
 
 namespace {
@@ -526,7 +527,8 @@ namespace {
         }
 
         if (elapsed > 0 && captured_pad != nullptr) {
-            captured_pad->Step(elapsed);
+            // Rumble reaches Java on Android, which must not be called from this thread's own stack.
+            KzRunOnMainStack([](void *frames) { captured_pad->Step(*static_cast<int *>(frames)); }, &elapsed);
         }
 
         SwitchGamePadThread();

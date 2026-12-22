@@ -1,0 +1,129 @@
+diff -ru a/include/sce/threads.hpp b/include/sce/threads.hpp
+--- a/include/sce/threads.hpp
++++ b/include/sce/threads.hpp
+@@ -5,3 +5,9 @@
+ // Sets the main thread's priority, the one the game's main loop runs on. The game's threads are created at its
+ // priority, so it must be set before the game starts. Default 1.
+ void KzThreadsSetMainPriority(int priority);
++
++// Runs work(argument) on the main thread's own stack, whichever PS2 thread calls, and returns when it is done. For
++// host code that may reach Java on Android: a PS2 thread's stack is a heap block, and Android's runtime aborts
++// when a Java object is passed from a stack that is not the OS thread's. The work must not switch threads. Elsewhere,
++// and on the main thread, it is a plain call.
++void KzRunOnMainStack(void (*work)(void *), void *argument);
+diff -ru a/src/cpp/platform/clock.cpp b/src/cpp/platform/clock.cpp
+--- a/src/cpp/platform/clock.cpp
++++ b/src/cpp/platform/clock.cpp
+@@ -8,6 +8,7 @@
+ #include <vector>
+ 
+ #include "kazarov/log.hpp"
++#include "sce/threads.hpp"
+ 
+ #if defined(__APPLE__)
+ #include <TargetConditionals.h>
+@@ -153,11 +154,9 @@
+     std::erase(g_pump_hooks, hook);
+ }
+ 
+-std::int64_t ClockPump() {
+-    if (g_clock.pumping) {
+-        return g_clock.count;
+-    }
++namespace {
+ 
++void Pump(void *) {
+     struct Guard {
+         Guard() { g_clock.pumping = true; }
+ 
+@@ -179,6 +178,15 @@
+     if (g_clock.idle != nullptr) {
+         g_clock.idle();
+     }
++}
++
++} // namespace
++
++std::int64_t ClockPump() {
++    if (!g_clock.pumping) {
++        // The hooks poll the window and the pads, which on Android asks Java.
++        KzRunOnMainStack(Pump, nullptr);
++    }
+     return g_clock.count;
+ }
+ 
+diff -ru a/src/cpp/sce/eekernel_threads.cpp b/src/cpp/sce/eekernel_threads.cpp
+--- a/src/cpp/sce/eekernel_threads.cpp
++++ b/src/cpp/sce/eekernel_threads.cpp
+@@ -361,6 +361,10 @@
+     return t;
+ }
+ 
++// True while a worker's host code runs below the suspended main thread's frames (KzRunOnMainStack). Resuming the main
++// thread then would run it over that code.
++bool g_on_main_stack = false;
++
+ // Hands the processor to `next`, which the caller has already taken off the ready queues. Returns when the
+ // caller is switched back to.
+ void Run(Scheduler &s, Thread *next) {
+@@ -379,6 +383,9 @@
+         auto **fake_stack = prev->state == State::Dormant ? nullptr : &prev->context.fake_stack;
+         __sanitizer_start_switch_fiber(fake_stack, next->context.bottom, next->context.size);
+ #endif
++        if (g_on_main_stack) {
++            kz::Abort("eekernel_threads", "thread switch inside KzRunOnMainStack");
++        }
+         ContextSwitch(prev->context, next->context);
+         FinishStackSwitch(prev->context);
+     }
+@@ -627,3 +634,50 @@
+ int DisableDmac(int channel) {
+     PS2_UNIMPLEMENTED();
+ }
++
++#if defined(__ANDROID__) && defined(__aarch64__) && !defined(KZ_ASAN_FIBERS)
++// Calls work(argument) with the stack pointer at `sp`, then comes back to this stack. The caller's stack pointer is
++// kept in x29, which every call preserves.
++extern "C" void kz_call_on_stack(void (*work)(void *), void *argument, void *sp);
++asm(R"(
++    .text
++    .p2align 2
++    .globl kz_call_on_stack
++    .type kz_call_on_stack, %function
++kz_call_on_stack:
++    .cfi_startproc
++    stp x29, x30, [sp, #-16]!
++    mov x29, sp
++    .cfi_def_cfa x29, 16
++    .cfi_offset x29, -16
++    .cfi_offset x30, -8
++    mov x8, x0
++    mov x0, x1
++    mov sp, x2
++    blr x8
++    mov sp, x29
++    ldp x29, x30, [sp], #16
++    ret
++    .cfi_endproc
++    .size kz_call_on_stack, . - kz_call_on_stack
++)");
++
++void KzRunOnMainStack(void (*work)(void *), void *argument) {
++    // Only a caller that stands on a worker's own stack moves: not the main thread, another OS thread, or a call from
++    // inside such work.
++    const auto here = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
++    const auto stack = reinterpret_cast<std::uintptr_t>(Sched().running->context.stack);
++    if (stack == 0 || here < stack || here >= stack + kStackSize) {
++        work(argument);
++        return;
++    }
++    g_on_main_stack = true;
++    // The main thread is suspended here: everything below its saved registers is free.
++    kz_call_on_stack(work, argument, FindThread(kMainThreadId)->context.sp);
++    g_on_main_stack = false;
++}
++#else
++void KzRunOnMainStack(void (*work)(void *), void *argument) {
++    work(argument);
++}
++#endif

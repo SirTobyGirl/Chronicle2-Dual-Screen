@@ -266,3 +266,26 @@ TEST(EeKernelThreads, SemaphoreCountStopsAtMaxCount) {
     EXPECT_EQ(WaitSema(sema), sema);
     EXPECT_DEATH(WaitSema(sema), "eekernel: deadlock: thread 1 waits on semaphore .* with no ready thread");
 }
+
+TEST(EeKernelThreads, WorkOnTheMainStackRunsOnceFromMainAndWorker) {
+    KzThreadsSetMainPriority(kPriority);
+    static int runs = 0;
+    runs = 0;
+
+    int one = 1;
+    KzRunOnMainStack([](void *by) { runs += *static_cast<int *>(by); }, &one);
+    EXPECT_EQ(runs, 1);
+
+    ThreadParam param = Param(
+        [](void *) {
+            int by = 10;
+            // From inside such work it is a plain call.
+            KzRunOnMainStack([](void *n) { KzRunOnMainStack([](void *m) { runs += *static_cast<int *>(m); }, n); }, &by);
+        },
+        kPriority);
+    const int id = CreateThread(&param);
+    StartThread(id, nullptr);
+    RotateThreadReadyQueue(kPriority);
+    EXPECT_EQ(runs, 11);
+    EXPECT_EQ(DeleteThread(id), 0);
+}

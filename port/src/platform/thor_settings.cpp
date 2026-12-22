@@ -14,6 +14,7 @@
 #include "online_words.hpp"
 #include "platform/config.hpp"
 #include "platform/paths.hpp"
+#include "sce/threads.hpp"
 
 namespace thor_settings {
 
@@ -86,9 +87,21 @@ std::string OverlaySuffix() {
     if (GetOverlay() != Overlay::Details) {
         return suffix;
     }
-    int                  percent = -1;
-    const SDL_PowerState state = SDL_GetPowerInfo(nullptr, &percent);
-    char                 piece[64];
+
+    // Java is asked for the battery, and a loading screen draws this text from a PS2 thread's stack.
+    struct {
+        int            percent = -1;
+        SDL_PowerState state = SDL_POWERSTATE_UNKNOWN;
+    } power;
+
+    KzRunOnMainStack(
+        [](void *out) {
+            auto &into = *static_cast<decltype(power) *>(out);
+            into.state = SDL_GetPowerInfo(nullptr, &into.percent);
+        },
+        &power);
+    const auto [percent, state] = power;
+    char piece[64];
     if (percent >= 0) {
         const bool charging = state == SDL_POWERSTATE_CHARGING || state == SDL_POWERSTATE_CHARGED;
         std::snprintf(piece, sizeof piece, "  BAT %d%s", percent, charging ? "+" : "");
