@@ -53,6 +53,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
     private ProgressBar progress;
     private Button choose;
     private volatile boolean working;
+    private boolean converted; // in this process: the game gets another
 
     @Override
     protected void onCreate(Bundle state) {
@@ -120,7 +121,12 @@ public final class ChronicleTwoSetupActivity extends Activity {
         }
         Intent game = new Intent(getIntent()).setClass(this, ChronicleTwoActivity.class);
         game.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        startActivity(game);
+        // Test aid: --ez chronicle.restart true takes that way without a conversion.
+        if (converted || getIntent().getBooleanExtra("chronicle.restart", false)) {
+            ChronicleTwoRestart.game(this, game);
+        } else {
+            startActivity(game);
+        }
         finish();
         overridePendingTransition(0, 0);
     }
@@ -399,7 +405,10 @@ public final class ChronicleTwoSetupActivity extends Activity {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_IMAGE, image.toString()).apply();
             }
             Log.i(TAG, "setup: game data ready after " + (System.currentTimeMillis() - start) / 1000 + " s");
-            runOnUiThread(this::startGame);
+            runOnUiThread(() -> {
+                converted = true;
+                startGame();
+            });
         } catch (Exception e) {
             Log.e(TAG, "setup: conversion failed", e);
             fail("The conversion failed: " + e.getMessage());

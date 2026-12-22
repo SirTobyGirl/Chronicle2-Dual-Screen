@@ -138,6 +138,12 @@ final class ChronicleTwoCrashReport {
         thread.start();
     }
 
+    /** The app ended a process of its own on purpose just now: no crash. Committed at once, for the process that starts next. */
+    static void expectedExit(Activity activity) {
+        activity.getSharedPreferences("crash_report", Activity.MODE_PRIVATE).edit()
+                .putLong("handled", System.currentTimeMillis() + 2000).commit();
+    }
+
     private boolean gone() {
         return activity.isFinishing() || activity.isDestroyed();
     }

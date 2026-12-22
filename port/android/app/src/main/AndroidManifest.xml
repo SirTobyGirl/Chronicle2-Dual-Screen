@@ -36,5 +36,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- After an import: ends the process that converted the disc and starts the game in a new one. -->
+        <activity
+            android:name=".ChronicleTwoRestart"
+            android:process=":restart"
+            android:screenOrientation="sensorLandscape"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.ChronicleTwo"
+            android:exported="false" />
     </application>
 </manifest>
