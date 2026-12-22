@@ -43,6 +43,13 @@ case "${CHRONICLE_CRASH_URL:-}" in
         ;;
 esac
 
+case "${CHRONICLE_HUB_URL:-}" in
+    ws://*)
+        echo "CHRONICLE_HUB_URL is a test address: unset it, or give the hub's wss:// one" >&2
+        exit 1
+        ;;
+esac
+
 # Repeated builds update the APK in place and leave empty space in it: 12 MB once. A release is packed anew.
 rm -rf "$HERE/app/build/outputs/apk/profile" "$HERE/app/build/intermediates/incremental/packageProfile"
 "$HERE/build-android.sh" profile

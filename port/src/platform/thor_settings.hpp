@@ -34,4 +34,8 @@ void  SetPower(Power power);
 bool AutoUpdate();
 void SetAutoUpdate(bool on);
 
+// Whether the player meets others in Palm Brinks (docs/ONLINE.md): the title menu's Online Features. On until turned off.
+bool Online();
+void SetOnline(bool on);
+
 } // namespace thor_settings

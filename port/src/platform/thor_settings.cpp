@@ -136,6 +136,14 @@ void SetAutoUpdate(bool on) {
     }
 }
 
+bool Online() {
+    return Read()["online"] != "off";
+}
+
+void SetOnline(bool on) {
+    Write("online", on ? "on" : "off");
+}
+
 } // namespace thor_settings
 
 #else
@@ -163,6 +171,12 @@ bool AutoUpdate() {
 }
 
 void SetAutoUpdate(bool) {}
+
+bool Online() {
+    return false;
+}
+
+void SetOnline(bool) {}
 
 } // namespace thor_settings
 

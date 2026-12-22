@@ -1,7 +1,7 @@
 #pragma once
 
-// The Palm Brinks hub (docs/ONLINE.md): the others in the plaza, from server/hub, drawn in the town. Off unless the run
-// directory has a file online-hub-test with the hub's address.
+// Other players in Palm Brinks (docs/ONLINE.md), from server/hub, drawn in the town of the player's own game. The title menu
+// turns it on and off. The address is the build's own; a file online-hub-test in the run directory gives another.
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,13 +11,24 @@ class CScene;
 
 namespace online {
 
+// In the town, but not in this version: getting in and out of a Ridepod.
+inline constexpr bool kRidepods = false;
+
+// Whether this build has a hub to join: without one the title menu does not offer it.
+bool Available();
+bool Enabled();
+void SetEnabled(bool on);
+
+// Every pass of the game's loops, outside a frame: joins when the player is in Palm Brinks and leaves when they are not.
+void Watch();
+
 // The town is loading, and makes its texture table anew: what was drawn from the last one goes.
 void TownStarts();
 
 // Before the town steps the player's character: an emote's gesture takes the place of standing.
 void Gesture(CScene *scene);
 
-// While it lives, the player's character in the hub is drawn without its outline, as the visitors are. Its outlines take eight
+// While it lives, the player's character is, when others are in town, drawn without its outline, as the visitors are. Its outlines take eight
 // passes over the whole picture, which about one start in four the Thor's driver does at four times their usual cost: 42 FPS.
 class PlainPlayer {
 public:
@@ -37,7 +48,7 @@ void Draw(CScene *scene);
 // The names and what is being said: after the whole town, so that nothing of it covers them.
 void DrawNames(CScene *scene);
 
-// Whether the hub is on. The press that changes between Max and Monica is the Ridepod's here.
+// Whether the player is in a plaza now.
 bool InHub();
 
 // Whether the player is in their Ridepod: drawn in place of Max, who goes on walking unseen inside it.

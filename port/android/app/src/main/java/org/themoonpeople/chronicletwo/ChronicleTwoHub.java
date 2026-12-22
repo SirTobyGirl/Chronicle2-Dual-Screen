@@ -21,7 +21,8 @@ import javax.net.ssl.SSLSocketFactory;
 /**
  * The connection to the Palm Brinks hub (server/hub/PROTOCOL.md): a WebSocket over TLS on threads of its own, so a slow
  * network never holds the game. It passes whole messages to and from port/src/platform/hub_link.cpp and knows nothing of what
- * is in them. A broken connection is made again, a little later each time.
+ * is in them. A broken connection is made again, a little later each time, until {@link #stop}. While the game does not run, as
+ * when the device sleeps, there is none.
  */
 final class ChronicleTwoHub {
     private static final String TAG = "ChronicleTwo";
@@ -35,10 +36,17 @@ final class ChronicleTwoHub {
 
     private static final ArrayBlockingQueue<byte[]> out = new ArrayBlockingQueue<>(64);
     private static final SecureRandom random = new SecureRandom();
-    private static Thread thread;
+    private static final long IDLE_NS = 30_000_000_000L;
+    private static Thread thread; // the connection's; another one's messages are not passed on
+    private static Socket current;
     private static volatile boolean open;
+    private static volatile long beaten;
 
     private ChronicleTwoHub() {}
+
+    static String address() {
+        return BuildConfig.HUB_URL;
+    }
 
     /** Connects, and keeps connected, to ws:// (this device only) or wss://. Called from the game's thread. */
     static synchronized void start(String address, byte[] hello) {
@@ -49,9 +57,61 @@ final class ChronicleTwoHub {
             Log.w(TAG, "hub: the address must be wss://");
             return;
         }
+        beat();
         thread = new Thread(() -> run(uri, secure, hello), "hub");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /** Leaves. When this returns nothing more is passed on. */
+    static synchronized void stop() {
+        if (thread == null) return;
+        Log.i(TAG, "hub: left");
+        thread.interrupt();
+        thread = null;
+        open = false;
+        Socket socket = current;
+        current = null;
+        // On a thread of its own: closing TLS says goodbye first, and the game must not wait for that.
+        if (socket != null) new Thread(() -> close(socket), "hub-close").start();
+    }
+
+    static void beat() {
+        beaten = System.nanoTime();
+    }
+
+    private static boolean idle() {
+        return System.nanoTime() - beaten > IDLE_NS;
+    }
+
+    private static synchronized boolean mine() {
+        return thread == Thread.currentThread();
+    }
+
+    private static synchronized boolean opened(Socket socket) {
+        if (thread != Thread.currentThread()) return false;
+        current = socket;
+        out.clear();
+        open = true;
+        return true;
+    }
+
+    private static synchronized void deliver(byte[] message) {
+        if (thread == Thread.currentThread()) nativeMessage(message);
+    }
+
+    private static synchronized void lost() {
+        if (thread != Thread.currentThread()) return;
+        open = false;
+        current = null;
+        nativeLost();
+    }
+
+    private static void close(Socket socket) {
+        try {
+            socket.close();
+        } catch (IOException ignored) {
+        }
     }
 
     /** Queues a message; while there is no connection, or it cannot keep up, the message is dropped. */
@@ -61,31 +121,34 @@ final class ChronicleTwoHub {
 
     private static void run(URI uri, boolean secure, byte[] hello) {
         long wait = 2000;
-        while (true) {
+        while (mine()) {
             long began = System.nanoTime();
             try (Socket socket = connect(uri, secure)) {
                 DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
                 shake(uri, in, socket.getOutputStream());
-                Log.i(TAG, "hub: connected");
                 write(socket.getOutputStream(), 2, hello);
-                out.clear();
-                open = true;
+                if (!opened(socket)) return;
+                Log.i(TAG, "hub: connected");
                 Thread writer = new Thread(() -> writeAll(socket), "hub-out");
                 writer.setDaemon(true);
                 writer.start();
                 try {
                     readAll(in);
                 } finally {
-                    open = false;
                     writer.interrupt();
                 }
             } catch (IOException | RuntimeException e) {
-                Log.i(TAG, "hub: " + e);
+                if (mine()) Log.i(TAG, "hub: " + e);
             }
-            nativeLost();
+            lost();
             wait = System.nanoTime() - began > 60_000_000_000L ? 2000 : Math.min(wait * 2, 60000);
             try {
-                Thread.sleep(wait + random.nextInt(1000)); // not everyone at once after the hub was away
+                if (idle()) {
+                    while (idle()) Thread.sleep(2000);
+                    wait = 2000;
+                } else {
+                    Thread.sleep(wait + random.nextInt(1000)); // not everyone at once after the hub was away
+                }
             } catch (InterruptedException e) {
                 return;
             }
@@ -145,7 +208,7 @@ final class ChronicleTwoHub {
             if ((first & 0xF0) != 0x80 || size > LARGEST) throw new IOException("a strange message");
             byte[] data = new byte[size];
             in.readFully(data);
-            if ((first & 15) == 2) nativeMessage(data);
+            if ((first & 15) == 2) deliver(data);
             else if ((first & 15) == 8) throw new IOException("closed by the hub");
         }
     }
@@ -153,7 +216,7 @@ final class ChronicleTwoHub {
     private static void writeAll(Socket socket) {
         try {
             OutputStream to = socket.getOutputStream();
-            while (true) {
+            while (!idle()) {
                 // The hub lets go of the silent, as when a menu or a loading screen has stopped the town; and its answer to a
                 // ping shows this side that it is still there.
                 byte[] message = out.poll(10, TimeUnit.SECONDS);
@@ -161,13 +224,11 @@ final class ChronicleTwoHub {
                 else write(to, 2, message);
             }
         } catch (InterruptedException e) {
-            // the reader ended
+            return; // the reader ended
         } catch (IOException e) {
-            try {
-                socket.close(); // wakes the reader
-            } catch (IOException ignored) {
-            }
+            // closed below
         }
+        close(socket); // wakes the reader
     }
 
     private static void write(OutputStream to, int opcode, byte[] data) throws IOException {

@@ -5,12 +5,14 @@
 #include <SDL3/SDL.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <mutex>
 #include <utility>
 
 namespace {
 
-constexpr std::size_t kMostWaiting = 256; // while no town runs nobody reads: the oldest go
+constexpr std::size_t kMostWaiting = 256; // while a menu is open nobody reads
+constexpr uint8_t     kState = 4;         // where everyone is: the next one says it again, so the oldest of these go first
 
 std::mutex                        g_lock;
 std::vector<std::vector<uint8_t>> g_waiting;
@@ -57,6 +59,19 @@ bool FindClass(JNIEnv *env) {
     return g_class != nullptr;
 }
 
+void Call(const char *method) {
+    JNIEnv *env = Env();
+    if (env == nullptr || g_class == nullptr) {
+        return;
+    }
+    if (jmethodID id = env->GetStaticMethodID(g_class, method, "()V")) {
+        env->CallStaticVoidMethod(g_class, id);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+}
+
 } // namespace
 
 extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleTwoHub_nativeMessage(JNIEnv *env, jclass, jbyteArray data) {
@@ -64,7 +79,8 @@ extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleT
     env->GetByteArrayRegion(data, 0, static_cast<jsize>(message.size()), reinterpret_cast<jbyte *>(message.data()));
     const std::lock_guard guard(g_lock);
     if (g_waiting.size() >= kMostWaiting) {
-        g_waiting.erase(g_waiting.begin());
+        const auto state = std::ranges::find_if(g_waiting, [](const auto &old) { return !old.empty() && old[0] == kState; });
+        g_waiting.erase(state != g_waiting.end() ? state : g_waiting.begin());
     }
     g_waiting.push_back(std::move(message));
 }
@@ -76,6 +92,37 @@ extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleT
 }
 
 namespace hub_link {
+
+std::string Address() {
+    JNIEnv *env = Env();
+    if (env == nullptr || !FindClass(env)) {
+        return {};
+    }
+    std::string address;
+    jmethodID   get = env->GetStaticMethodID(g_class, "address", "()Ljava/lang/String;");
+    auto        text = get != nullptr ? static_cast<jstring>(env->CallStaticObjectMethod(g_class, get)) : nullptr;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return {};
+    }
+    if (text != nullptr) {
+        if (const char *chars = env->GetStringUTFChars(text, nullptr)) {
+            address = chars;
+            env->ReleaseStringUTFChars(text, chars);
+        }
+        env->DeleteLocalRef(text);
+    }
+    return address;
+}
+
+void Stop() {
+    Call("stop"); // nothing is delivered after it
+    const std::lock_guard guard(g_lock);
+    g_waiting.clear();
+    g_lost = false;
+}
+
+void Beat() { Call("beat"); }
 
 void Start(const std::string &address, std::span<const uint8_t> hello) {
     JNIEnv *env = Env();
@@ -123,7 +170,13 @@ std::vector<std::vector<uint8_t>> Receive(bool &lost) {
 
 namespace hub_link {
 
+std::string Address() { return {}; }
+
 void Start(const std::string &, std::span<const uint8_t>) {}
+
+void Stop() {}
+
+void Beat() {}
 
 void Send(std::span<const uint8_t>) {}
 

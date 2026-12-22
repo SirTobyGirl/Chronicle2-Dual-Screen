@@ -17,6 +17,7 @@
 // SDLActivity calls SDL_main in libmain.so: SDL_main.h renames main to it.
 #include <SDL3/SDL_main.h>
 
+#include "online_hub.hpp"
 #include "thor_panel.hpp"
 #endif
 #ifdef SDL_PLATFORM_IOS
@@ -341,6 +342,7 @@ void PumpHost() {
     // SetFrameLayout recreates frame targets; it must not run inside a tick's recording.
     if (!gfx::InFrame()) {
 #ifdef __ANDROID__
+        online::Watch();
         thor::ProcessSettings(); // the Thor's Settings tab: before the layout and render scale below read the config
 #endif
 #ifdef __SWITCH__

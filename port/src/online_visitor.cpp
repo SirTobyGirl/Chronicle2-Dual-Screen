@@ -313,12 +313,12 @@ void Visitor::Step(CScene *scene, double now) {
         heard_.pop_front();
     }
     const Heard &from = heard_.front();
-    if (from.at > then || from.move.map != scene->GetMainMapNo()) {
+    if (from.at > then || !SamePlace(from.move.map, scene->GetMainMapNo())) {
         return;
     }
     Move  move = from.move;
     float t = 0.0f;
-    if (heard_.size() > 1 && heard_[1].move.map == from.move.map) {
+    if (heard_.size() > 1 && SamePlace(heard_[1].move.map, from.move.map)) {
         const Heard &to = heard_[1];
         // After standing still there was a silence: the way to the next place starts one message before it.
         const double start = std::max(from.at, to.at - kPeriod);

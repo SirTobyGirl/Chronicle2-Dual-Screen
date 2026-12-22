@@ -1644,7 +1644,7 @@ int EditLoop() {
         if (open_menu == 0 && LockChara == 0 && sgMenuOpenEnable() != 0 && change_mode == 0) {
             menu_requested = PadCtrl.Btn(PAD_BTN_MENU) != 0 || sgGetItemOver() != 0;
             menu_button = PadCtrl.Btn(PAD_BTN_MENU);
-            quick_change = EditOnGround() != 0 && PadCtrl.Btn(PAD_BTN_QUICK_CHANGE) != 0 && !SubGameRunning() && !online::InHub();
+            quick_change = EditOnGround() != 0 && PadCtrl.Btn(PAD_BTN_QUICK_CHANGE) != 0 && !SubGameRunning() && !(online::kRidepods && online::InHub());
             CScene *const fade_scene = MainScene;
             int           cross_fading = fade_scene->fade.NowFade() && fade_scene->fade.cross;
 

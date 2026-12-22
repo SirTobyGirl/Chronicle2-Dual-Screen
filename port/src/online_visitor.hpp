@@ -35,6 +35,11 @@ struct Look {
 // sends goes through here before any file is opened.
 Look Checked(Look look);
 
+// Palm Brinks out of doors is five maps joined in one space, 10 to 14; its houses are maps of their own.
+constexpr bool InPalmBrinks(int map) { return map >= 10 && map <= 14; }
+
+constexpr bool SamePlace(int a, int b) { return a == b || (InPalmBrinks(a) && InPalmBrinks(b)); }
+
 // Where someone is and what they are doing.
 struct Move {
     int     map = -1;

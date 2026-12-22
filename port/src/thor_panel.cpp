@@ -1068,7 +1068,7 @@ bool HubTouch(int action, float x, float y) {
     }
     if (kSlot[0].Contains(x, y)) {
         g_page = g_page == kPageEmotes ? -1 : kPageEmotes;
-    } else if (kSlot[1].Contains(x, y)) {
+    } else if (online::kRidepods && kSlot[1].Contains(x, y)) {
         online::ToggleRidepod();
         g_page = -1;
     } else if (g_page == kPageEmotes) {
@@ -1797,6 +1797,9 @@ void IconSpeech(const Pen &p) {
 void DrawHubButtons() {
     const online::Status status = online::GetStatus();
     for (int i = 0; i < 3; i++) {
+        if (i == 1 && !online::kRidepods) {
+            continue;
+        }
         const Box &box = kSlot[i];
         const bool on = (i == 0 && g_page == kPageEmotes) || (i == 1 && online::Riding());
         Rect(box, on ? 0x5A : kPlate.r, on ? 0x3A : kPlate.g, on ? 0x1C : kPlate.b, 220);
@@ -1862,6 +1865,9 @@ void DrawBar(const Snapshot &now) {
     if (online::InHub()) {
         DrawHubButtons();
         return;
+    }
+    if (g_page == kPageEmotes) {
+        g_page = -1; // the connection went while it was open
     }
     for (int i = 0; i < 3; i++) {
         DrawSlotButton(kSlot[i], now.active[i], {true, i}, now, !CanAct());

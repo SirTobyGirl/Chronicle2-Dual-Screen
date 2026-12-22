@@ -1,27 +1,28 @@
 # Online play (branch `online-ghost`)
 
-## The plan (2026-12-22): a Palm Brinks hub
+## The plan (decided by the user, 2026-12-22): others in the story's Palm Brinks
 
-A place of its own beside the story: players run around Palm Brinks together, for fun.
+It replaces a hub beside the story, planned earlier the same day. In their own game, players see others who are in Palm Brinks now.
 
-- **In:** **Play Online** on the bottom screen at the title, with how many are online. No codes, no accounts: the hub finds a plaza
-  with room. Out: back to the title.
-- **Who:** Max or Monica in an outfit picked for the hub.
-- **Saves:** the hub never loads or writes the player's saves. Everyone gets the same town, time and villagers.
-- **Plazas** of 8. The fullest one with room fills first, so few players still meet; a new one opens when all are full.
-- **Strangers:** no text anywhere. Names are made of the game's words ("Brave Porcuss"). Emotes from a set. Anyone can be hidden.
-  Players reach only the server, so they never see each other's addresses.
-- **An empty hub is no fun:** the villagers stay, the title shows who is about, and meet-up times can be announced.
+- **Title menu:** **Online Features: On/Off**, on by default, and under it what being on means. Kept in `thor-settings.txt`, never in a save.
+- **Only in Palm Brinks** is there a connection. No server or no network: the game goes on as ever and says nothing.
+- **Seeing and set phrases only.** Nobody can touch another's items, quests, villagers, time of day or saves. Others are walked through.
+- **Strangers:** no text anywhere. Names are made of the game's words ("Brave Porcuss"). Anyone can be hidden (to do). Players reach only
+  the server, so they never see each other's addresses.
+- **Plazas** of 8. The fullest one with room fills first; a new one opens when all are full.
+- **Ghosts:** with nobody there, up to three walks recorded from earlier players, grey and see-through (or solid grey if that looks
+  wrong), silent, not counted, gone when a real player comes. The server keeps the newest 50 or so, three minutes at most, without long
+  pauses; the Thor remembers which are its own and skips them. The note at the title must then say so.
+- **Put aside:** Ridepods in town (`online::kRidepods`, off; the code stays), fishing, golf.
 
 ### Order
 
-1. **Another player's character** in town, with a look of their own (done).
-2. **The server** (`server/hub`, written and tested on the PC; not deployed): joins, positions, emotes, names.
-3. **The game's side:** the connection and several visitors at once (done, below); names over heads, emotes, the title button, a hub session that
-   cannot touch saves. Then a beta.
-4. **Fishing** together: the town code already starts fishing (`SUBGAME_FISHING`, `editloop.cpp`).
-5. **Ridepods** (they run in town: below). To do: a button on the bottom screen, picking parts, sounds, and what Monica rides.
-6. **Golf** (Spheda): made for dungeon floors, so a course in town is the big one.
+1. **The title option, and the connection only in Palm Brinks** (done, below).
+2. **Chat:** the set phrases on the bottom screen, which already work, under that name.
+3. **Ghosts:** the look first, then recording and playing.
+4. **Story saves:** cutscenes, doors, shops, changing characters, losing Wi-Fi.
+5. **The user's server**, then a second real player.
+6. **One release** with all of it.
 
 ### The connection
 
@@ -41,14 +42,29 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   place starts one message before it. Motions are sent as numbers of `kMotions`; Max and Monica share the names.
 - **`online_hub.cpp`** speaks `PROTOCOL.md`, sends the player's own moves ten times a second while they change, and loads one visitor
   every 20 ticks. **`ChronicleTwoHub.java`** holds the TLS WebSocket on its own threads and connects again when it breaks.
-- **To turn it on:** a file `online-hub-test` in the run directory (`files/` on the Thor) with the hub's address. Plain `ws://` only to
-  127.0.0.1 (`adb reverse tcp:18080 tcp:18080`). Without the file nothing runs.
+- **The address** is the build's: `CHRONICLE_HUB_URL=wss://host/hub ./build-android.sh profile`. Without one the title menu has no
+  Online Features and nothing runs, as on the PC. `release-apk.sh` refuses a `ws://` one. A file `online-hub-test` in the run directory
+  (`files/` on the Thor) gives another address. Plain `ws://` only to 127.0.0.1 (`adb reverse tcp:18080 tcp:18080`).
 
 - **Texture names:** models find textures by name in every block, and two Maxes' have the same names. `Load` sets the texture
   manager's `name_suffix` to the visitor's own, as retail does for monsters and menu characters. Without it a Ridepod's Max wore
   the next Max's shirt.
 
-### Ridepods
+### The title option and joining
+
+- The row takes the place of retail's hard disk installer, fifth, which PAL never shows (`TITLE_MENU_ONLINE`, `title.cpp`). Its plate is the
+  Extras one, lettered by `DrawTitleOnline` in the five languages.
+- `online::Step` (the town) joins; `online::Watch` (`PumpHost`, every pass of every loop) leaves once the player is in another town, a
+  dungeon or the title. Palm Brinks is five joined maps, 10 to 14 (`InPalmBrinks`): people in different ones see each other.
+- While a menu is open the town does not read. Of the messages that wait, old positions are dropped first, never who came or went.
+- When the game has not run for 30 seconds (the Thor sleeps) the connection closes, and opens again when it runs.
+- The bottom screen has the online buttons only while in a plaza. The player's outline is left out only while others are there.
+- On the Thor (2026-12-22): off, nothing connects. On: joined, changed to Monica, a menu for 80 seconds, slept 50 seconds (left and came
+  back), Palm Brinks to Sindain and back, then a dungeon; the hub absent, up, down and up again. All as meant, by a temporary probe in
+  `editloop.cpp` that called the game's own travel code. The first dungeon floor is 44 FPS with online on or off.
+- PC: the touched files pass a syntax check; `./build.sh` needs podman or docker, which this machine lacks. The new font test was not run.
+
+### Ridepods (off: `online::kRidepods`)
 
 - A Ridepod is a visitor like any other: `LoadRidepod` follows `SetupMainUnit` and `SetupRobo` (the legs are the character; arm, body, Max,
   energy pack and hat hang on them). A look carries its four part numbers; four zeros mean on foot. `Checked` allows only parts of

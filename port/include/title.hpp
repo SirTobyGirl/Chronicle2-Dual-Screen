@@ -73,6 +73,7 @@ enum TitleMenuItem {
     TITLE_MENU_OMAKE       = 2, /**< Extras, enabled by OmakePlayEnableAttr. */
     TITLE_MENU_OPTION      = 3, /**< Option menu. */
     TITLE_MENU_HDD_INSTALL = 4, /**< Hard disk installer, offered only when TitleHDDCheckFlag is set. */
+    TITLE_MENU_ONLINE      = 4, /**< The port's Online Features, in the installer's place when that is not offered. */
 };
 
 // clang-format on

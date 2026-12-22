@@ -8,6 +8,7 @@
 #include <fstream>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "online_words.hpp"
 #include "platform/hub_link.hpp"
 #include "platform/paths.hpp"
+#include "platform/thor_settings.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
 #include "userdata.hpp"
@@ -67,6 +69,8 @@ struct Hub {
     Look                                            my_look;
     bool                                            riding = false;
     std::unique_ptr<Visitor>                        ridepod;
+    bool                                            joined = false; // the connection is wanted: the player is in Palm Brinks
+    double                                          beat_at = 0.0;
     bool                                            toggle = false; // the bottom screen's button
     std::string                                     my_name;
     int                                             emote = -1; // the player's own, and until when
@@ -84,7 +88,7 @@ const std::string &Address() {
         std::ifstream in(PathsSaveRoot() / ".." / "online-hub-test");
         std::string   word;
         in >> word;
-        return word;
+        return word.empty() ? hub_link::Address() : word;
     }();
     return address;
 }
@@ -122,6 +126,9 @@ Look TakeLook(std::span<const uint8_t> &in) {
     look.clothes = Take<uint16_t>(in);
     for (int &item : look.robo) {
         item = Take<uint16_t>(in);
+    }
+    if (!kRidepods) {
+        std::ranges::fill(look.robo, 0);
     }
     return look;
 }
@@ -275,6 +282,9 @@ Move MyMove(CScene *scene) {
 
 // The player's own Ridepod. In and out with a press of the left stick, outdoors only: it does not fit through a door.
 void Drive(CScene *scene) {
+    if (!kRidepods) {
+        return;
+    }
     const bool outside = scene->active_map == 0;
     const bool asked = std::exchange(g_hub.toggle, false) || GamePad__2.Down(PAD_L3) != 0;
     if (outside && scene->event_run == 0 && asked) {
@@ -374,9 +384,44 @@ void DrawLabels(CScene *scene) {
     }
 }
 
-bool Showing(CScene *scene) { return !Address().empty() && scene != nullptr && scene->event_run == 0; }
+bool Showing(CScene *scene) { return g_hub.joined && scene != nullptr && scene->event_run == 0; }
+
+std::optional<bool> &Setting() {
+    static std::optional<bool> on;
+    return on;
+}
 
 } // namespace
+
+bool Available() { return !Address().empty(); }
+
+bool Enabled() {
+    if (!Setting()) {
+        Setting() = thor_settings::Online();
+    }
+    return *Setting() && Available();
+}
+
+void SetEnabled(bool on) {
+    Setting() = on;
+    thor_settings::SetOnline(on);
+}
+
+void Watch() {
+    CScene    *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
+    const bool here = scene != nullptr && InPalmBrinks(scene->GetNowMapNo()) && Enabled();
+    if (g_hub.joined && !here) {
+        CT_LOG_INFO(Menu, "hub: left Palm Brinks");
+        hub_link::Stop();
+        Clear();
+        g_hub.joined = g_hub.riding = false;
+        g_hub.emote = -1;
+    }
+    if (const double now = Now(); g_hub.joined && now - g_hub.beat_at > 2.0) {
+        g_hub.beat_at = now;
+        hub_link::Beat();
+    }
+}
 
 void TownStarts() {
     for (auto &visitor : g_hub.slot) {
@@ -390,7 +435,7 @@ void TownStarts() {
 }
 
 void Gesture(CScene *scene) {
-    if (Address().empty() || scene == nullptr || g_hub.emote < 0 || Riding() || Now() > g_hub.emote_until - (kEmoteSeconds - kGestureSeconds)) {
+    if (!g_hub.joined || scene == nullptr || g_hub.emote < 0 || Riding() || Now() > g_hub.emote_until - (kEmoteSeconds - kGestureSeconds)) {
         return;
     }
     auto     *player = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara));
@@ -405,7 +450,7 @@ void Gesture(CScene *scene) {
 }
 
 PlainPlayer::PlainPlayer(CScene *scene) {
-    if (!InHub() || scene == nullptr) {
+    if (scene == nullptr || std::ranges::none_of(g_hub.slot, [](const auto &visitor) { return visitor != nullptr; })) {
         return;
     }
     for (auto *part = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara)); part != nullptr; part = part->next) {
@@ -422,11 +467,13 @@ PlainPlayer::~PlainPlayer() {
 }
 
 void Step(CScene *scene) {
-    if (Address().empty() || scene == nullptr) {
+    if (scene == nullptr || !InPalmBrinks(scene->GetNowMapNo()) || !Enabled()) {
         return;
     }
     const double now = Now();
-    if (g_hub.tick++ == 0) {
+    g_hub.tick++;
+    if (!g_hub.joined) {
+        g_hub.joined = true;
         g_hub.my_look = MyLook();
         std::vector<uint8_t> hello{kHello, kVersion};
         PutLook(hello, g_hub.my_look);
@@ -487,7 +534,7 @@ void DrawNames(CScene *scene) {
     }
 }
 
-bool InHub() { return !Address().empty(); }
+bool InHub() { return g_hub.me >= 0; }
 
 bool Riding() { return g_hub.riding && g_hub.ridepod && g_hub.ridepod->Loaded(); }
 

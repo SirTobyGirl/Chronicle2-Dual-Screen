@@ -52,6 +52,15 @@ constexpr TitleLabel kPushStart[] = {
     {.x = 0, .y = 20, .w = 196, .h = 20, .plate_dy = 0, .text = {"", "", "", "Premi il tasto START"}                                                 },
 };
 
+// The port's own, in the same languages.
+constexpr std::array<std::string_view, 5> kOnline[] = {
+    {"Online Features: On",                                 "En ligne : oui",                                          "Online: Ein", "Online: Sì",                                                 "En línea: Sí"},
+    {"Online Features: Off",                                "En ligne : non",                                          "Online: Aus", "Online: No",                                                  "En línea: No" },
+    {"Other players in Palm Brinks can see your character", "Les autres joueurs voient ton personnage à Palm Brinks",
+     "Andere Spieler sehen deine Figur in Palm Brinks",                                                                               "Gli altri giocatori vedono il tuo personaggio a Palm Brinks",
+     "Otros jugadores ven a tu personaje en Palm Brinks"                                                                                                                                                             },
+};
+
 // The lettering is ChronicleTwoTitle, ChronicleTwoMessage fitted to the English title atlas's buttons
 // (scripts/font/title_font.json), lit grey (217, 85% white, by eye). The buttons' has a fine near-black (13, 95%
 // black) stroke half a texel wide, about a pixel at 1080p, and that shape's shadow cast a texel and a half right
@@ -143,6 +152,19 @@ std::array<TitlePlatePiece, 9> TitlePlatePieces(int cell_x, int cell_y, float w,
          {.src_x = x + right_x, .src_y = y + bottom_y, .src_w = kRight, .src_h = kBottom, .dst_x = w - right, .dst_y = h - bottom, .dst_w = right, .dst_h = bottom},
          }
     };
+}
+
+std::span<const std::array<std::string_view, 5>, 3> TitleOnlineTexts() { return kOnline; }
+
+void DrawTitleOnline(mgCDrawPrim &prim, float x, float y, float note_x, float note_y, bool on) {
+    const auto        language = static_cast<std::size_t>(std::clamp<int>(LanguageCode - LANG_ENGLISH, 0, 4));
+    const TitleLabel &blank = kMenu[4];
+    const TitleLabel  plate{.x = 0, .y = 0, .w = kCellW, .h = kCellH, .plate_dy = 1, .text = {}};
+    DrawButton(prim, x, y, plate, kOnline[on ? 0 : 1][language], blank.x, blank.y + blank.plate_dy - 1, kEm);
+    if (on) {
+        const std::string_view note = kOnline[2][language];
+        DrawLettering(prim, kPrompt, note, note_x, note_y, Fitted(note, 19.0f, 440.0f), 17.0f, 1.0f, 1.0f, LetteringAlign::InkCentre);
+    }
 }
 
 std::span<const TitleLabel> TitleLanguageLabels() { return kLanguage; }
