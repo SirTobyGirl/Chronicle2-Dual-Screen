@@ -45,7 +45,7 @@ bool OnlineFlotsam();
 // never logged, sent only to the hub.
 std::vector<uint8_t> OnlineKey();
 // The mark beside the player's name (online::Flair). ChronicleTwoFlair.java gives them: for a crash report sent from this device,
-// and for an answer to "Enjoying the app?". The newest shows until the player picks another, or none.
+// and for answering "Enjoying the app?". The first shows by itself; a thumb only once the player picks it.
 int  OnlineFlair();
 bool HasFlair(int flair);
 void StepFlair(int direction);
