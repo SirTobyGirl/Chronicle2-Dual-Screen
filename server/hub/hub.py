@@ -189,6 +189,11 @@ class Plaza:
             del self.players[player.id]
             self.tell(bytes([S_LEAVE, player.id]))
 
+    def known(self) -> set[bytes]:
+        """The names of someone's own that are here: nobody is seen beside their own ghost, nor two of theirs."""
+        names = {p.name for p in self.players.values()} | {g.walk.name for g in self.ghosts.values()}
+        return {n for n in names if n[0] == OWN_NAME}
+
     def dismiss(self, number: int) -> None:
         del self.ghosts[number]
         self.tell(bytes([S_LEAVE, number]))
@@ -197,8 +202,9 @@ class Plaza:
         if not self.players:
             return
         mine = set().union(*(p.mine for p in self.players.values()))
+        own = {p.name for p in self.players.values() if p.own_name}
         for ghost in list(self.ghosts.values()):
-            if ghost.done(now) or ghost.walk.number in mine:
+            if ghost.done(now) or ghost.walk.number in mine or ghost.walk.name in own:
                 self.dismiss(ghost.id)
             elif move := ghost.advance(now):
                 self.tell(bytes([S_STATE, 1, ghost.id]) + move)
@@ -207,7 +213,9 @@ class Plaza:
         if len(self.players) + len(self.ghosts) < CAPACITY and now >= self.next_ghost:
             self.next_ghost = now + random.uniform(*GHOST_NEXT)
             here = {g.walk.number for g in self.ghosts.values()}
-            if walk := shelf.pick(here | mine, set(self.shown)):
+            known = self.known()
+            twice = {w.number for w in shelf.walks if w.name in known}
+            if walk := shelf.pick(here | mine | twice, set(self.shown)):
                 ghost = Ghost(next(n for n in range(CAPACITY - 1, -1, -1) if n not in self.ghosts and n not in self.players), walk, now)
                 self.ghosts[ghost.id] = ghost
                 self.shown.append(walk.number)

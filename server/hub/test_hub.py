@@ -214,6 +214,24 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(setattr, hub, name, getattr(hub, name))
             setattr(hub, name, value)
 
+    async def test_one_ghost_of_a_known_name_at_a_time(self):
+        self.hurry()
+        for number in range(6):
+            walk = self.a_walk(bytes([number]) * 4)
+            walk.name = bytes([hub.OWN_NAME, 1])
+            self.hub.shelves[1].add(walk)
+        self.hub.shelves[1].add(self.a_walk(b"else"))
+        a, _ = await self.join()
+        cards = [await self.next(a, hub.S_JOIN) for _ in range(2)]
+        self.assertEqual(sum(c[2] == hub.OWN_NAME for c in cards), 1)
+        await asyncio.sleep(0.5)
+        plaza = self.hub.plazas[1, 1]
+        self.assertEqual(sum(g.walk.name[0] == hub.OWN_NAME for g in plaza.ghosts.values()), 1)
+        player = next(iter(plaza.players.values()))
+        player.name, player.own_name = bytes([hub.OWN_NAME, 1]), 1  # the one it is of
+        await asyncio.sleep(0.5)
+        self.assertEqual([g.walk.number for g in plaza.ghosts.values()], [b"else"])
+
     async def test_ghosts_fill_the_places_players_leave(self):
         self.hurry()
         for number in range(20):

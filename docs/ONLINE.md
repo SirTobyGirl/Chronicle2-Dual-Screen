@@ -73,7 +73,7 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - The user's worry: two friends in different plazas. Settings > **ONLINE SETTINGS** > **CHANGE GROUP**, or a tap on HERE, lists the town's groups with their
   players; a tap goes there, or to a new one. By itself a group gets six, so two places are left for friends. After a lost connection
   the game goes back to the group the player picked (`picked`).
-- Ghosts fill the places players leave empty, beside players too, and make way one by one. Seven on the Thor's own driver, two in Ridepods: 60 FPS,
+- Ghosts fill the places players leave empty, beside players too, and make way one by one. One ghost at most of a name of someone's own, none while they are there. Seven on the Thor's own driver, two in Ridepods: 60 FPS,
   53.5 the lowest. A load stops the game for 30 to 90 ms, so a body stays after its owner has gone, for the next who looks the same (`Visitor::Fits`).
 - **Fixed: with everyone standing still the connection went after 60 seconds.** The hub says nothing when nobody moves, and the game pinged only when it
   had nothing to send, but someone standing still says so every five seconds. It pings every ten now; 2.5 minutes stood on the Thor.

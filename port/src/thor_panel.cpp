@@ -3600,7 +3600,7 @@ enum class SettingRow {
 };
 constexpr int kSettingRows = static_cast<int>(SettingRow::Count);
 constexpr int kOnlineRow = static_cast<int>(SettingRow::Online);
-constexpr Box kSettingOther{860, 36, 330, 68};
+constexpr Box kSettingOther{790, 36, 400, 68};
 bool          g_setting_online = false; // the second page is open
 bool          g_setting_groups = false; // and over it the town's groups
 
@@ -3822,12 +3822,13 @@ void DrawGroupsPage() {
         const online::Group &group = groups[static_cast<std::size_t>(i)];
         const bool           here = group.number == status.group;
         const bool           full = group.players >= online::kGroupSize;
-        char                 line[32];
-        std::snprintf(line, sizeof line, "GROUP %d   %d / %d", group.number, group.players, online::kGroupSize);
-        DrawButton(box, line, here || !full);
-        const char *note = here ? "YOU ARE HERE" : full ? "FULL"
-                                                        : "TAP TO JOIN";
-        Text(note, box.x + (box.w - 12.0f * static_cast<float>(std::strlen(note))) / 2, box.y + 90, 2);
+        const std::string    title = "GROUP " + std::to_string(group.number);
+        DrawButton(box, "", here || !full);
+        Text(title.c_str(), box.x + 24, box.y + 24, 4);
+        char line[40];
+        std::snprintf(line, sizeof line, "%d / %d  %s", group.players, online::kGroupSize, here ? "YOU ARE HERE" : full ? "FULL"
+                                                                                                                        : "TAP TO JOIN");
+        Text(line, box.x + 24, box.y + 84, 2);
     }
 }
 
