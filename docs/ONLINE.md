@@ -98,6 +98,13 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   `ChronicleTwoSetupActivity` with `--ez chronicle.crash true`, and Send without saves: code 945HR, and others then got the beetle. The question
   about a crash belongs to that activity: started straight in `ChronicleTwoActivity` only the game's own notice shows.
 
+### Ladders and the Ridepod
+
+- Only four maps have ladder events (`lddr_b`, `lddr_t`): `d01e01` (a dungeon), `i04h03` (indoors), `s08` (the train) and `f01`. Map 25, Jurak Mall, loaded `f01_2`
+  on the Thor, which has none, so no ladder was met where the Ridepod can go; what uses `f01` was not found. Should there be one, `RidepodOffer`
+  puts Max on foot while `PortEditLadderMode` is set and back in after (not seen).
+- The user leaves the other four towns without seeded ghosts on purpose: players are to feel the first there.
+
 ### Fishing
 
 - Whoever fishes in a town is seen fishing: 21 motions from 16 on (`kFishing`), which Max has from `chara/c01_fishing.gltf`, loaded beside a visitor's own the
