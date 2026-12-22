@@ -22,7 +22,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 
 - **Town:** 1 Palm Brinks, 2 Jurak Mall, 3 Starlight Temple, 4 Luna Lab, 5 Gundorada Workshop, each with its houses. Players and ghosts of one town
   are never in another. Another town is another connection.
-- **Look:** character u8 (0 Max, 1 Monica), then u16 item numbers for armband, head, feet and clothes,
+- **Look:** character u8 (0 Max, 1 Monica, 2 Flotsam, who wears none of the items), then u16 item numbers for armband, head, feet and clothes,
   then for the Ridepod they are in: arm, body, energy pack and legs, or four zeros on foot.
 - **Move:** map i16; x, y, z f32; turn u16 (65536 a full turn); motion u8 (0 stand, 1 walk, 2 run; below 64); motion flags u8.
 - **Name:** two numbers, each below 32, for the game's lists of describing words and nouns.

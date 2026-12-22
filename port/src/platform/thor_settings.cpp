@@ -140,6 +140,11 @@ bool Online() {
     return Read()["online"] != "off";
 }
 
+bool OnlineFlotsam() {
+    static const bool flotsam = Read()["online_model"] == "flotsam"; // asked for every second
+    return flotsam;
+}
+
 void SetOnline(bool on) {
     Write("online", on ? "on" : "off");
 }
@@ -177,6 +182,10 @@ bool Online() {
 }
 
 void SetOnline(bool) {}
+
+bool OnlineFlotsam() {
+    return false;
+}
 
 } // namespace thor_settings
 

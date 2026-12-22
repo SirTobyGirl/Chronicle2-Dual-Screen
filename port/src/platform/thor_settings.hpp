@@ -37,5 +37,7 @@ void SetAutoUpdate(bool on);
 // Whether the player meets others in town (docs/ONLINE.md): the title menu's Online Features. On until turned off.
 bool Online();
 void SetOnline(bool on);
+// Whether others see the player as Flotsam: online_model=flotsam in thor-settings.txt, which no menu offers.
+bool OnlineFlotsam();
 
 } // namespace thor_settings

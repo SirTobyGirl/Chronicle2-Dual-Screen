@@ -23,8 +23,10 @@ inline constexpr int kVisitorTextureBlock = 221;
 inline constexpr int kVisitorTextures = 24 * kBodies;
 
 // Who someone is and what a town shows them wearing.
+inline constexpr int kFlotsam = 2; // a look's third character: Flotsam as he runs from Rainbow Falls, sooty and in his shorts
+
 struct Look {
-    int  chara = 0;                                // USER_CHARA_MAX or USER_CHARA_MONICA
+    int  chara = 0;                                // USER_CHARA_MAX, USER_CHARA_MONICA or kFlotsam, who wears no items
     int  arm = 0, head = 0, feet = 0, clothes = 0; // item numbers
     int  robo[4] = {};                             // the Ridepod they are in, by ROBO_PART_SLOT; no legs, no Ridepod
     bool Riding() const;
@@ -170,6 +172,7 @@ private:
 
     bool Live() const;
     bool LoadPerson();
+    bool LoadFlotsam();
     bool LoadRidepod();
     void Play(int motion, int flags);
 };

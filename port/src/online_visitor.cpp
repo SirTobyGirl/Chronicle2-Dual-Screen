@@ -48,6 +48,9 @@ std::span<u8> ReadSpace() {
 bool Look::Riding() const { return robo[ROBO_PART_LEG] > 0; }
 
 Look Checked(Look look) {
+    if (look.chara == kFlotsam && !look.Riding()) {
+        return {.chara = kFlotsam};
+    }
     if (look.Riding()) {
         look.chara = USER_CHARA_MAX; // only he has a seat in it
         constexpr std::array<std::pair<int, int>, 4> kKinds = {
@@ -140,7 +143,11 @@ bool Visitor::Load() {
     // in this visitor's own, as a monster's or a menu character's do.
     const std::string suffix = std::format("_v{}", slot_);
     dc2::text::Copy(mgTexManager.name_suffix, dc2::text::View(suffix));
-    const bool ok = !(GetCharaMemAllocPtr(&memory_, stacks_.data(), riding ? USER_CHARA_ROBO : look_.chara, 1) == 0 || !(riding ? LoadRidepod() : LoadPerson()));
+    const bool ok = !(GetCharaMemAllocPtr(&memory_, stacks_.data(), riding ? USER_CHARA_ROBO : look_.chara == kFlotsam ? USER_CHARA_MAX
+                                                                                                                       : look_.chara,
+                                          1) == 0 ||
+                      !(riding ? LoadRidepod() : look_.chara == kFlotsam ? LoadFlotsam()
+                                                                         : LoadPerson()));
     mgTexManager.name_suffix[0] = 0;
     if (!ok) {
         CT_LOG_WARN(Menu, "hub: visitor {} did not load", slot_);
@@ -237,6 +244,28 @@ bool Visitor::LoadRidepod() {
     return true;
 }
 
+// One model with all he does in it, from the story's scene.
+bool Visitor::LoadFlotsam() {
+    const auto space = ReadSpace();
+    char       path[] = "event/e200/e206/e206_h_polcurse.gltf";
+    char       info[] = "info";
+    const int  block = kVisitorTextureBlock + slot_;
+    if (LoadFile2(path, space, nullptr, LOAD_FILE_READ) == 0) {
+        return false;
+    }
+    part_[0] = std::make_unique<CActionChara>();
+    CActionChara &body = *part_[0];
+    body.Initialize(nullptr);
+    body.LoadPack(reinterpret_cast<u_int *>(space.data()), info, stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
+    if (body.GetFrame() == nullptr) {
+        return false;
+    }
+    body.texture_block = block;
+    body.move_type = ACTION_MOVE_HUMAN;
+    body.chara_type = ACTION_CHARA_MAX;
+    return true;
+}
+
 // As SetupMainUnit does for a town: the body, clothes and shoes as skins, and what is worn hung on it.
 bool Visitor::LoadPerson() {
     const auto space = ReadSpace();
@@ -297,6 +326,19 @@ void Visitor::Play(int motion, int flags) {
     }
     motion_ = motion;
     CActionChara &body = *part_[0];
+    if (look_.chara == kFlotsam) {
+        // He stands, walks with his bomb, talks and shouts; running is the walk, hurried.
+        constexpr int kTalk = 14, kNo = 15;
+        const bool    run = motion == 2 || motion == 5;
+        std::string   name = motion == kTalk ? "\x89\xEF\x98\x62" : motion == kNo                     ? "\x82\xB2\x82\xE7\x82\xA0"
+                                                                : run || (motion != 0 && motion != 4) ? "\x94\x9A\x92\x65\x95\xE0\x82\xAB"
+                                                                                                      : "\x89\xEF\x98\x62\x97\x70\x97\xA7\x82\xBF";
+        body.CCharacter2::SetMotion(name.data(), 0);
+        if (run && body.next_key != nullptr) {
+            body.SetStep(body.next_key->step * 1.6f);
+        }
+        return;
+    }
     if (!look_.Riding()) {
         std::string name = kMotions[static_cast<std::size_t>(motion)];
         body.CCharacter2::SetMotion(name.data(), flags);
@@ -384,7 +426,7 @@ float Visitor::Away(const float from[4]) const {
 
 void Visitor::Top(float out[4]) const {
     std::copy_n(part_[0]->position, 3, out);
-    out[1] += HeadHeight(look_.Riding());
+    out[1] += HeadHeight(look_.Riding()) + (look_.chara == kFlotsam ? 9.0f : 0.0f); // his top hat
     out[3] = 1.0f;
 }
 

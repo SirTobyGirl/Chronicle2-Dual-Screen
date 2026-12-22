@@ -21,6 +21,7 @@ import hub
 
 STAND, WALK, RUN = 0, 1, 2  # motion numbers (PROTOCOL.md)
 ON_FOOT = (0, 0, 0, 0)
+FLOTSAM = (2, *[0] * 8)
 LOOKS = [
     (1, 91, 123, 129, 263, *ON_FOOT),
     (0, 0, 111, 117, 258, 145, 135, 165, 155),  # the first Ridepod, on legs
@@ -84,7 +85,7 @@ class Client:
 
 async def walk(args, number: int) -> None:
     client = await Client.connect(args.url)
-    client.hello(LOOKS[number % len(LOOKS)], town=args.town)
+    client.hello(FLOTSAM if args.flotsam and number == 0 else LOOKS[number % len(LOOKS)], town=args.town)
 
     async def listen():
         while True:
@@ -123,6 +124,7 @@ async def main() -> None:
     parser.add_argument("--at", type=float, nargs=3, default=(0.0, 0.0, -157.5))
     parser.add_argument("--radius", type=float, default=80.0)
     parser.add_argument("--seconds", type=float, default=0.0, help="leave after this long, and so become ghosts")
+    parser.add_argument("--flotsam", action="store_true", help="the first one is Flotsam")
     parser.add_argument("--talk", action="store_true", help="print what the hub says")
     args = parser.parse_args()
     await asyncio.gather(*(walk(args, n) for n in range(args.players)))

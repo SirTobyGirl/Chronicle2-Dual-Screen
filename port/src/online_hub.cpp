@@ -179,6 +179,9 @@ Look MyLook() {
             look.robo[ROBO_PART_LEG] = std::max(look.robo[ROBO_PART_LEG], 1); // a save without a Ridepod gets the first parts
         }
     }
+    if (!g_hub.riding && thor_settings::OnlineFlotsam()) {
+        look.chara = kFlotsam; // to the others only: the player's own game shows Max or Monica
+    }
     return Checked(look);
 }
 

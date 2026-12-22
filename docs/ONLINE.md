@@ -61,6 +61,13 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - On the Thor (2026-12-22, own driver): with six more players round the start of each new town 60 FPS (lowest 58), 10 to 11 ms; a recorded walk
   came back as a ghost. Maps 101, 110 and 143 (houses) join their towns; 0, 16 and 22 join nothing. Doors in the new towns not tried.
 
+### Flotsam
+
+- `online_model=flotsam` in `thor-settings.txt` shows the player to others, and as a ghost, as Flotsam from Rainbow Falls: sooty, in his shorts, with a belt
+  of dynamite (`event/e200/e206/e206_h_polcurse`, from the player's own disc like the rest). No menu offers it: made for the user's own Thor.
+- He stands, walks with his bomb (running is that, hurried), talks and shouts by motions the model has. In the player's own game nothing changes.
+- Loads in 33 to 40 ms. `walker.py --flotsam` brings one.
+
 ### With a story save (2026-12-22, a copy of a Chapter 1 save, own driver, four or five walkers round the player)
 
 - Loaded from the title's Continue: joined on arriving. The save menu, saving over the file and going on worked with others there. Between the

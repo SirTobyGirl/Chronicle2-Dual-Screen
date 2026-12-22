@@ -77,7 +77,7 @@ def check_look(data: bytes) -> bytes:
     if len(data) != LOOK.size:
         raise Bad("look")
     character, *items = LOOK.unpack(data)
-    if character > 1 or any(item > 2000 for item in items):
+    if character > 2 or any(item > 2000 for item in items):
         raise Bad("look")
     return data
 
