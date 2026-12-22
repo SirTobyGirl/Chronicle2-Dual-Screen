@@ -46,6 +46,21 @@ tapping it again (it reads **HIDE**) closes it.
 Everything you do on the bottom screen goes through the game's own rules, at a safe point in its loop, so a tap never
 breaks the game's state. Touching the bottom screen never takes the controller away from the game.
 
+## Online play
+
+In Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab and Gundorada Workshop you see other players walking about, eight to a group.
+There is nothing to sign up for.
+
+- **Chat** is a list of set phrases, so nobody can type anything unwanted. Your name is made up for you, such as "Brave Wrench".
+- **Meeting a friend:** tap **HERE** on the bottom screen, or **Settings > Online Settings > Change Group**, and pick the same group.
+- **Ghosts:** the grey, see-through figures are recorded walks, some of players who were here before and some put in to start the towns off.
+  Your own latest walk in each town may be shown to others, with your made-up name and clothes.
+- **Ridepod:** once the story has given you one, take it out in these towns with its button on the bottom screen, online or not.
+- **What is shared:** where you walk, how your character looks, the phrases you pick and the mark beside your name, only while you are in
+  one of these towns. Not your saves, your real name or anything about your accounts. As with any online service, the server sees your internet
+  address while you are connected; it is not kept with the walks.
+- **Turning it off:** it starts switched on. Use **Online Features** on the title menu, or **Settings > Online Settings**.
+
 ## Made for the Thor
 
 - **Button prompts** in Nintendo layout (A on the right, B at the bottom), drawn in your Thor's colours: white, black,
