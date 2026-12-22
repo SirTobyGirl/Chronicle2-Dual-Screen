@@ -783,6 +783,10 @@ All a player needs is the Thor and their own `Dark Chronicle (PAL).iso` on it: t
   native copy above; a janitor thread that `posix_fadvise(DONTNEED)`s the image and the output archive every 500 ms
   during extraction; one worker (`--ei chronicle.import_jobs N` to try others). With one worker: Planning peaks ~2.7
   GB, conversion holds ~1 GB, `MemFree` stays above 4.5 GB.
+- **After the conversion the game starts in a new process** (`ChronicleTwoRestart`, 2026-12-22). Before, it went on in the converting one, whose
+  allocators keep much of what they took: report M4EZW was ended by Android at 4.5 GB, playing at the Channel Entrance minutes into a new game.
+  The game alone takes 1.7 to 2.1 GB and does not grow by standing, by the lower screen's pages or by changing areas (measured). The restart
+  was tested with `--ez chronicle.restart true`, not after a real conversion. The restart is not taken for a crash.
 - **vm.max_map_count.** Past memory, the model pass ("Converting models and animation…") aborted with `Scudo ERROR:
   internal map failure (NO MEMORY)` at ~1 GB RSS: `/proc/self/maps` held 65531 entries, 31k one-page
   `[anon:scudo:secondary]` blocks each with an 8 KB guard. Scudo sends a size class's overflow to its secondary

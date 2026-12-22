@@ -1,0 +1,1 @@
+- Fixes the game closing in the first session after setup, when the Thor ran out of memory
