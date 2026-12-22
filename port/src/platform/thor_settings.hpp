@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 // The AYN Thor's own settings, shown on the lower screen's Settings tab (thor_panel.cpp). Those that are the game's
 // (frame cap, interpolation, 3D resolution, the FPS counter, autosave, skip intro) stay in config.json, so the PC port
@@ -33,5 +35,19 @@ void  SetPower(Power power);
 // Whether the app looks for a new build on GitHub at start (ChronicleTwoUpdater.java).
 bool AutoUpdate();
 void SetAutoUpdate(bool on);
+
+// Whether the player meets others in town (docs/ONLINE.md): the title menu's Online Features. On until turned off.
+bool Online();
+void SetOnline(bool on);
+// Whether others see the player as Flotsam: online_model=flotsam in thor-settings.txt, which no menu offers.
+bool OnlineFlotsam();
+// online_key: 32 hexadecimal digits, by which the hub knows someone with a name of their own. Empty for everyone else. A secret:
+// never logged, sent only to the hub.
+std::vector<uint8_t> OnlineKey();
+// The mark beside the player's name (online::Flair). ChronicleTwoFlair.java gives them: for a crash report sent from this device,
+// and for answering "Enjoying the app?". The first shows by itself; a thumb only once the player picks it.
+int  OnlineFlair();
+bool HasFlair(int flair);
+void StepFlair(int direction);
 
 } // namespace thor_settings

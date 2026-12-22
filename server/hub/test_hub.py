@@ -1,0 +1,354 @@
+"""python3 -m unittest, in this folder."""
+
+import asyncio
+import json
+import math
+import random
+import tempfile
+import unittest
+import urllib.request
+
+import ghosts
+import hub
+import seed
+from walker import LOOKS, Client
+
+
+class HubTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.hub = hub.Hub(max_players=30, per_address=100)
+        self.server = await hub.start(self.hub, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+        self.clients = []
+
+    async def asyncTearDown(self):
+        for client in self.clients:
+            client.close()
+        self.server.ticker.cancel()
+        self.server.close()
+        await asyncio.sleep(0)
+
+    async def connect(self, **headers) -> Client:
+        client = await Client.connect(f"ws://127.0.0.1:{self.port}/hub", headers)
+        self.clients.append(client)
+        return client
+
+    async def join(self, look=LOOKS[0], town: int = 1) -> tuple[Client, bytes]:
+        client = await self.connect()
+        client.hello(look, town=town)
+        return client, await self.next(client)
+
+    async def next(self, client: Client, kind: int | None = None) -> bytes:
+        async with asyncio.timeout(3):
+            while True:
+                data = await client.receive()
+                if kind is None or data[0] == kind:
+                    return data
+
+    async def gone(self, client: Client):
+        with self.assertRaises((ConnectionError, asyncio.IncompleteReadError)):
+            async with asyncio.timeout(3):
+                while True:
+                    await client.receive()
+
+    async def test_two_players_meet_move_and_part(self):
+        a, welcome = await self.join(LOOKS[0])
+        self.assertEqual(welcome[:2], bytes([hub.S_WELCOME, 0]))
+        a.move(1.0, 2.0, 3.0)
+        await asyncio.sleep(0.05)
+        b, welcome = await self.join(LOOKS[1])
+        self.assertEqual(welcome[1], 1)
+        card = await self.next(b)  # the one already there, with where they stand
+        self.assertEqual((card[0], card[1], card[5:]), (hub.S_JOIN, 0, hub.LOOK.pack(*LOOKS[0])))
+        state = await self.next(b)
+        self.assertEqual(hub.MOVE.unpack(state[3:])[1:4], (1.0, 2.0, 3.0))
+        self.assertEqual((await self.next(a, hub.S_JOIN))[5:], hub.LOOK.pack(*LOOKS[1]))
+        b.move(-5.0, 0.0, 9.5, turn=math.pi, motion=2)
+        state = await self.next(a, hub.S_STATE)
+        self.assertEqual(state[:3], bytes([hub.S_STATE, 1, 1]))
+        self.assertEqual(hub.MOVE.unpack(state[3:]), (10, -5.0, 0.0, 9.5, 32768, 2, 0))
+        b.send(bytes([hub.C_EMOTE, 3]))
+        self.assertEqual(await self.next(a, hub.S_EMOTE), bytes([hub.S_EMOTE, 1, 3]))
+        b.close()
+        self.assertEqual(await self.next(a, hub.S_LEAVE), bytes([hub.S_LEAVE, 1]))
+
+    async def test_nobody_hears_themselves_and_standing_still_is_quiet(self):
+        a, _ = await self.join()
+        for _ in range(5):
+            a.move(1.0, 0.0, 0.0)
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0.4):
+                await a.receive()
+
+    async def test_groups_fill_to_a_crowd_and_friends_get_the_rest(self):
+        players = [await self.join() for _ in range(hub.CROWD + 1)]
+        self.assertEqual([len(p.players) for p in self.hub.groups(1)], [hub.CROWD, 1])
+        self.assertEqual(len({w[2:4] for _, w in players[: hub.CROWD]}), hub.CROWD)  # no two names alike
+        last = players[-1][0]
+        last.send(bytes([hub.C_GROUPS]))
+        self.assertEqual(await self.next(last, hub.S_GROUPS), bytes([hub.S_GROUPS, 2, 1, hub.CROWD, 2, 1]))
+        last.send(bytes([hub.C_GO, 1]))  # to the crowd, on purpose
+        self.assertEqual((await self.next(last, hub.S_WELCOME))[5:7], b"\1\0")
+        self.assertEqual([len(p.players) for p in self.hub.groups(1)], [hub.CROWD + 1])
+        cards = [await self.next(last, hub.S_JOIN) for _ in range(hub.CROWD)]
+        self.assertEqual(len({c[1] for c in cards}), hub.CROWD)
+
+    async def test_a_full_group_and_none_at_all_refuse(self):
+        first = [await self.join() for _ in range(hub.CROWD)]
+        for _ in range(hub.CAPACITY - hub.CROWD):
+            client, _ = await self.join()
+            client.send(bytes([hub.C_GO, 1]))
+            await self.next(client, hub.S_WELCOME)
+        client, _ = await self.join()
+        for wish in (1, 9):
+            client.send(bytes([hub.C_GO, wish]))
+            self.assertEqual(await self.next(client, hub.S_GROUPS), bytes([hub.S_GROUPS, 2, 1, hub.CAPACITY, 2, 1]))
+            await asyncio.sleep(1.05)
+        first[0][0].send(bytes([hub.C_GO, 0]))  # a new one, away from the rest
+        self.assertEqual((await self.next(first[0][0], hub.S_WELCOME))[5:7], b"\3\0")
+
+    async def test_towns_are_apart(self):
+        self.hurry()
+        self.hub.shelves[1].add(self.a_walk())
+        a, _ = await self.join(town=2)
+        b, _ = await self.join(town=3)
+        self.assertEqual(sorted(p.town for p in self.hub.plazas.values()), [2, 3])
+        b.move(1, 0, 0)
+        with self.assertRaises(TimeoutError):  # neither the other player nor another town's ghost
+            async with asyncio.timeout(0.5):
+                await a.receive()
+        for town in (0, hub.TOWNS + 1):
+            bad = await self.connect()
+            bad.hello(town=town)
+            await self.gone(bad)
+
+    async def test_a_name_of_ones_own_needs_its_key(self):
+        key = bytes(range(16))
+        self.hub.own_names = [hub.hashlib.sha256(key).hexdigest()]
+        names = []
+        for given in (key, bytes(16), b""):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, 1]) + hub.LOOK.pack(*LOOKS[0]) + given)
+            names.append((await self.next(client))[2:4])
+        self.assertEqual(names[0], bytes([hub.OWN_NAME, 1]))
+        self.assertTrue(all(name[0] < 32 for name in names[1:]))
+        bad = await self.connect()
+        bad.send(bytes([hub.C_HELLO, hub.VERSION, 1]) + hub.LOOK.pack(*LOOKS[0]) + b"short")
+        await self.gone(bad)
+
+    async def test_flotsam_is_kept_for_his_key(self):
+        key, flotsam = bytes(range(16)), hub.LOOK.pack(2, *[0] * 8, 1)
+        self.hub.own_names = [hub.hashlib.sha256(key).hexdigest()]
+        watcher, _ = await self.join()
+        for given, seen in ((key, 2), (bytes(16), 0), (b"", 0)):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, 1]) + flotsam + given)
+            self.assertEqual((await self.next(watcher, hub.S_JOIN))[5], seen)
+            client.send(bytes([hub.C_LOOK]) + hub.LOOK.pack(*LOOKS[0]))  # and by a change of looks
+            self.assertEqual((await self.next(watcher, hub.S_JOIN))[5], LOOKS[0][0])
+            client.send(bytes([hub.C_LOOK]) + flotsam)
+            self.assertEqual((await self.next(watcher, hub.S_JOIN))[5], seen)
+
+    async def test_an_empty_plaza_goes(self):
+        a, _ = await self.join()
+        a.close()
+        await asyncio.sleep(0.1)
+        self.assertEqual((self.hub.plazas, dict(self.hub.addresses)), ({}, {}))
+
+    async def test_bad_messages_end_only_that_player(self):
+        good, _ = await self.join()
+        nan = hub.MOVE.pack(10, math.nan, 0, 0, 0, 0, 0)
+        far = hub.MOVE.pack(10, 1e9, 0, 0, 0, 0, 0)
+        for message in (b"", b"\x63", b"\x02", bytes([2]) + nan, bytes([2]) + far, bytes([2]) + hub.MOVE.pack(-1, 0, 0, 0, 0, 0, 0),
+                        bytes([2]) + hub.MOVE.pack(10, 0, 0, 0, 0, 200, 0), bytes([3, 99]), bytes([4]) + hub.LOOK.pack(7, *[0] * 9)):
+            with self.subTest(message):
+                bad, _ = await self.join()
+                bad.send(message)
+                await self.gone(bad)
+        bad, _ = await self.join()
+        bad.send(b"hello", hub.OP_TEXT)
+        await self.gone(bad)
+        good.move(0, 0, 0)
+        other, _ = await self.join()
+        self.assertEqual((await self.next(other))[0], hub.S_JOIN)
+
+    async def test_a_flood_is_cut_off(self):
+        a, _ = await self.join()
+        for n in range(200):
+            a.move(float(n), 0, 0)
+        await self.gone(a)
+
+    async def test_refusals(self):
+        old = await self.connect()
+        old.hello(version=99)
+        self.assertEqual(await self.next(old), bytes([hub.S_REFUSED, hub.REFUSED_VERSION, hub.VERSION]))
+        self.hub.max_players = 0
+        self.assertEqual((await self.join())[1][:2], bytes([hub.S_REFUSED, hub.REFUSED_FULL]))
+        with self.assertRaises(ConnectionError):
+            await self.connect(Origin="https://example.org")  # a web page
+        self.hub.per_address = 0
+        with self.assertRaises(ConnectionError):
+            await self.connect()
+
+    async def test_status_and_nothing_else(self):
+        await self.join()
+        fetch = lambda path: urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=3).read()
+        self.assertEqual(json.loads(await asyncio.to_thread(fetch, "/status")), {"online": 1, "plazas": 1, "capacity": 8, "version": 1})
+        with self.assertRaises(urllib.error.HTTPError):
+            await asyncio.to_thread(fetch, "/")
+
+    async def test_the_silent_are_let_go(self):
+        hub.SILENT_SECONDS, before = 0.3, hub.SILENT_SECONDS
+        self.addCleanup(setattr, hub, "SILENT_SECONDS", before)
+        a, _ = await self.join()
+        await self.gone(a)
+
+    @staticmethod
+    def a_walk(number: bytes = b"walk", seconds: float = 25.0) -> ghosts.Walk:
+        recorder = ghosts.Recorder()
+        recorder.number = number
+        for n in range(int(seconds * 10) + 1):
+            recorder.add(100.0 + n / 10, hub.MOVE.pack(10, n * 5.0, 0, 0, 0, 2, 0))
+        return recorder.finish(b"\1\2", hub.LOOK.pack(*LOOKS[0]))
+
+    def hurry(self):
+        for name, value in {"GHOST_FIRST": 0.1, "GHOST_NEXT": (0.1, 0.1)}.items():
+            self.addCleanup(setattr, hub, name, getattr(hub, name))
+            setattr(hub, name, value)
+
+    async def test_a_new_walk_takes_the_place_of_the_players_last(self):
+        shelf = hub.Shelf(self.enterContext(tempfile.TemporaryDirectory()))
+        for number in (b"old1", b"old2", b"else"):
+            shelf.add(self.a_walk(number))
+        shelf.add(self.a_walk(b"new1"), {b"old1", b"old2", b"gone"})
+        self.assertEqual([w.number for w in shelf.walks], [b"else", b"new1"])
+        self.assertEqual({p.stem for p in shelf.folder.glob("*.walk")}, {b"else".hex(), b"new1".hex()})
+        for number in (b"own1", b"own2"):
+            walk = self.a_walk(number)
+            walk.name = bytes([hub.OWN_NAME, 1])
+            shelf.add(walk, set(), {walk.name})
+        self.assertEqual([w.number for w in shelf.walks], [b"else", b"new1", b"own2"])
+
+    async def test_most_ghosts_come_by_a_player(self):
+        steps = [(i / 10, hub.MOVE.pack(10, i * 8.0, 0.0, 0.0, 0, 2, 0)) for i in range(1000)]  # in a line, 80 units a second
+        walk = ghosts.Walk(b"line", b"\0\0", hub.LOOK.pack(*LOOKS[0]), steps)
+        self.assertAlmostEqual(walk.passes(10, 4000.0, 0.0), 37.5, delta=1.0)  # 400 short of it at 45 seconds, 8 before that
+        self.assertEqual(walk.passes(10, 100.0, 0.0), 0.0)
+        self.assertIsNone(walk.passes(10, 4000.0, 900.0))
+        self.assertIsNone(walk.passes(11, 4000.0, 0.0))
+        self.assertIsNone(walk.passes(10, 8000.0, 0.0))  # too near its end
+        shelf = hub.Shelf()
+        shelf.add(walk)
+        shelf.add(self.a_walk(b"else"))
+        found = [shelf.pick(set(), set(), [(10, 4000.0, 0.0)]) for _ in range(300)]
+        self.assertGreater(sum(w is walk and at > 30 for w, at in found), 180)
+        self.assertGreater(sum(w is not walk for w, _ in found), 10)
+
+    async def test_first_ghosts_from_one_long_take(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        rides = (0, 0, 111, 117, 258, 145, 135, 165, 155, 0)
+        take = hub.Take(folder, 1, hub.LOOK.pack(*LOOKS[2]))
+        for i in range(6000):  # ten minutes, the last three in a Ridepod
+            if i == 4200:
+                take.look(hub.LOOK.pack(*rides))
+            take.recorder.add(i / 10, hub.MOVE.pack(1, math.cos(i / 50) * 300, 0.0, math.sin(i / 50) * 300, 0, 2, 0))
+        take.keep()
+        walks = [w for _, w in seed.cut([str(p) for p in seed.Path(folder).glob("*.json")], 20, random.Random(1))]
+        self.assertEqual(len(walks), 20)
+        self.assertEqual((len({w.name for w in walks}), len({w.number for w in walks})), (20, 20))
+        for walk in walks:
+            again = ghosts.Walk.unpack(walk.pack())
+            self.assertGreaterEqual(again.steps[-1][0], ghosts.SHORTEST)
+            self.assertLessEqual(again.steps[-1][0], ghosts.LONGEST)
+            self.assertLess(walk.name[0], hub.OWN_NAME)
+            hub.check_look(walk.look)
+            self.assertNotEqual(walk.look[0], 2)
+        self.assertTrue(any(hub.LOOK.unpack(w.look)[8] for w in walks))
+
+    async def test_one_ghost_of_a_known_name_at_a_time(self):
+        self.hurry()
+        for number in range(6):
+            walk = self.a_walk(bytes([number]) * 4)
+            walk.name = bytes([hub.OWN_NAME, 1])
+            self.hub.shelves[1].add(walk)
+        self.hub.shelves[1].add(self.a_walk(b"else"))
+        a, _ = await self.join()
+        cards = [await self.next(a, hub.S_JOIN) for _ in range(2)]
+        self.assertEqual(sum(c[2] == hub.OWN_NAME for c in cards), 1)
+        await asyncio.sleep(0.5)
+        plaza = self.hub.plazas[1, 1]
+        self.assertEqual(sum(g.walk.name[0] == hub.OWN_NAME for g in plaza.ghosts.values()), 1)
+        player = next(iter(plaza.players.values()))
+        player.name, player.own_name = bytes([hub.OWN_NAME, 1]), 1  # the one it is of
+        await asyncio.sleep(0.5)
+        self.assertEqual([g.walk.number for g in plaza.ghosts.values()], [b"else"])
+
+    async def test_ghosts_fill_the_places_players_leave(self):
+        self.hurry()
+        for number in range(20):
+            self.hub.shelves[1].add(self.a_walk(bytes([number]) * 4))
+        a, _ = await self.join()
+        ghosts_met = [await self.next(a, hub.S_JOIN) for _ in range(hub.CAPACITY - 1)]
+        self.assertEqual({c[4] for c in ghosts_met}, {hub.GHOST})
+        self.assertEqual(sorted(c[1] for c in ghosts_met), list(range(1, hub.CAPACITY)))
+        plaza = self.hub.plazas[1, 1]
+        b, welcome = await self.join()
+        self.assertEqual((welcome[1], len(plaza.players), len(plaza.ghosts)), (1, 2, hub.CAPACITY - 2))
+        self.assertEqual(await self.next(a, hub.S_LEAVE), bytes([hub.S_LEAVE, 1]))
+        self.assertEqual((await self.next(a, hub.S_JOIN))[4], hub.PLAYER)
+        cards = [await self.next(b, hub.S_JOIN) for _ in range(hub.CAPACITY - 1)]
+        self.assertEqual(sorted(c[4] for c in cards), [hub.PLAYER] + [hub.GHOST] * (hub.CAPACITY - 2))
+        self.assertEqual(self.hub.online(), 2)
+        b.close()
+        self.assertEqual((await self.next(a, hub.S_JOIN))[4], hub.GHOST)  # and one takes the place again
+
+    async def test_nobody_meets_their_own_ghost(self):
+        self.hurry()
+        self.hub.shelves[1].add(self.a_walk(b"mine"))
+        a, _ = await self.join()
+        a.send(bytes([hub.C_MINE]) + b"abcd" + b"mine")
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0.5):
+                await a.receive()
+        bad, _ = await self.join()
+        bad.send(bytes([hub.C_MINE]) + b"abc")
+        await self.gone(bad)
+
+    async def test_a_walk_worth_showing_is_kept(self):
+        self.addCleanup(setattr, ghosts, "SHORTEST", ghosts.SHORTEST)
+        ghosts.SHORTEST = 0.2
+        a, welcome = await self.join()
+        for n in range(5):
+            a.move(n * 150.0, 0, 0)
+            await asyncio.sleep(0.1)
+        idle, _ = await self.join()
+        idle.move(0, 0, 0)
+        await asyncio.sleep(0.1)
+        a.close()
+        idle.close()
+        await asyncio.sleep(0.1)
+        self.assertEqual([w.number for w in self.hub.shelves[1].walks], [welcome[9:13]])
+
+    def test_pauses_are_cut_and_long_walks_end(self):
+        recorder = ghosts.Recorder()
+        place = lambda x: hub.MOVE.pack(10, x, 0, 0, 0, 0, 0)
+        recorder.add(0.0, place(0))
+        for n in range(20):
+            recorder.add(n * 5.0, place(0))  # says so every five seconds while still
+        recorder.add(100.0, place(5))
+        self.assertEqual([at for at, _ in recorder.steps], [0.0, ghosts.PAUSE])
+        self.assertLessEqual(self.a_walk(seconds=300).steps[-1][0], ghosts.LONGEST)
+
+    def test_the_shelf_keeps_the_newest_on_the_disk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            shelf = ghosts.Shelf(folder, keep=2)
+            for number in (b"1111", b"2222", b"3333"):
+                shelf.add(self.a_walk(number))
+            (shelf.folder / "bad.walk").write_bytes(b"PBG2 nonsense")
+            again = ghosts.Shelf(folder, keep=2)
+            self.assertEqual({w.number for w in again.walks}, {b"2222", b"3333"})
+            self.assertEqual([(round(a, 3), m) for a, m in again.walks[0].steps], [(round(a, 3), m) for a, m in self.a_walk().steps])
+
+
+if __name__ == "__main__":
+    unittest.main()

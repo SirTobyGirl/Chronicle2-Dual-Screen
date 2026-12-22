@@ -16,13 +16,14 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.TextView;
+import java.io.File;
 
 /**
  * The app's own dialogs on the top screen: showing one without losing the game's fullscreen, and the "Enjoying the
  * app?" question. That question comes from the 5th launch on, at the title screen, never on a launch that showed the
  * update prompt, and never once play has started. A yes leads to Ko-fi or a GitHub star, a no to the problem report
- * form; either answer ends it, "Ask me later" waits 5 more launches. Nothing is sent anywhere: the counts live in the
- * "feedback" SharedPreferences, never in a save.
+ * form; either answer ends it, "Ask me later" waits 5 more launches. Nothing is sent anywhere: the counts live
+ * in the "feedback" SharedPreferences, never in a save. Answering, either way, earns marks to wear online (ChronicleTwoFlair).
  */
 final class ChronicleTwoPrompts {
     private static final String TAG = "ChronicleTwo";
@@ -68,13 +69,16 @@ final class ChronicleTwoPrompts {
     }
 
     /** Counts this launch and, when it is time, asks a little after start. Test launches (chronicle.args) don't count. */
-    static void countLaunch(Activity activity) {
+    static void countLaunch(Activity activity, File runDir) {
         if (activity.getIntent().getStringExtra("chronicle.args") != null
                 && !activity.getIntent().getBooleanExtra("chronicle.feedback", false)) {
             return;
         }
         SharedPreferences prefs = activity.getSharedPreferences("feedback", Activity.MODE_PRIVATE);
-        if (prefs.getBoolean("done", false)) return;
+        if (prefs.getBoolean("done", false)) {
+            answered(runDir); // perhaps before there were thumbs
+            return;
+        }
         int launches = prefs.getInt("launches", 0) + 1;
         prefs.edit().putInt("launches", launches).apply();
         if (launches < prefs.getInt("ask_at", FIRST_ASK)) return;
@@ -83,7 +87,7 @@ final class ChronicleTwoPrompts {
                 Log.i(TAG, "feedback: not this launch");
                 return;
             }
-            ask(activity, prefs, launches);
+            ask(activity, runDir, prefs, launches);
         }, DELAY_MS);
     }
 
@@ -91,17 +95,19 @@ final class ChronicleTwoPrompts {
         return new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert);
     }
 
-    private static void ask(Activity activity, SharedPreferences prefs, int launches) {
+    private static void ask(Activity activity, File runDir, SharedPreferences prefs, int launches) {
         Log.i(TAG, "feedback: asking at launch " + launches);
         show(activity, builder(activity)
                 .setTitle("Enjoying Dark Chronicle DS?")
                 .setMessage("You've played a few times now, and your answer helps the project.")
                 .setPositiveButton("Yes, I am", (d, w) -> {
                     done(prefs);
+                    answered(runDir);
                     thanks(activity);
                 })
                 .setNegativeButton("Not really", (d, w) -> {
                     done(prefs);
+                    answered(runDir);
                     sorry(activity);
                 })
                 .setNeutralButton("Ask me later", (d, w) -> prefs.edit().putInt("ask_at", launches + ASK_AGAIN).apply())
@@ -129,6 +135,14 @@ final class ChronicleTwoPrompts {
                 .setPositiveButton("Report a problem", (d, w) -> open(activity, REPORT))
                 .setNegativeButton("No thanks", null)
                 .create());
+    }
+
+    /**
+     * Either answer earns both thumbs, to wear online or not. Nothing shows until the player picks one, and the question does not
+     * speak of it: it must not sway the answer.
+     */
+    private static void answered(File runDir) {
+        ChronicleTwoFlair.earn(runDir, ChronicleTwoFlair.NONE, ChronicleTwoFlair.THUMBS_UP, ChronicleTwoFlair.THUMBS_DOWN);
     }
 
     private static void done(SharedPreferences prefs) {

@@ -36,6 +36,8 @@
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "online_hub.hpp"
+#include "online_visitor.hpp"
 #include "nd_meswin.hpp"
 #include "nowload.hpp"
 #include "object/world/data_packets.hpp"
@@ -608,7 +610,8 @@ void EditInit(INIT_LOOP_ARG arg) {
     read_buffer_end = read_buffer + 260000;
     WorkBuffer.stSetChildBuffer(*main_stack, main_stack->stAlloc64(10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16), 10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16);
     textures = &mgTexManager;
-    textures->SetTableBuffer(350, 221, &TotalDataBuff);
+    online::TownStarts();
+    textures->SetTableBuffer(350 + online::kVisitorTextures, online::kVisitorTextureBlock + online::kBodies, &TotalDataBuff);
     textures->Initialize(GetVramTopAddress(), -1);
     ConfigureDataPackets(dc2::world::DataPacketMode::Bootstrap);
 
@@ -3001,6 +3004,10 @@ int EditDrawCore() {
 
     if (InInterior() == 0) {
         MainScene->DrawLensFlare(0x9D, "f_work", "f_work2");
+    }
+
+    if (NowTakePhoto() == 0 && (EditDrawFlag & std::to_underlying(EditDrawFlagBit::MenuOpening)) == 0) {
+        online::DrawNames(MainScene);
     }
 
     sgDrawSubGameSystem();

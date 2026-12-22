@@ -23,6 +23,7 @@
 #include "mg_math.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "online_hub.hpp"
 #include "padcontrol.hpp"
 #include "photo.hpp"
 #include "savedata.hpp"
@@ -887,8 +888,8 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
     stick_y = pad->Analog(PAD_ANALOG_LEFT_Y_2);
     speed_x = stick_x * cosf(angle) + stick_y * sinf(angle);
     speed_z = -stick_x * sinf(angle) + stick_y * cosf(angle);
-    speed_x *= 5.0f * frame_rate;
-    speed_z *= 5.0f * frame_rate;
+    speed_x *= 5.0f * frame_rate * online::Speed();
+    speed_z *= 5.0f * frame_rate * online::Speed();
     map = scene->GetMap(scene->active_map);
 
     if (map != nullptr && map->GetBBox(&bounds)) {
@@ -1575,6 +1576,7 @@ static void LadderControl(CScene *scene, CPadControl *pad) {
 void EditStepChara(CScene *scene) {
     int slot = {};
 
+    online::Gesture(scene);
     scene->StepChara(scene->player_chara);
 
     for (slot = EDIT_CHARA_SLOT_OTHER; slot < EDIT_CHARA_SLOT_OTHER_END; slot++) {
@@ -1585,28 +1587,35 @@ void EditStepChara(CScene *scene) {
     scene->StepChara(EDIT_CHARA_SLOT_EXTRA + 1);
     scene->StepChara(EDIT_CHARA_SLOT_EXTRA + 2);
     scene->StepChara(EDIT_CHARA_SLOT_EXTRA + 3);
+    online::Step(scene);
 }
 
 void EditDrawShadowChara(CScene *scene) {
     int slot = {};
 
-    scene->DrawCharaShadow(scene->player_chara);
+    if (!online::Riding()) {
+        scene->DrawCharaShadow(scene->player_chara);
+    }
 
     for (slot = EDIT_CHARA_SLOT_OTHER; slot < EDIT_CHARA_SLOT_OTHER_END; slot++) {
         scene->DrawCharaShadow(slot);
     }
+    online::DrawShadows(scene);
 }
 
 void EditDrawChara(CScene *scene) {
     int slot = {};
 
-    scene->DrawChara(scene->player_chara, 0);
+    if (!online::Riding()) {
+        scene->DrawChara(scene->player_chara, 0);
+    }
 
     for (slot = EDIT_CHARA_SLOT_OTHER; slot < EDIT_CHARA_SLOT_OTHER_END; slot++) {
         if (scene->GetType(SCENE_DATA_CHARA, slot) != SCENE_CHARA_TYPE_EFFECT) {
             scene->DrawChara(slot, 1);
         }
     }
+    online::Draw(scene);
 }
 
 void EditDrawEffectChara(CScene *scene) {

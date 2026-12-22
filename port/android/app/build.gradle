@@ -44,6 +44,14 @@ android {
         }
         buildConfigField 'String', 'CRASH_URL', "\"${crashUrl}\""
 
+        // The online hub (server/hub). Empty: the title menu has no Online Features. Test:
+        // CHRONICLE_HUB_URL=ws://127.0.0.1:18080/hub, with adb reverse tcp:18080 tcp:18080.
+        def hubUrl = providers.gradleProperty('hubUrl').orElse(providers.environmentVariable('CHRONICLE_HUB_URL')).getOrElse('')
+        if (!(hubUrl ==~ /|wss:\/\/[A-Za-z0-9.\-]+(:\d+)?\/[A-Za-z0-9._\-\/]+|ws:\/\/127\.0\.0\.1(:\d+)?\/[A-Za-z0-9._\-\/]+/)) {
+            throw new GradleException("hubUrl must be wss://host/path: ${hubUrl}")
+        }
+        buildConfigField 'String', 'HUB_URL', "\"${hubUrl}\""
+
         ndk {
             abiFilters 'arm64-v8a'
         }

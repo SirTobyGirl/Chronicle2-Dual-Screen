@@ -330,6 +330,22 @@ TEST(TitleLettering, EveryLabelIsInTheTitleFont) {
     }
 }
 
+// So is what the port adds to the title menu.
+TEST(TitleLettering, OnlineTextsAreInTheTitleFont) {
+    const ttffont::Face *face = dc2::font::FaceOf(dc2::font::Typeface::Title);
+    ASSERT_NE(face, nullptr);
+    for (const auto &texts : dc2::text::TitleOnlineTexts()) {
+        for (const std::string_view text : texts) {
+            EXPECT_FALSE(text.empty());
+            for (std::size_t at = 0; at < text.size();) {
+                const char32_t c = dc2::text::NextCharacter(text, at);
+                float          advance = 0;
+                EXPECT_TRUE(face->GetAdvance(c, advance)) << text << " U+" << std::hex << static_cast<std::uint32_t>(c);
+            }
+        }
+    }
+}
+
 // A blank plate's nine pieces cover it once: at its own size each lands on the texels it samples, but the middle,
 // which stretches a column of the fill; larger, only the edges and middle stretch.
 TEST(TitleLettering, PlatePiecesTileThePlate) {

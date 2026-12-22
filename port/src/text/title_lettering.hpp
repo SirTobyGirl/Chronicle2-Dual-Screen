@@ -19,6 +19,21 @@ bool DrawTitleLettering(mgCDrawPrim &prim, float x, float y, mgRect<int> cell);
 
 /**
  *
+ * Draws the title menu's Online Features button, which no atlas has, as a blank plate lettered in ChronicleTwoTitle, and
+ * under the menu what being online means.
+ *
+ */
+void DrawTitleOnline(mgCDrawPrim &prim, float x, float y, float note_x, float note_y, bool on);
+
+/**
+ *
+ * Returns what DrawTitleOnline writes in every PAL language: the button when on, when off, and the note.
+ *
+ */
+std::span<const std::array<std::string_view, 5>, 3> TitleOnlineTexts();
+
+/**
+ *
  * Describes one of the nine pieces a blank plate is drawn from, in texels from its cell's top-left.
  *
  */

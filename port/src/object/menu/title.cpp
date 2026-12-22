@@ -36,6 +36,7 @@
 #include "mglib.hpp"
 #include "movie.hpp"
 #include "nd_meswin.hpp"
+#include "online_hub.hpp"
 #include "pal_timing.hpp"
 #include "prespr.hpp"
 #include "savedata.hpp"
@@ -44,6 +45,7 @@
 #include "sound.hpp"
 #include "sysmes.hpp"
 #include "test_hooks.hpp"
+#include "text/title_lettering.hpp"
 #include "title.hpp"
 #include "userdata.hpp"
 #include "wavetable.hpp"
@@ -1601,7 +1603,9 @@ static int TitleModeKey() {
                 TitleInfo->select = 0;
             }
 
-            if (TitleHDDCheckFlag != 0) {
+            const bool online_row = TitleHDDCheckFlag == 0 && online::Available();
+
+            if (TitleHDDCheckFlag != 0 || online_row) {
                 if (TitleInfo->select > TITLE_MENU_HDD_INSTALL) {
                     TitleInfo->select = TITLE_MENU_HDD_INSTALL;
                 }
@@ -1616,7 +1620,13 @@ static int TitleModeKey() {
                 TitleInfo->idle_count = 0;
             }
 
-            if ((push & MENU_PUSH_BUTTON_DECIDE) || start != 0) {
+            const bool online_chosen = online_row && TitleInfo->select == TITLE_MENU_ONLINE;
+
+            if (online_chosen && ((push & MENU_PUSH_BUTTON_DECIDE) || start != 0 || GamePad__2.Down(PAD_LEFT) != 0 || GamePad__2.Down(PAD_RIGHT) != 0)) {
+                online::SetEnabled(!online::Enabled());
+                MenuSePlay(SYSTEM_SE_DECIDE);
+                TitleInfo->idle_count = 0;
+            } else if ((push & MENU_PUSH_BUTTON_DECIDE) || start != 0) {
                 if (TitleInfo->select == TITLE_MENU_NEW_GAME) {
                     TitlePhase = TITLE_PHASE_NEW_GAME;
                     TitleScene->fade.FadeOut(0x28, 0.0f, 0.0f, 0.0f);
@@ -1833,7 +1843,9 @@ void TitleModeDraw() {
     row_num = 5;
     x = (mgScreenWidth - button_rect.right) >> 1;
 
-    if (TitleHDDCheckFlag == 0) {
+    const bool online_row = TitleHDDCheckFlag == 0 && online::Available();
+
+    if (TitleHDDCheckFlag == 0 && !online_row) {
         y = 0x64;
         row_num = 4;
     }
@@ -1846,7 +1858,7 @@ void TitleModeDraw() {
         prim.Color(0, 0, 0, fptosi(TitleInfo->menu_alpha / 3.0f));
         PrimQuad(&prim, static_cast<float>(x + 4), static_cast<float>(y + 4), button_rect);
 
-        if ((i == TITLE_MENU_HDD_INSTALL && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0)) {
+        if ((i == TITLE_MENU_HDD_INSTALL && !online_row && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0)) {
             prim.Color(0x48, 0x48, 0x48, fptosi(TitleInfo->menu_alpha));
         } else {
             prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->menu_alpha));
@@ -1854,7 +1866,12 @@ void TitleModeDraw() {
 
         button_rect.left = btn_tblxy[i][0];
         button_rect.top = btn_tblxy[i][1];
-        PrimQuad(&prim, static_cast<float>(x), static_cast<float>(y), button_rect);
+
+        if (online_row && i == TITLE_MENU_ONLINE) {
+            dc2::text::DrawTitleOnline(prim, static_cast<float>(x), static_cast<float>(y), static_cast<float>(mgScreenWidth) * 0.5f, static_cast<float>(y + 0x4C), online::Enabled());
+        } else {
+            PrimQuad(&prim, static_cast<float>(x), static_cast<float>(y), button_rect);
+        }
 
         if (i == TitleInfo->select) {
             cursor_goal_y = static_cast<float>(y);

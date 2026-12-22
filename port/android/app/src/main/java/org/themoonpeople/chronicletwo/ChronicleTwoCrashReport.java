@@ -392,6 +392,7 @@ final class ChronicleTwoCrashReport {
 
     /** What went, for the player to look at later; the oldest go first. */
     private void keepCopy(byte[] body, String code) {
+        ChronicleTwoFlair.earn(runDir, ChronicleTwoFlair.BUG_HUNTER, ChronicleTwoFlair.BUG_HUNTER);
         File dir = new File(runDir, "sent_reports");
         try {
             dir.mkdirs();

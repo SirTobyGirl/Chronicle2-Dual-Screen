@@ -43,7 +43,7 @@ public final class ChronicleTwoActivity extends SDLActivity {
         // Looks for a newer APK on the fork's GitHub releases and installs it at the title screen.
         new ChronicleTwoUpdater(this, runDir()).start();
         // From the 5th launch on: "Enjoying the app?" (ChronicleTwoPrompts).
-        ChronicleTwoPrompts.countLaunch(this);
+        ChronicleTwoPrompts.countLaunch(this, runDir());
     }
 
     @Override

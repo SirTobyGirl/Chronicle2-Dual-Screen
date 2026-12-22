@@ -1,0 +1,228 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+
+#include "charasetup.hpp"
+#include "mg_memory.hpp"
+
+class CActionChara;
+class COutLineDraw;
+class CScene;
+
+namespace online {
+
+inline constexpr int kVisitors = 7;           // everyone else in a plaza of eight
+inline constexpr int kBodies = kVisitors + 1; // and the player's own Ridepod
+
+// Each visitor's pictures have a texture block of their own, beyond the 221 blocks and 350 textures of retail's town table.
+inline constexpr int kVisitorTextureBlock = 221;
+inline constexpr int kVisitorTextures = 24 * kBodies;
+
+// Who someone is and what a town shows them wearing.
+inline constexpr int kFlotsam = 2; // a look's third character: Flotsam as he runs from Rainbow Falls, sooty and in his shorts
+
+struct Look {
+    int  chara = 0;                                // USER_CHARA_MAX, USER_CHARA_MONICA or kFlotsam, who wears no items
+    int  arm = 0, head = 0, feet = 0, clothes = 0; // item numbers
+    int  robo[4] = {};                             // the Ridepod they are in, by ROBO_PART_SLOT; no legs, no Ridepod
+    int  flair = 0;                                // Flair; no part of what is loaded
+    bool Riding() const;
+    bool operator==(const Look &) const = default;
+};
+
+// The look with every item that this character cannot wear in that place changed for the usual one. What another player
+// sends goes through here before any file is opened.
+Look Checked(Look look);
+
+// The towns people meet in, as the hub numbers them (server/hub/PROTOCOL.md), by the game's map numbers (map/map.cfg), a
+// town's houses with it. 0 anywhere else: the towns the player builds, stations, dungeons, the story's own copies of a town.
+constexpr int TownOf(int map) {
+    switch (map) {
+        case 25: // Jurak Mall
+            return 2;
+        case 26: // Starlight Temple, Lao Chao's Bistro, Star Items, Starlight Weapon Shop
+        case 101:
+        case 112:
+        case 140:
+            return 3;
+        case 82: // Luna Lab, the Central Lab, Labs 1 to 4
+        case 110:
+        case 113:
+        case 114:
+        case 141:
+        case 142:
+            return 4;
+        case 102: // Gundorada Workshop, G-WEAPONS, G-PARTS, G-TOOLS
+        case 143:
+        case 144:
+        case 156:
+            return 5;
+        default:
+            return (map >= 10 && map <= 14) || (map >= 27 && map <= 52) || map == 89 ? 1 : 0; // Palm Brinks
+    }
+}
+
+// Whether a map of those towns is out of doors.
+constexpr bool OutOfDoors(int map) { return (map >= 10 && map <= 14) || map == 25 || map == 26 || map == 82 || map == 102; }
+
+// Palm Brinks out of doors is five maps joined in one space, 10 to 14.
+constexpr bool SamePlace(int a, int b) { return a == b || (a >= 10 && a <= 14 && b >= 10 && b <= 14); }
+
+// Where someone is and what they are doing.
+struct Move {
+    int     map = -1;
+    float   position[3] = {};
+    float   turn = 0.0f;
+    int     motion = 0; // kMotions
+    uint8_t flags = 0;
+};
+
+// The motions a town uses, by the number they are sent as (server/hub/PROTOCOL.md). Max and Monica share the names.
+inline constexpr std::array<const char *, 37> kMotions = {
+    "\x97\xA7\x82\xBF",                         // standing
+    "\x95\xE0\x82\xAB",                         // walking
+    "\x91\x96\x82\xE8",                         // running
+    "\x97\x8E\x89\xBA\x92\x86",                 // falling
+    "\x92\x85\x92\x6E",                         // landing
+    "\x90\x85\x92\x86\x91\x96\x82\xE8",         // running in water
+    "\x82\xCC\x82\xDA\x82\xE9",                 // onto a ladder from below
+    "\x8D\x7E\x82\xE8\x82\xE9",                 // and from above
+    "\x82\xCC\x82\xDA\x82\xE8\x92\xE2\x8E\x7E", // still, going up
+    "\x8D\x7E\x82\xE8\x92\xE2\x8E\x7E",         // still, going down
+    "\x82\xCC\x82\xDA\x82\xE8L",                // a step up
+    "\x8D\x7E\x82\xE8L",                        // a step down
+    "\x82\xCC\x82\xDA\x82\xE8\x8A\xAE\x97\xB9", // off at the top
+    "\x8D\x7E\x82\xE8\x8A\xAE\x97\xB9",         // off at the bottom
+    "\x89\xEF\x98\x62",                         // talking
+    "\x82\xBE\x82\xDF\x82\xBE\x82\xDF",         // shaking the head
+    // Fishing, which Max has from a file of its own (kFishing and on).
+    "\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x97\xA7\x82\xBF",         // with the rod: standing
+    "\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x95\xE0\x82\xAB",         // walking
+    "\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x91\x96\x82\xE8",         // running
+    "\x65\x78\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x97\xA7\x82\xBF", // the same three, after a cast
+    "\x65\x78\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x95\xE0\x82\xAB",
+    "\x65\x78\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x91\x96\x82\xE8",
+    "\x8A\xC6\x93\x8A\x82\xB0",                                             // casting
+    "\x8A\xC6\x82\xBD\x82\xE7\x82\xB5\x97\xA7\x82\xBF",                     // waiting for a bite
+    "\x82\xB5\x82\xE1\x82\xAD\x82\xE8\x8F\xE3",                             // a tug at the line: up
+    "\x82\xB5\x82\xE1\x82\xAD\x82\xE8\x8D\xB6",                             // left
+    "\x82\xB5\x82\xE1\x82\xAD\x82\xE8\x89\x45",                             // right
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x97\xA7\x82\xBF",                     // a bite: standing
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x8F\xE3",                     // the rod up
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x8D\xB6",                     // left
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x89\x45",                     // right
+    "\x92\xDE\x82\xE8\x8F\xE3\x82\xB0",                                     // landing it
+    "\x92\xDE\x82\xE8\x8F\xE3\x82\xB0\x8A\xEC\x82\xD1",                     // a catch
+    "\x92\xDE\x82\xE8\x8F\xE3\x82\xB0\x8A\xEC\x82\xD1\x4C",                 // and on
+    "\x92\xDE\x82\xEA\x82\xC8\x82\xA2",                                     // no catch
+    "\x92\xDE\x82\xEA\x82\xC8\x82\xA2\x82\xAA\x82\xC1\x82\xA9\x82\xE8",     // how sad
+    "\x92\xDE\x82\xEA\x82\xC8\x82\xA2\x82\xAA\x82\xC1\x82\xA9\x82\xE8\x4C", // and on
+};
+
+inline constexpr int kFishing = 16;
+
+// Another player's character in a town. It is not in the scene's slots, which feed photos, talking and events.
+// How far over the feet a name stands: just clear of the hat.
+constexpr float HeadHeight(bool riding) { return riding ? 60.0f : 31.0f; }
+
+class Visitor {
+public:
+    explicit Visitor(int slot);
+    ~Visitor();
+    Visitor(const Visitor &) = delete;
+    Visitor &operator=(const Visitor &) = delete;
+
+    void SetLook(const Look &look, bool ghost = false);
+    void Hear(const Move &move, double now);
+    void Unload();
+
+    bool WantsLoad() const { return !loaded_ && !gave_up_; }
+
+    bool Load();
+
+    bool Loaded() const { return loaded_; }
+
+    // Someone who was here before: grey and see-through.
+    bool Ghost() const { return ghost_; }
+
+    void Step(CScene *scene, double now);
+    // Puts the character straight where someone is: the player's own Ridepod, which nothing delays.
+    void Place(CScene *scene, const Move &move);
+
+    void Hide() { shown_ = false; }
+
+    bool Shown() const { return shown_; }
+
+    // Squared, from a point in the world; only while shown.
+    float Away(const float from[4]) const;
+    // Just over the head, in the world.
+    void Top(float out[4]) const;
+
+    std::string name;
+    bool        known = false; // a name of their own, which the server gives only for its key
+    int         flair = 0;
+    int         emote = -1; // kEmotes, until emote_until
+    double      emote_until = 0.0;
+
+    // The player's own Ridepod is heard: its sounds go to the port a dungeon has them on, which a town leaves empty.
+    void LoadSounds();
+    void DropSounds();
+
+    void DrawShadow();
+
+    // They have left: they fade where they stand. Gone once that is done.
+    void Go() { going_ = true; }
+
+    // Loading stops the game for a moment, so whoever comes takes over the body of someone gone who looked the same.
+    bool Fits(const Look &look, bool ghost) const { return loaded_ && ghost_ == ghost && look_ == Checked(look); }
+
+    void Come() {
+        going_ = shown_ = false;
+        heard_.clear();
+        emote = -1;
+    }
+
+    bool Going() const { return going_; }
+
+    bool Gone() const { return going_ && (!shown_ || seen_ <= 0.0f); }
+
+    // lined: with the game's dark line round them.
+    void Draw(CScene *scene, bool lined);
+
+private:
+    struct Heard {
+        double at;
+        Move   move;
+    };
+
+    int                                          slot_;
+    Look                                         look_;
+    bool                                         ghost_ = false;
+    bool                                         heard_too_ = false; // LoadSounds was done
+    bool                                         loaded_ = false;
+    bool                                         gave_up_ = false; // this look does not load
+    bool                                         shown_ = false;
+    bool                                         going_ = false;
+    float                                        seen_ = 0.0f; // how far they have faded in, to 1
+    int                                          motion_ = -1;
+    std::deque<Heard>                            heard_;
+    mgCMemory                                    memory_;
+    std::array<mgCMemory, CHARA_MEM_STACK_NUM>   stacks_;
+    mgCMemory                                    fishing_memory_;
+    int                                          fishing_ = 0;   // 1 loaded, -1 does not load
+    CActionChara                                *rod_ = nullptr; // one of part_
+    std::array<std::unique_ptr<CActionChara>, 7> part_;          // the body and what it wears; or the Ridepod's legs and all on them
+
+    bool Live() const;
+    bool LoadPerson();
+    bool LoadFlotsam();
+    bool LoadFishing();
+    bool LoadRidepod();
+    void Play(int motion, int flags);
+};
+
+} // namespace online
