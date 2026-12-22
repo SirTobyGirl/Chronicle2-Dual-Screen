@@ -57,12 +57,35 @@ std::int64_t      counted_tick = 0;
 int               wait_start = 0;
 int               wait_frames = 0;
 
+#ifdef __ANDROID__
+// Whether the last tick's own image may be shown: not where the display image differs from it (letterbox bars, a pause picture).
+bool tick_image_allowed = true;
+// Displays of the 30 Hz game frame now waiting: the one between, then its own image.
+int pair_shown = 0;
+
+/**
+ * Reports whether a tick's own image is shown as it is: at 60 frames a second it is one of them, so drawing it again only heats
+ * the device. A 60 Hz tick then costs one render instead of two, a 30 Hz game frame two instead of three. The Switch does the
+ * same on its render thread, which Android runs without.
+ */
+bool ShowsTickImages() {
+    // DC2_TICK_IMAGES=0 draws them again, to compare.
+    static const bool allowed = [] {
+        const char *setting = std::getenv("DC2_TICK_IMAGES");
+        return setting == nullptr || std::string_view(setting) != "0";
+    }();
+    return allowed && tick_image_allowed && std::abs(settings.max_fps - 60.0) < .1;
+}
+#endif
+
 /**
  * Enables intermediate displays for game frames below the requested presentation cadence.
  */
 bool InterpolateFrame([[maybe_unused]] int frames) {
 #ifdef __SWITCH__
     return settings.interpolation && frames > 1;
+#elifdef __ANDROID__
+    return settings.interpolation && (frames > 1 || !ShowsTickImages());
 #else
     return settings.interpolation;
 #endif
@@ -589,6 +612,13 @@ bool BetweenTicks(double fraction, Clock::time_point next_tick) {
         return false;
     }
 
+#ifdef __ANDROID__
+    const bool pair = interpolation && wait_frames == 2 && ShowsTickImages() && !PresentMouseActive() && !ClockUnbounded();
+    if (pair && pair_shown == 2) {
+        return false;
+    }
+#endif
+
     const auto decision = pacer.Next(Clock::now(), next_tick, settings.max_fps);
     if (decision.action == PresentPacer::Action::Tick) {
         return false;
@@ -598,6 +628,26 @@ bool BetweenTicks(double fraction, Clock::time_point next_tick) {
         std::this_thread::sleep_until(decision.deadline);
         return true;
     }
+
+#ifdef __ANDROID__
+    if (pair) {
+        // Late: with one field left there is time for the game frame's own image only.
+        if (pair_shown == 1 || ClockTickCount() - wait_start >= 1) {
+            if (!PresentCanonicalFrame()) {
+                return false;
+            }
+            pair_shown = 2;
+            tick_shown = true;
+            return true;
+        }
+        // Halfway whatever the clock says, so that motion takes even steps. PresentTickEnd shows the own image if this wait cannot.
+        if (!pacer.Present([] { return DisplayFrame(0.5f, true); }, Clock::now)) {
+            return false;
+        }
+        pair_shown = 1;
+        return true;
+    }
+#endif
 
     // A game frame spans mgFrameRate ticks, so alpha is the fraction of the game frame elapsed, not of the tick.
     const float alpha = interpolation ? PresentFrameAlpha(static_cast<double>(ClockTickCount() - wait_start), fraction, wait_frames) : 1.0f;
@@ -1217,6 +1267,9 @@ void PresentTickRendered() {
 void PresentWaitFrame(int start, int frames) {
     wait_start = start;
     wait_frames = frames;
+#ifdef __ANDROID__
+    pair_shown = 0;
+#endif
     dc2::timing::WaitTicks(start, frames, BetweenTicks);
 }
 
@@ -1320,6 +1373,9 @@ std::function<void()> PresentPrepareTick(int start, int frames, bool canonical_e
 }
 
 void PresentPublishTick(int start, int frames, bool canonical_endpoint_allowed) {
+#ifdef __ANDROID__
+    tick_image_allowed = canonical_endpoint_allowed;
+#endif
     if (const auto publish = PresentPrepareTick(start, frames, canonical_endpoint_allowed)) {
         publish();
     }
