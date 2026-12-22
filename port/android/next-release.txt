@@ -1,4 +1,0 @@
-- Online play: see other players in Palm Brinks and later towns, and say hello with set phrases
-- Grey ghosts keep a town lively when it is quiet
-- Take your Ridepod out in towns, online or not
-- Online starts switched on: turn it off on the title menu or in Settings, Online Settings
