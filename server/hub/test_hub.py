@@ -116,6 +116,19 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         bad.send(bytes([hub.C_HELLO, hub.VERSION, 1]) + hub.LOOK.pack(*LOOKS[0]) + b"short")
         await self.gone(bad)
 
+    async def test_flotsam_is_kept_for_his_key(self):
+        key, flotsam = bytes(range(16)), hub.LOOK.pack(2, *[0] * 8)
+        self.hub.own_names = [hub.hashlib.sha256(key).hexdigest()]
+        watcher, _ = await self.join()
+        for given, seen in ((key, 2), (bytes(16), 0), (b"", 0)):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, 1]) + flotsam + given)
+            self.assertEqual((await self.next(watcher, hub.S_JOIN))[5], seen)
+            client.send(bytes([hub.C_LOOK]) + hub.LOOK.pack(*LOOKS[0]))  # and by a change of looks
+            self.assertEqual((await self.next(watcher, hub.S_JOIN))[5], LOOKS[0][0])
+            client.send(bytes([hub.C_LOOK]) + flotsam)
+            self.assertEqual((await self.next(watcher, hub.S_JOIN))[5], seen)
+
     async def test_an_empty_plaza_goes(self):
         a, _ = await self.join()
         a.close()

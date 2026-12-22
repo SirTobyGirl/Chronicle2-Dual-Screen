@@ -28,6 +28,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 - **Name:** two numbers, each below 32, for the game's lists of describing words and nouns. Or 255 and the number of a name of someone's own
   (`kOwnNames`), shown in gold: the hub gives it only for that name's key, of which it knows just the SHA-256 (`HUB_OWN_NAMES`, in order,
   with spaces between). A wrong key is no error.
+- **Kept characters:** Flotsam is only for name 1's key (`KEPT`). From anyone else the hub passes on Max in his usual clothes.
 - Send a move at least every 20 seconds, even when standing still, or the hub lets the player go.
 
 **Ghosts** (`ghosts.py`): a player's walk is recorded while they are here and kept when they leave, with the look and the made-up name

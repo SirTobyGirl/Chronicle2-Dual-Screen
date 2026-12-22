@@ -64,7 +64,8 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 ### Flotsam
 
 - `online_model=flotsam` in `thor-settings.txt` shows the player to others, and as a ghost, as Flotsam from Rainbow Falls: sooty, in his shorts, with a belt
-  of dynamite (`event/e200/e206/e206_h_polcurse`, from the player's own disc like the rest). No menu offers it: made for the user's own Thor.
+  of dynamite (`event/e200/e206/e206_h_polcurse`, from the player's own disc like the rest). No menu offers it: made for the user's own Thor. The
+  hub lets only the key below be him (`KEPT`); anyone else who sets it is Max to the others and as a ghost.
 - He stands, walks with his bomb (running is that, hurried), talks and shouts by motions the model has. In the player's own game nothing changes.
 - Loads in 33 to 40 ms. `walker.py --flotsam` brings one.
 

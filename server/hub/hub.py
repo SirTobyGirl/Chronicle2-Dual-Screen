@@ -44,6 +44,7 @@ REFUSED_VERSION, REFUSED_FULL = 1, 2
 PLAYER, GHOST = 0, 1  # what a join is of
 KEY = 16  # bytes after the look in the hello of someone with a name of their own
 OWN_NAME = 255  # in place of a name's first number; the second is whose
+KEPT = {2: {1}}  # characters only some may be, by the numbers of their own names: Flotsam is SirTobyGirl's
 GHOSTS = 3  # at once, for someone alone
 GHOST_FIRST = 2.5  # seconds alone before the first
 GHOST_NEXT = 4.0, 12.0  # and between two, at random
@@ -83,6 +84,12 @@ def check_look(data: bytes) -> bytes:
     if character > 2 or any(item > 2000 for item in items):
         raise Bad("look")
     return data
+
+
+def allowed_look(look: bytes, own_name: int) -> bytes:
+    """Someone who may not be a kept character is Max in his usual clothes to the others."""
+    keepers = KEPT.get(look[0])
+    return look if keepers is None or own_name in keepers else bytes(LOOK.size)
 
 
 def check_move(data: bytes) -> bytes:
@@ -321,8 +328,9 @@ class Hub:
             look, key = data[3 : 3 + LOOK.size], data[3 + LOOK.size :]
             if len(key) not in (0, KEY):
                 raise Bad("key")
-            player = Player(writer, check_look(look))
-            player.own_name = self.whose(key)
+            own_name = self.whose(key)
+            player = Player(writer, allowed_look(check_look(look), own_name))
+            player.own_name = own_name
             if self.online() >= self.max_players:
                 return self.refuse(writer, REFUSED_FULL)
             plaza = self.join(player, town)
@@ -380,7 +388,7 @@ class Hub:
                 if not self.own_ghosts:
                     player.mine = {rest[i : i + 4] for i in range(0, len(rest), 4)}
             elif kind == C_LOOK:
-                look = check_look(rest)
+                look = allowed_look(check_look(rest), player.own_name)
                 if look != player.look:
                     player.look = look
                     plaza.tell(player.card(), but=player)
