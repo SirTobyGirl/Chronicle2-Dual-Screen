@@ -62,6 +62,10 @@ int               wait_frames = 0;
 bool tick_image_allowed = true;
 // Displays of the 30 Hz game frame now waiting: the one between, then its own image.
 int pair_shown = 0;
+// When they show, in fields from the start of the game frame, and the last moment the one between is still worth it.
+constexpr double kBetweenAt = 0.85;
+constexpr double kOwnAt = 1.85;
+constexpr double kLatestBetween = 1.25;
 
 /**
  * Reports whether a tick's own image is shown as it is: at 60 frames a second it is one of them, so drawing it again only heats
@@ -619,7 +623,23 @@ bool BetweenTicks(double fraction, Clock::time_point next_tick) {
     }
 #endif
 
-    const auto decision = pacer.Next(Clock::now(), next_tick, settings.max_fps);
+#ifdef __ANDROID__
+    const double field = static_cast<double>(ClockTickCount() - wait_start) + fraction;
+    if (pair) {
+        // Each at its own moment of the game frame, not a period after the last: late in its field, when the GPU, which the
+        // device runs no faster than it must, is done with what came before. Sooner, the driver holds the present until it is.
+        const double due = pair_shown == 0 ? kBetweenAt : kOwnAt;
+        if (field < due) {
+            if (due - field > 1.0 - fraction) {
+                return false; // in the next field
+            }
+            std::this_thread::sleep_until(next_tick - std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>((std::ceil(due) - due) / ClockTickRate())));
+            return true;
+        }
+    }
+#endif
+
+    const auto decision = pacer.Next(Clock::now(), next_tick, pair ? 0.0 : settings.max_fps);
     if (decision.action == PresentPacer::Action::Tick) {
         return false;
     }
@@ -632,7 +652,7 @@ bool BetweenTicks(double fraction, Clock::time_point next_tick) {
 #ifdef __ANDROID__
     if (pair) {
         // Late: with one field left there is time for the game frame's own image only.
-        if (pair_shown == 1 || ClockTickCount() - wait_start >= 1) {
+        if (pair_shown == 1 || field >= kLatestBetween) {
             if (!PresentCanonicalFrame()) {
                 return false;
             }

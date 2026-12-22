@@ -319,10 +319,10 @@ index 5f4fe00..a732f82 100644
  } // namespace gfx
 diff --git a/src/cpp/gfx/secondary_screen.cpp b/src/cpp/gfx/secondary_screen.cpp
 new file mode 100644
-index 0000000..9603c66
+index 0000000..9da4641
 --- /dev/null
 +++ b/src/cpp/gfx/secondary_screen.cpp
-@@ -0,0 +1,455 @@
+@@ -0,0 +1,470 @@
 +// A second display (the AYN Thor's lower screen) the renderer presents to beside the main window.
 +//
 +// The host hands in the display's native window (Android only) from any thread; the device thread
@@ -335,6 +335,7 @@ index 0000000..9603c66
 +#include <android/native_window.h>
 +
 +#include <algorithm>
++#include <array>
 +#include <chrono>
 +#include <cmath>
 +#include <atomic>
@@ -360,6 +361,13 @@ index 0000000..9603c66
 +std::atomic<gfx::TextureHandle> g_source{gfx::kNullTexture};
 +std::atomic<float>              g_strip{1.0f};
 +
++// One frame's work on this screen: its command buffer may be recorded again once its fence is done.
++struct Job {
++    VkSemaphore     acquired = VK_NULL_HANDLE;
++    VkCommandBuffer cmd = VK_NULL_HANDLE;
++    VkFence         fence = VK_NULL_HANDLE;
++};
++
 +struct Secondary {
 +    std::mutex              lock;
 +    std::condition_variable taken;
@@ -373,10 +381,9 @@ index 0000000..9603c66
 +    VkExtent2D               extent = {};
 +    std::vector<VkImage>     images;
 +    std::vector<VkSemaphore> done;
-+    VkSemaphore              acquired = VK_NULL_HANDLE;
 +    VkCommandPool            pool = VK_NULL_HANDLE;
-+    VkCommandBuffer          cmd = VK_NULL_HANDLE;
-+    VkFence                  fence = VK_NULL_HANDLE;
++    std::array<Job, 4>       jobs; // as many as the main window's frames in flight
++    std::size_t              next_job = 0;
 +    uint64_t                 frames = 0;
 +    uint64_t                 retry_at = 0;
 +} s;
@@ -498,8 +505,7 @@ index 0000000..9603c66
 +    for (VkSemaphore &done : s.done) {
 +        vkCreateSemaphore(g.device, &semaphore, nullptr, &done);
 +    }
-+    if (s.acquired == VK_NULL_HANDLE) {
-+        vkCreateSemaphore(g.device, &semaphore, nullptr, &s.acquired);
++    if (s.pool == VK_NULL_HANDLE) {
 +        VkCommandPoolCreateInfo pool = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
 +        pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 +        pool.queueFamilyIndex = g.queue_family;
@@ -508,10 +514,13 @@ index 0000000..9603c66
 +        alloc.commandPool = s.pool;
 +        alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 +        alloc.commandBufferCount = 1;
-+        vkAllocateCommandBuffers(g.device, &alloc, &s.cmd);
 +        VkFenceCreateInfo fence = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
 +        fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-+        vkCreateFence(g.device, &fence, nullptr, &s.fence);
++        for (Job &job : s.jobs) {
++            vkCreateSemaphore(g.device, &semaphore, nullptr, &job.acquired);
++            vkAllocateCommandBuffers(g.device, &alloc, &job.cmd);
++            vkCreateFence(g.device, &fence, nullptr, &job.fence);
++        }
 +    }
 +    kz::Logf(kz::LogLevel::Info, "gfx", "second screen swapchain {}x{}, {} images", extent.width, extent.height, count);
 +    return true;
@@ -596,10 +605,13 @@ index 0000000..9603c66
 +        s.retry_at = s.frames + 300;
 +        return;
 +    }
-+    // The last frame's work on this screen must be done before its command buffer is recorded again.
-+    vkWaitForFences(g.device, 1, &s.fence, VK_TRUE, UINT64_MAX);
++    // Never waited for: with every job still on the GPU this screen keeps its picture for a frame, and the top one goes on.
++    Job &job = s.jobs[s.next_job];
++    if (vkGetFenceStatus(g.device, job.fence) != VK_SUCCESS) {
++        return;
++    }
 +    uint32_t index = 0;
-+    VkResult result = vkAcquireNextImageKHR(g.device, s.swapchain, 0, s.acquired, VK_NULL_HANDLE, &index);
++    VkResult result = vkAcquireNextImageKHR(g.device, s.swapchain, 0, job.acquired, VK_NULL_HANDLE, &index);
 +    if (result == VK_NOT_READY || result == VK_TIMEOUT) {
 +        return;
 +    }
@@ -616,12 +628,12 @@ index 0000000..9603c66
 +        return;
 +    }
 +
-+    vkResetCommandBuffer(s.cmd, 0);
++    vkResetCommandBuffer(job.cmd, 0);
 +    VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 +    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-+    vkBeginCommandBuffer(s.cmd, &begin);
++    vkBeginCommandBuffer(job.cmd, &begin);
 +    VkImage image = s.images[index];
-+    Barrier(s.cmd, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++    Barrier(job.cmd, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 +            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 +    VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 +    Texture *source = LookupTexture(g_source.load());
@@ -632,7 +644,7 @@ index 0000000..9603c66
 +    if (extra != 0 && main_color.image != VK_NULL_HANDLE && main_color.height > extra && !(panel_ready && strip >= 0.999f)) {
 +        // The canvas extension: the part of the raster below the output, centred, as wide as the share the screen is
 +        // given and as tall as this screen's proportions make it (never more than the rows there are).
-+        Transition(s.cmd, main_color, TransferSrc());
++        Transition(job.cmd, main_color, TransferSrc());
 +        const float aspect = static_cast<float>(s.extent.width) / static_cast<float>(s.extent.height);
 +        float       width = static_cast<float>(main_color.width) * g_canvas_shown_width.load();
 +        float       height = width / aspect;
@@ -648,15 +660,15 @@ index 0000000..9603c66
 +        region.srcOffsets[1] = {left + static_cast<int32_t>(width), top + static_cast<int32_t>(height), 1};
 +        region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 +        region.dstOffsets[1] = {static_cast<int32_t>(s.extent.width), static_cast<int32_t>(s.extent.height), 1};
-+        vkCmdBlitImage(s.cmd, main_color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
++        vkCmdBlitImage(job.cmd, main_color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
 +                       &region, VK_FILTER_LINEAR);
-+        ToRest(s.cmd, main_color);
++        ToRest(job.cmd, main_color);
 +        if (panel_ready && strip > 0.0f) {
 +            // The panel's foot over the picture's, row for row (the panel and the screen are the same shape).
 +            Image &panel = source->image;
-+            Barrier(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++            Barrier(job.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 +                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-+            Transition(s.cmd, panel, TransferSrc());
++            Transition(job.cmd, panel, TransferSrc());
 +            const int32_t src_rows = static_cast<int32_t>(static_cast<float>(panel.height) * strip);
 +            const int32_t dst_rows = static_cast<int32_t>(static_cast<float>(s.extent.height) * strip);
 +            VkImageBlit   foot = {};
@@ -666,18 +678,18 @@ index 0000000..9603c66
 +            foot.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 +            foot.dstOffsets[0] = {0, static_cast<int32_t>(s.extent.height) - dst_rows, 0};
 +            foot.dstOffsets[1] = {static_cast<int32_t>(s.extent.width), static_cast<int32_t>(s.extent.height), 1};
-+            vkCmdBlitImage(s.cmd, panel.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image,
++            vkCmdBlitImage(job.cmd, panel.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image,
 +                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &foot, VK_FILTER_LINEAR);
-+            ToRest(s.cmd, panel);
++            ToRest(job.cmd, panel);
 +        }
 +    } else if (panel_ready) {
 +        // The game's panel: black round it, the panel as large as fits at its own proportions.
 +        Image &panel = source->image;
 +        VkClearColorValue black = {};
-+        vkCmdClearColorImage(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
-+        Barrier(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++        vkCmdClearColorImage(job.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
++        Barrier(job.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 +                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-+        Transition(s.cmd, panel, TransferSrc());
++        Transition(job.cmd, panel, TransferSrc());
 +        const float fit = std::min(static_cast<float>(s.extent.width) / static_cast<float>(panel.width),
 +                                   static_cast<float>(s.extent.height) / static_cast<float>(panel.height));
 +        const int32_t width = static_cast<int32_t>(static_cast<float>(panel.width) * fit);
@@ -690,23 +702,23 @@ index 0000000..9603c66
 +        region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 +        region.dstOffsets[0] = {left, top, 0};
 +        region.dstOffsets[1] = {left + width, top + height, 1};
-+        vkCmdBlitImage(s.cmd, panel.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image,
++        vkCmdBlitImage(job.cmd, panel.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image,
 +                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_LINEAR);
-+        ToRest(s.cmd, panel);
++        ToRest(job.cmd, panel);
 +    } else {
 +        // Nothing to show yet (the game has not drawn the panel): black, which an AMOLED screen leaves off.
 +        VkClearColorValue colour = {};
 +        colour.float32[3] = 1.0f;
-+        vkCmdClearColorImage(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &range);
++        vkCmdClearColorImage(job.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &range);
 +    }
-+    Barrier(s.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
++    Barrier(job.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 +            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-+    vkEndCommandBuffer(s.cmd);
++    vkEndCommandBuffer(job.cmd);
 +
 +    VkCommandBufferSubmitInfo command = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
-+    command.commandBuffer = s.cmd;
++    command.commandBuffer = job.cmd;
 +    VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
-+    wait.semaphore = s.acquired;
++    wait.semaphore = job.acquired;
 +    wait.stageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
 +    VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
 +    signal.semaphore = s.done[index];
@@ -718,10 +730,11 @@ index 0000000..9603c66
 +    submit.pCommandBufferInfos = &command;
 +    submit.signalSemaphoreInfoCount = 1;
 +    submit.pSignalSemaphoreInfos = &signal;
-+    vkResetFences(g.device, 1, &s.fence); // only now: a submit that follows always signals it again
-+    if (vkQueueSubmit2(g.queue, 1, &submit, s.fence) != VK_SUCCESS) {
++    vkResetFences(g.device, 1, &job.fence); // only now: a submit that follows always signals it again
++    if (vkQueueSubmit2(g.queue, 1, &submit, job.fence) != VK_SUCCESS) {
 +        return;
 +    }
++    s.next_job = (s.next_job + 1) % s.jobs.size();
 +    VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
 +    present.waitSemaphoreCount = 1;
 +    present.pWaitSemaphores = &s.done[index];
@@ -748,17 +761,19 @@ index 0000000..9603c66
 +        s.handed_pending = false;
 +    }
 +    DropAll();
-+    if (s.fence != VK_NULL_HANDLE) {
-+        vkDestroyFence(g.device, s.fence, nullptr);
-+        s.fence = VK_NULL_HANDLE;
++    for (Job &job : s.jobs) {
++        if (job.fence != VK_NULL_HANDLE) {
++            vkDestroyFence(g.device, job.fence, nullptr);
++        }
++        if (job.acquired != VK_NULL_HANDLE) {
++            vkDestroySemaphore(g.device, job.acquired, nullptr);
++        }
++        job = {};
 +    }
++    s.next_job = 0;
 +    if (s.pool != VK_NULL_HANDLE) {
 +        vkDestroyCommandPool(g.device, s.pool, nullptr);
 +        s.pool = VK_NULL_HANDLE;
-+    }
-+    if (s.acquired != VK_NULL_HANDLE) {
-+        vkDestroySemaphore(g.device, s.acquired, nullptr);
-+        s.acquired = VK_NULL_HANDLE;
 +    }
 +}
 +
@@ -775,120 +790,6 @@ index 0000000..9603c66
 +namespace gfx::detail {
 +void PresentSecondary(Image &) {}
 +void ShutdownSecondary() {}
-+} // namespace gfx::detail
-+
-+#endif
-diff --git a/src/cpp/gfx/vulkan_dispatch_android.cpp b/src/cpp/gfx/vulkan_dispatch_android.cpp
-new file mode 100644
-index 0000000..7592b0e
---- /dev/null
-+++ b/src/cpp/gfx/vulkan_dispatch_android.cpp
-@@ -0,0 +1,108 @@
-+// See vulkan_commands_android.hpp. The table is filled from a libvulkan handle: the device's own, or the one
-+// libadrenotools opened over a driver the user picked (gfx::SetVulkanLibrary).
-+#ifdef __ANDROID__
-+
-+#include <dlfcn.h>
-+
-+#include <android/native_window.h>
-+#include <SDL3/SDL.h>
-+
-+#include "gfx/context.hpp"
-+#include "vulkan_commands_android.hpp"
-+
-+// One slot per command, named so the trampolines below can address it.
-+extern "C" {
-+#define X(name) __attribute__((visibility("hidden"))) void *kz_slot_##name = nullptr;
-+KZ_VULKAN_COMMANDS(X)
-+#undef X
-+}
-+
-+// A command is its trampoline: load the slot, jump. Its arguments are still in the registers they came in.
-+#define X(name)                                                                                                        \
-+    asm(".text\n"                                                                                                      \
-+        ".globl " #name "\n"                                                                                           \
-+        ".type " #name ",%function\n"                                                                                  \
-+        ".p2align 2\n" #name ":\n"                                                                                     \
-+        "adrp x16, kz_slot_" #name "\n"                                                                                \
-+        "ldr x16, [x16, :lo12:kz_slot_" #name "]\n"                                                                    \
-+        "br x16\n");
-+KZ_VULKAN_COMMANDS(X)
-+#undef X
-+
-+namespace {
-+
-+struct Slot {
-+    const char *name;
-+    void      **slot;
-+};
-+
-+const Slot kSlots[] = {
-+#define X(name) {#name, &kz_slot_##name},
-+    KZ_VULKAN_COMMANDS(X)
-+#undef X
-+};
-+
-+void *g_library_override = nullptr;
-+void *g_library = nullptr;
-+
-+} // namespace
-+
-+namespace gfx {
-+
-+void SetVulkanLibrary(void *handle) { g_library_override = handle; }
-+
-+} // namespace gfx
-+
-+namespace gfx::detail {
-+
-+void LoadVulkanCommands() {
-+    g_library = g_library_override != nullptr ? g_library_override : dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
-+    if (g_library == nullptr) {
-+        Fatal("cannot open libvulkan.so: %s", dlerror());
-+    }
-+    for (const Slot &slot : kSlots) {
-+        *slot.slot = dlsym(g_library, slot.name);
-+    }
-+    if (kz_slot_vkGetInstanceProcAddr == nullptr || kz_slot_vkCreateInstance == nullptr) {
-+        Fatal("the Vulkan library has no vkGetInstanceProcAddr or vkCreateInstance");
-+    }
-+}
-+
-+void ResolveVulkanInstanceCommands(VkInstance instance) {
-+    auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(kz_slot_vkGetInstanceProcAddr);
-+    for (const Slot &slot : kSlots) {
-+        if (PFN_vkVoidFunction function = get(instance, slot.name)) {
-+            *slot.slot = reinterpret_cast<void *>(function);
-+        }
-+    }
-+}
-+
-+VkResult CreateWindowSurface(SDL_Window *window, VkInstance instance, VkSurfaceKHR *surface) {
-+    // SDL's own would look the command up through the device's libvulkan, which is not the instance's.
-+    auto *native = static_cast<ANativeWindow *>(
-+        SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
-+    if (native == nullptr) {
-+        return VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
-+    }
-+    // The platform headers are not included (the extension's types are not declared), so the structure is spelled out.
-+    struct AndroidSurfaceInfo {
-+        VkStructureType sType;
-+        const void     *pNext;
-+        VkFlags         flags;
-+        ANativeWindow  *window;
-+    };
-+    using CreateAndroidSurface = VkResult(VKAPI_PTR *)(VkInstance, const AndroidSurfaceInfo *,
-+                                                       const VkAllocationCallbacks *, VkSurfaceKHR *);
-+    auto create = reinterpret_cast<CreateAndroidSurface>(vkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
-+    if (create == nullptr) {
-+        return VK_ERROR_EXTENSION_NOT_PRESENT;
-+    }
-+    const AndroidSurfaceInfo info = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, native};
-+    return create(instance, &info, nullptr, surface);
-+}
-+
-+void DestroyWindowSurface(VkInstance instance, VkSurfaceKHR surface) { vkDestroySurfaceKHR(instance, surface, nullptr); }
-+
 +} // namespace gfx::detail
 +
 +#endif
@@ -1016,5 +917,119 @@ index 0000000..6c5b3fd
 +    X(vkResetQueryPool) \
 +    X(vkUpdateDescriptorSets) \
 +    X(vkWaitForFences)
++
++#endif
+diff --git a/src/cpp/gfx/vulkan_dispatch_android.cpp b/src/cpp/gfx/vulkan_dispatch_android.cpp
+new file mode 100644
+index 0000000..7592b0e
+--- /dev/null
++++ b/src/cpp/gfx/vulkan_dispatch_android.cpp
+@@ -0,0 +1,108 @@
++// See vulkan_commands_android.hpp. The table is filled from a libvulkan handle: the device's own, or the one
++// libadrenotools opened over a driver the user picked (gfx::SetVulkanLibrary).
++#ifdef __ANDROID__
++
++#include <dlfcn.h>
++
++#include <android/native_window.h>
++#include <SDL3/SDL.h>
++
++#include "gfx/context.hpp"
++#include "vulkan_commands_android.hpp"
++
++// One slot per command, named so the trampolines below can address it.
++extern "C" {
++#define X(name) __attribute__((visibility("hidden"))) void *kz_slot_##name = nullptr;
++KZ_VULKAN_COMMANDS(X)
++#undef X
++}
++
++// A command is its trampoline: load the slot, jump. Its arguments are still in the registers they came in.
++#define X(name)                                                                                                        \
++    asm(".text\n"                                                                                                      \
++        ".globl " #name "\n"                                                                                           \
++        ".type " #name ",%function\n"                                                                                  \
++        ".p2align 2\n" #name ":\n"                                                                                     \
++        "adrp x16, kz_slot_" #name "\n"                                                                                \
++        "ldr x16, [x16, :lo12:kz_slot_" #name "]\n"                                                                    \
++        "br x16\n");
++KZ_VULKAN_COMMANDS(X)
++#undef X
++
++namespace {
++
++struct Slot {
++    const char *name;
++    void      **slot;
++};
++
++const Slot kSlots[] = {
++#define X(name) {#name, &kz_slot_##name},
++    KZ_VULKAN_COMMANDS(X)
++#undef X
++};
++
++void *g_library_override = nullptr;
++void *g_library = nullptr;
++
++} // namespace
++
++namespace gfx {
++
++void SetVulkanLibrary(void *handle) { g_library_override = handle; }
++
++} // namespace gfx
++
++namespace gfx::detail {
++
++void LoadVulkanCommands() {
++    g_library = g_library_override != nullptr ? g_library_override : dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
++    if (g_library == nullptr) {
++        Fatal("cannot open libvulkan.so: %s", dlerror());
++    }
++    for (const Slot &slot : kSlots) {
++        *slot.slot = dlsym(g_library, slot.name);
++    }
++    if (kz_slot_vkGetInstanceProcAddr == nullptr || kz_slot_vkCreateInstance == nullptr) {
++        Fatal("the Vulkan library has no vkGetInstanceProcAddr or vkCreateInstance");
++    }
++}
++
++void ResolveVulkanInstanceCommands(VkInstance instance) {
++    auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(kz_slot_vkGetInstanceProcAddr);
++    for (const Slot &slot : kSlots) {
++        if (PFN_vkVoidFunction function = get(instance, slot.name)) {
++            *slot.slot = reinterpret_cast<void *>(function);
++        }
++    }
++}
++
++VkResult CreateWindowSurface(SDL_Window *window, VkInstance instance, VkSurfaceKHR *surface) {
++    // SDL's own would look the command up through the device's libvulkan, which is not the instance's.
++    auto *native = static_cast<ANativeWindow *>(
++        SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
++    if (native == nullptr) {
++        return VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
++    }
++    // The platform headers are not included (the extension's types are not declared), so the structure is spelled out.
++    struct AndroidSurfaceInfo {
++        VkStructureType sType;
++        const void     *pNext;
++        VkFlags         flags;
++        ANativeWindow  *window;
++    };
++    using CreateAndroidSurface = VkResult(VKAPI_PTR *)(VkInstance, const AndroidSurfaceInfo *,
++                                                       const VkAllocationCallbacks *, VkSurfaceKHR *);
++    auto create = reinterpret_cast<CreateAndroidSurface>(vkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
++    if (create == nullptr) {
++        return VK_ERROR_EXTENSION_NOT_PRESENT;
++    }
++    const AndroidSurfaceInfo info = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, native};
++    return create(instance, &info, nullptr, surface);
++}
++
++void DestroyWindowSurface(VkInstance instance, VkSurfaceKHR surface) { vkDestroySurfaceKHR(instance, surface, nullptr); }
++
++} // namespace gfx::detail
 +
 +#endif
