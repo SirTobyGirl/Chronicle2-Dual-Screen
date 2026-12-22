@@ -92,6 +92,12 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - **Open:** the Pixel's game aborted at 14:04 that day, four seconds after a PS5 controller connected again: `art::Runtime::Abort` from
   `ibinderForJavaObject` on the game's thread, Android's own reason lost. Seen once. Next time take `adb logcat` at once.
 
+### The flairs, from the real prompts (2026-12-22, on the Thor)
+
+- "Not really" and "Yes, I am" each unlocked both thumbs and showed neither: others got flair 0. A test crash (`--crash-test abort`), the app started from
+  `ChronicleTwoSetupActivity` with `--ez chronicle.crash true`, and Send without saves: code 945HR, and others then got the beetle. The question
+  about a crash belongs to that activity: started straight in `ChronicleTwoActivity` only the game's own notice shows.
+
 ### Fishing
 
 - Whoever fishes in a town is seen fishing: 21 motions from 16 on (`kFishing`), which Max has from `chara/c01_fishing.gltf`, loaded beside a visitor's own the
