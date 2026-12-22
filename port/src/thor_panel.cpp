@@ -3705,9 +3705,7 @@ void StepSetting(SettingRow row, int direction) {
             thor_settings::StepFlair(direction);
             break;
         case SettingRow::Report:
-            if (SDL_OpenURL("https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues/new/choose")) {
-                thor_settings::UnlockFlair(online::kFeedback); // whether it is sent, only GitHub knows
-            }
+            SDL_OpenURL("https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues/new/choose");
             break;
         case SettingRow::Count:
             break;
@@ -3752,7 +3750,7 @@ const char *SettingHelp(SettingRow row) {
         case SettingRow::Online:
             return "See other players in town, and be seen";
         case SettingRow::Flair:
-            return thor_settings::HasFlair(online::kBugHunter) || thor_settings::HasFlair(online::kFeedback) ? "The mark beside your name online" : "Send a crash report or feedback for one";
+            return thor_settings::HasFlair(online::kBugHunter) || thor_settings::HasFlair(online::kThumbsUp) ? "The mark beside your name online" : "Send a crash report to earn one";
         case SettingRow::Report:
             return "Problems and ideas, on GitHub";
         case SettingRow::Count:

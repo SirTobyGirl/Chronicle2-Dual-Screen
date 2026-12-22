@@ -85,7 +85,7 @@ class Client:
 
 async def walk(args, number: int) -> None:
     client = await Client.connect(args.url)
-    client.hello(FLOTSAM if args.flotsam and number == 0 else (*LOOKS[number % len(LOOKS)][:-1], number % 3), town=args.town,
+    client.hello(FLOTSAM if args.flotsam and number == 0 else (*LOOKS[number % len(LOOKS)][:-1], number % 4), town=args.town,
                  key=bytes.fromhex(open(args.key_file).read()) if args.key_file and number == 0 else b"")
 
     async def listen():

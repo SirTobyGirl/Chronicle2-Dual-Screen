@@ -188,12 +188,15 @@ Flairs g_flairs;
 
 const Flairs &GetFlairs() {
     if (g_flairs.read == 0 || SDL_GetTicks() - g_flairs.read > 1000) { // drawn every frame
-        const std::string picked = Read()["flair"];
+        std::string picked = Read()["flair"];
+        if (picked.empty()) {
+            std::ifstream(RunDir() / "flair-newest") >> picked;
+        }
         g_flairs.shown = 0;
         for (int flair = 1; flair < online::kFlairs; flair++) {
             const bool has = Marked(flair);
             g_flairs.has[static_cast<std::size_t>(flair)] = has;
-            if (has && (picked.empty() || picked == std::to_string(flair))) {
+            if (has && (picked == std::to_string(flair) || (picked.empty() && flair == online::kBugHunter))) {
                 g_flairs.shown = flair;
             }
         }
@@ -214,11 +217,6 @@ void StepFlair(int direction) {
         flair = (flair + direction + online::kFlairs) % online::kFlairs;
     } while (flair != 0 && !HasFlair(flair));
     Write("flair", std::to_string(flair));
-    g_flairs.read = 0;
-}
-
-void UnlockFlair(int flair) {
-    std::ofstream(FlairMark(flair)).put('1');
     g_flairs.read = 0;
 }
 
@@ -277,8 +275,6 @@ bool HasFlair(int) {
 }
 
 void StepFlair(int) {}
-
-void UnlockFlair(int) {}
 
 } // namespace thor_settings
 

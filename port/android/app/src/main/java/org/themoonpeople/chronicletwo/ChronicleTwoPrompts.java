@@ -16,13 +16,14 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.TextView;
+import java.io.File;
 
 /**
  * The app's own dialogs on the top screen: showing one without losing the game's fullscreen, and the "Enjoying the
  * app?" question. That question comes from the 5th launch on, at the title screen, never on a launch that showed the
  * update prompt, and never once play has started. A yes leads to Ko-fi or a GitHub star, a no to the problem report
- * form; either answer ends it, "Ask me later" waits 5 more launches. Nothing is sent anywhere: the counts live in the
- * "feedback" SharedPreferences, never in a save.
+ * form; either answer ends it, "Ask me later" waits 5 more launches. The counts live in the "feedback" SharedPreferences, never in
+ * a save. The answer goes nowhere but beside the player's name online, which the question says (ChronicleTwoFlair).
  */
 final class ChronicleTwoPrompts {
     private static final String TAG = "ChronicleTwo";
@@ -68,13 +69,16 @@ final class ChronicleTwoPrompts {
     }
 
     /** Counts this launch and, when it is time, asks a little after start. Test launches (chronicle.args) don't count. */
-    static void countLaunch(Activity activity) {
+    static void countLaunch(Activity activity, File runDir) {
         if (activity.getIntent().getStringExtra("chronicle.args") != null
                 && !activity.getIntent().getBooleanExtra("chronicle.feedback", false)) {
             return;
         }
         SharedPreferences prefs = activity.getSharedPreferences("feedback", Activity.MODE_PRIVATE);
-        if (prefs.getBoolean("done", false)) return;
+        if (prefs.getBoolean("done", false)) {
+            answer(runDir, ChronicleTwoFlair.NONE); // answered, perhaps before there were thumbs: theirs to pick, none shown
+            return;
+        }
         int launches = prefs.getInt("launches", 0) + 1;
         prefs.edit().putInt("launches", launches).apply();
         if (launches < prefs.getInt("ask_at", FIRST_ASK)) return;
@@ -83,7 +87,7 @@ final class ChronicleTwoPrompts {
                 Log.i(TAG, "feedback: not this launch");
                 return;
             }
-            ask(activity, prefs, launches);
+            ask(activity, runDir, prefs, launches);
         }, DELAY_MS);
     }
 
@@ -91,17 +95,21 @@ final class ChronicleTwoPrompts {
         return new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert);
     }
 
-    private static void ask(Activity activity, SharedPreferences prefs, int launches) {
+    private static void ask(Activity activity, File runDir, SharedPreferences prefs, int launches) {
         Log.i(TAG, "feedback: asking at launch " + launches);
         show(activity, builder(activity)
                 .setTitle("Enjoying Dark Chronicle DS?")
-                .setMessage("You've played a few times now, and your answer helps the project.")
+                .setMessage(BuildConfig.HUB_URL.isEmpty() ? "You've played a few times now, and your answer helps the project."
+                        : "Your answer puts a thumbs up or down beside your name online, where other players see it. "
+                                + "You can change or hide it in Settings, Online, on the bottom screen.")
                 .setPositiveButton("Yes, I am", (d, w) -> {
                     done(prefs);
+                    answer(runDir, ChronicleTwoFlair.THUMBS_UP);
                     thanks(activity);
                 })
                 .setNegativeButton("Not really", (d, w) -> {
                     done(prefs);
+                    answer(runDir, ChronicleTwoFlair.THUMBS_DOWN);
                     sorry(activity);
                 })
                 .setNeutralButton("Ask me later", (d, w) -> prefs.edit().putInt("ask_at", launches + ASK_AGAIN).apply())
@@ -129,6 +137,11 @@ final class ChronicleTwoPrompts {
                 .setPositiveButton("Report a problem", (d, w) -> open(activity, REPORT))
                 .setNegativeButton("No thanks", null)
                 .create());
+    }
+
+    /** Either answer earns both thumbs, so that a player can change their mind. */
+    private static void answer(File runDir, int thumb) {
+        ChronicleTwoFlair.earn(runDir, thumb, ChronicleTwoFlair.THUMBS_UP, ChronicleTwoFlair.THUMBS_DOWN);
     }
 
     private static void done(SharedPreferences prefs) {

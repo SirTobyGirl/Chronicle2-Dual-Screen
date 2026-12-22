@@ -80,14 +80,15 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 
 ### Flairs and the online settings
 
-- A small mark before the name for those who help: a green beetle (**bug hunter**) once this device has sent a crash report, a blue speech bubble
-  (**feedback**) once the report form was opened from the app; GitHub does not tell the app whether it was sent. The app itself knows both
-  (`flair-1`, `flair-2` in the run directory, and any copy in `sent_reports`), so no server learns who sent what. Sent as a number in the
-  look, checked by nobody: it is a thank-you, not a right.
-- It shows by itself. **Settings > ONLINE** on the bottom screen picks another or none (`flair` in `thor-settings.txt`), turns Online Features on or
-  off at once, in town too, and opens the form.
-- Seen on the Thor: both marks, on the gold name too, picking none and back, off and on in town. Not tried: the form's button, and the mark coming
-  from a crash report really sent.
+- A small mark before the name: a green beetle (**bug hunter**) once this device has sent a crash report, a yellow **thumbs up** or a red **thumbs down**
+  for the answer to "Enjoying Dark Chronicle DS?". That question says that others will see the answer. Either answer earns both thumbs, so
+  a player can change their mind; whoever answered before there were thumbs can pick one, and shows none until then.
+- `ChronicleTwoFlair.java` keeps them as files in the run directory (`flair-N`, and `flair-newest` for the one to show), so no server learns who sent
+  what or said what until it is worn. Sent as a number in the look, checked by nobody: a thank-you, not a right.
+- **Settings > ONLINE** on the bottom screen picks another or none (`flair` in `thor-settings.txt`), turns Online Features on or off at once, in town too,
+  and opens the report form.
+- Seen on the Thor: the three marks, the beetle on the gold name, picking each and none, off and on in town. Not tried: the question with its new
+  words (this Thor does not ask any more), the form's button, and the mark coming from a crash report really sent.
 
 ### With a story save (2026-12-22, a copy of a Chapter 1 save, own driver, four or five walkers round the player)
 

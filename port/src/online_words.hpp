@@ -81,15 +81,16 @@ inline constexpr std::array<const char *, 32> kNamed = {
 inline constexpr int                         kOwnName = 255;
 inline constexpr std::array<const char *, 1> kOwnNames = {"SirTobyGirl"};
 
-// A mark beside the name for those who help: 0 for none. Numbers as sent; add at the end.
+// A mark beside the name: 0 for none, a crash report sent, and the answer to "Enjoying the app?". Numbers as sent; add at the end.
 enum Flair {
     kNoFlair = 0,
     kBugHunter = 1,
-    kFeedback = 2,
-    kFlairs = 3
+    kThumbsUp = 2,
+    kThumbsDown = 3,
+    kFlairs = 4
 };
 
-inline constexpr std::array<const char *, kFlairs> kFlairNames = {"NONE", "BUG HUNTER", "FEEDBACK"};
+inline constexpr std::array<const char *, kFlairs> kFlairNames = {"NONE", "BUG HUNTER", "THUMBS UP", "THUMBS DOWN"};
 
 struct Emote {
     const char *words;

@@ -54,11 +54,22 @@ constexpr int kEdge = 4;  // to the screen's edge, in pixels
 using Colour = std::array<uint8_t, 3>;
 
 constexpr std::array<std::string_view, 10> kBug = {".g.....g.", "..g...g..", "...ddd...", "g.ddddd.g", ".ggglggg.", "..gglgg..", "gggglgggg", "..gglgg..", ".ggglggg.", "g..ggg..g"};
-constexpr std::array<std::string_view, 10> kBubble = {".........", ".ccccccc.", "ccccccccc", "ccwcwcwcc", "ccccccccc", "ccccccccc", ".ccccccc.", ".ccc.....", ".cc......", ".c......."};
+constexpr std::array<std::string_view, 10> kUp = {"....yy...", "...yyy...", "...yy....", "..yyy....", "wyyyyyyy.", "wyyyyyyy.", "wyyyyyyy.", "wyyyyyy..", "wyyyyyy..", "........."};
+constexpr std::array<std::string_view, 10> kDown = {".........", "wrrrrrr..", "wrrrrrr..", "wrrrrrrr.", "wrrrrrrr.", "wrrrrrrr.", "..rrr....", "...rr....", "...rrr...", "....rr..."};
 
 // A flair's pixels, in the size of a letter; nothing for one this build does not know.
-const std::array<std::string_view, 10> *Icon(int flair) { return flair == kBugHunter ? &kBug : flair == kFeedback ? &kBubble
-                                                                                                                  : nullptr; }
+const std::array<std::string_view, 10> *Icon(int flair) {
+    switch (flair) {
+        case kBugHunter:
+            return &kBug;
+        case kThumbsUp:
+            return &kUp;
+        case kThumbsDown:
+            return &kDown;
+        default:
+            return nullptr;
+    }
+}
 
 constexpr int kIconAdvance = 11;
 
@@ -70,8 +81,10 @@ Colour Ink(char ink) {
             return {0x20, 0x80, 0x28}; // its head
         case 'l':
             return {0x18, 0x60, 0x20}; // between its wings
-        case 'c':
-            return {0x38, 0xB8, 0xF0}; // the speech bubble
+        case 'y':
+            return {0xFF, 0xD0, 0x48}; // a thumb up
+        case 'r':
+            return {0xF0, 0x58, 0x48}; // and down
         default:
             return {0xFF, 0xFF, 0xFF};
     }
