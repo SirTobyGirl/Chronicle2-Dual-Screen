@@ -177,6 +177,15 @@ public:
     // They have left: they fade where they stand. Gone once that is done.
     void Go() { going_ = true; }
 
+    // Loading stops the game for a moment, so whoever comes takes over the body of someone gone who looked the same.
+    bool Fits(const Look &look, bool ghost) const { return loaded_ && ghost_ == ghost && look_ == Checked(look); }
+
+    void Come() {
+        going_ = shown_ = false;
+        heard_.clear();
+        emote = -1;
+    }
+
     bool Going() const { return going_; }
 
     bool Gone() const { return going_ && (!shown_ || seen_ <= 0.0f); }

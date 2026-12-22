@@ -78,14 +78,32 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(0.4):
                 await a.receive()
 
-    async def test_a_full_plaza_opens_another_and_the_fullest_fills_first(self):
-        players = [await self.join() for _ in range(hub.CAPACITY + 1)]
-        self.assertEqual(sorted(len(p.players) for p in self.hub.plazas.values()), [1, hub.CAPACITY])
-        self.assertEqual(len({w[2:4] for _, w in players[: hub.CAPACITY]}), hub.CAPACITY)  # no two names alike
-        players[0][0].close()
-        await asyncio.sleep(0.1)
-        await self.join()
-        self.assertEqual(self.hub.plazas[1].players.keys(), set(range(hub.CAPACITY)))
+    async def test_groups_fill_to_a_crowd_and_friends_get_the_rest(self):
+        players = [await self.join() for _ in range(hub.CROWD + 1)]
+        self.assertEqual([len(p.players) for p in self.hub.groups(1)], [hub.CROWD, 1])
+        self.assertEqual(len({w[2:4] for _, w in players[: hub.CROWD]}), hub.CROWD)  # no two names alike
+        last = players[-1][0]
+        last.send(bytes([hub.C_GROUPS]))
+        self.assertEqual(await self.next(last, hub.S_GROUPS), bytes([hub.S_GROUPS, 2, 1, hub.CROWD, 2, 1]))
+        last.send(bytes([hub.C_GO, 1]))  # to the crowd, on purpose
+        self.assertEqual((await self.next(last, hub.S_WELCOME))[5:7], b"\1\0")
+        self.assertEqual([len(p.players) for p in self.hub.groups(1)], [hub.CROWD + 1])
+        cards = [await self.next(last, hub.S_JOIN) for _ in range(hub.CROWD)]
+        self.assertEqual(len({c[1] for c in cards}), hub.CROWD)
+
+    async def test_a_full_group_and_none_at_all_refuse(self):
+        first = [await self.join() for _ in range(hub.CROWD)]
+        for _ in range(hub.CAPACITY - hub.CROWD):
+            client, _ = await self.join()
+            client.send(bytes([hub.C_GO, 1]))
+            await self.next(client, hub.S_WELCOME)
+        client, _ = await self.join()
+        for wish in (1, 9):
+            client.send(bytes([hub.C_GO, wish]))
+            self.assertEqual(await self.next(client, hub.S_GROUPS), bytes([hub.S_GROUPS, 2, 1, hub.CAPACITY, 2, 1]))
+            await asyncio.sleep(1.05)
+        first[0][0].send(bytes([hub.C_GO, 0]))  # a new one, away from the rest
+        self.assertEqual((await self.next(first[0][0], hub.S_WELCOME))[5:7], b"\3\0")
 
     async def test_towns_are_apart(self):
         self.hurry()
@@ -196,22 +214,24 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(setattr, hub, name, getattr(hub, name))
             setattr(hub, name, value)
 
-    async def test_someone_alone_meets_ghosts_until_company_comes(self):
+    async def test_ghosts_fill_the_places_players_leave(self):
         self.hurry()
-        self.hub.shelves[1].add(self.a_walk())
+        for number in range(20):
+            self.hub.shelves[1].add(self.a_walk(bytes([number]) * 4))
         a, _ = await self.join()
-        card = await self.next(a, hub.S_JOIN)
-        self.assertEqual((card[1], card[2:4], card[4], card[5:]), (7, b"\1\2", hub.GHOST, hub.LOOK.pack(*LOOKS[0])))
-        places = [hub.MOVE.unpack((await self.next(a, hub.S_STATE))[3:])[1] for _ in range(4)]
-        self.assertEqual(places, sorted(places))
-        self.assertEqual(self.hub.online(), 1)
-        b, _ = await self.join()
+        ghosts_met = [await self.next(a, hub.S_JOIN) for _ in range(hub.CAPACITY - 1)]
+        self.assertEqual({c[4] for c in ghosts_met}, {hub.GHOST})
+        self.assertEqual(sorted(c[1] for c in ghosts_met), list(range(1, hub.CAPACITY)))
+        plaza = self.hub.plazas[1, 1]
+        b, welcome = await self.join()
+        self.assertEqual((welcome[1], len(plaza.players), len(plaza.ghosts)), (1, 2, hub.CAPACITY - 2))
+        self.assertEqual(await self.next(a, hub.S_LEAVE), bytes([hub.S_LEAVE, 1]))
         self.assertEqual((await self.next(a, hub.S_JOIN))[4], hub.PLAYER)
-        self.assertEqual(await self.next(a, hub.S_LEAVE), bytes([hub.S_LEAVE, 7]))
-        b.move(1, 0, 0)
-        a.move(1, 0, 0)
-        await asyncio.sleep(0.4)
-        self.assertEqual(self.hub.plazas[1].ghosts, {})
+        cards = [await self.next(b, hub.S_JOIN) for _ in range(hub.CAPACITY - 1)]
+        self.assertEqual(sorted(c[4] for c in cards), [hub.PLAYER] + [hub.GHOST] * (hub.CAPACITY - 2))
+        self.assertEqual(self.hub.online(), 2)
+        b.close()
+        self.assertEqual((await self.next(a, hub.S_JOIN))[4], hub.GHOST)  # and one takes the place again
 
     async def test_nobody_meets_their_own_ghost(self):
         self.hurry()

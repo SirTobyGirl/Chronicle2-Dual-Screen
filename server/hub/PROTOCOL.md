@@ -10,6 +10,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 3 Emote | number u8, below 16; one a second is passed on |
 | 4 Look, when it changes | a look |
 | 5 Mine, after a welcome | the walk numbers of this device, 4 bytes each, 30 at most |
+| 6 Groups | nothing: asks for the list |
+| 7 Go, to another group; one a second | its number u8, 0 for a new one |
 
 | To the game | Bytes after the kind |
 |---|---|
@@ -19,9 +21,13 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 4 State, ten a second while anyone moves | count u8, then for each: id u8, a move |
 | 5 Emote | id u8, number u8 |
 | 6 Refused | why u8 (1 another version, 2 full), the hub's version u8 |
+| 7 Groups | count u8, 30 at most, then for each: number u8, players u8 |
 
 - **Town:** 1 Palm Brinks, 2 Jurak Mall, 3 Starlight Temple, 4 Luna Lab, 5 Gundorada Workshop, each with its houses. Players and ghosts of one town
   are never in another. Another town is another connection.
+- **Groups:** a plaza is a group of the town and numbered in it. A hello gets the fullest one with fewer than six players (`CROWD`), so that two
+  places stay for those who Go there on purpose, and a new one when there is none. Go is answered with another welcome, and all joins again, or
+  with the list when that group is full or gone. Players only are counted.
 - **Look:** character u8 (0 Max, 1 Monica, 2 Flotsam, who wears none of the items), then u16 item numbers for armband, head, feet and clothes,
   then for the Ridepod they are in: arm, body, energy pack and legs, or four zeros on foot, then flair u8 (0 none,
   1 bug hunter, 2 thumbs up, 3 thumbs down; below 16): the game's word, checked by nobody.
@@ -33,8 +39,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 - Send a move at least every 20 seconds, even when standing still, or the hub lets the player go.
 
 **Ghosts** (`ghosts.py`): a player's walk is recorded while they are here and kept when they leave, with the look and the made-up name
-but nothing of whose it was: at least 20 seconds and 400 units, at most three minutes, with stands cut to two seconds. Someone alone in
-a plaza sees up to three, each sent as a join of a ghost, states and a leave; they leave when another player comes. The welcome's walk
+but nothing of whose it was: at least 20 seconds and 400 units, at most three minutes, with stands cut to two seconds. Ghosts have
+all the places of a plaza that players leave empty, each sent as a join of a ghost, states and a leave; one goes when a player needs the place. The welcome's walk
 number is the new recording's. The game keeps its last 30 and says them as Mine, so that nobody meets their own ghost. The newest 50 of each town are
 kept, in memory, or on the disk in the folder `HUB_WALKS` names (`HUB_KEEP_WALKS` for another number). `HUB_OWN_GHOSTS=1` shows players
 their own too, to test alone.

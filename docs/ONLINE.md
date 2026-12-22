@@ -10,8 +10,8 @@ It replaces a hub beside the story, planned earlier the same day. In their own g
 - **Seeing and set phrases only.** Nobody can touch another's items, quests, villagers, time of day or saves. Others are walked through.
 - **Strangers:** no text anywhere. Names are made of the game's words ("Brave Porcuss"). Anyone can be hidden (to do). Players reach only
   the server, so they never see each other's addresses.
-- **Plazas** of 8. The fullest one with room fills first; a new one opens when all are full.
-- **Ghosts:** with nobody there, up to three walks recorded from earlier players, grey and see-through (or solid grey if that looks
+- **Plazas** of 8, called groups in the game ("Groups", below).
+- **Ghosts:** in every place players leave empty, walks recorded from earlier players, grey and see-through (or solid grey if that looks
   wrong), silent, not counted, gone when a real player comes. The server keeps the newest 50 or so, three minutes at most, without long
   pauses; the Thor remembers which are its own and skips them. The note at the title says so.
 - **Put aside:** fishing and golf together. Ridepods are back (below).
@@ -67,6 +67,16 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   driver five milliseconds a picture (Starlight Temple 43 FPS; 60 without).
 - On the Thor (2026-12-22, own driver): with six more players round the start of each new town 60 FPS (lowest 58), 10 to 11 ms; a recorded walk
   came back as a ghost. Maps 101, 110 and 143 (houses) join their towns; 0, 16 and 22 join nothing. Doors in the new towns not tried.
+
+### Groups, and ghosts in every empty place (2026-12-22)
+
+- The user's worry: two friends in different plazas. Settings > **ONLINE SETTINGS** > **CHANGE GROUP**, or a tap on HERE, lists the town's groups with their
+  players; a tap goes there, or to a new one. By itself a group gets six, so two places are left for friends. After a lost connection
+  the game goes back to the group the player picked (`picked`).
+- Ghosts fill the places players leave empty, beside players too, and make way one by one. Seven on the Thor's own driver, two in Ridepods: 60 FPS,
+  53.5 the lowest. A load stops the game for 30 to 90 ms, so a body stays after its owner has gone, for the next who looks the same (`Visitor::Fits`).
+- **Fixed: with everyone standing still the connection went after 60 seconds.** The hub says nothing when nobody moves, and the game pinged only when it
+  had nothing to send, but someone standing still says so every five seconds. It pings every ten now; 2.5 minutes stood on the Thor.
 
 ### Fishing
 

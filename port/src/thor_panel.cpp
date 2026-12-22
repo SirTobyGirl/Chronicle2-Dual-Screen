@@ -13,6 +13,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gamedata.hpp"
@@ -1047,6 +1048,7 @@ bool TownTouch(int action, float x, float y) {
 // actions for the game for ProcessTick. Called from the draw, so the tabs answer in a town or a menu too. items_live: the
 // character is in play, so the items can be used and moved.
 bool SettingsTouch(int action, float x, float y);
+extern bool g_setting_online, g_setting_groups;
 
 // In a town, where the bar's three item buttons are no use: Chat and how many are here while others can be, and the Ridepod's
 // between them once Max has one. Without it Chat has that place too.
@@ -1086,6 +1088,10 @@ bool HubTouch(int action, float x, float y) {
     } else if (ride) {
         online::ToggleRidepod();
         g_page = -1;
+    } else if (hub && kSlot[2].Contains(x, y)) { // how many are here: the groups
+        const bool open = g_page == kPageSettings && g_setting_groups;
+        g_page = open ? -1 : kPageSettings;
+        g_setting_online = g_setting_groups = !open;
     } else if (g_page == kPageChat) {
         for (int i = 0; i < static_cast<int>(online::kEmotes.size()); i++) {
             if (PhraseBox(i).Contains(x, y)) {
@@ -1834,9 +1840,7 @@ void DrawHubButtons() {
         const Box  box = i == 0 ? ChatBox() : kSlot[i];
         const bool on = (i == 0 && g_page == kPageChat) || (i == 1 && online::Riding());
         Rect(box, on ? 0x5A : kPlate.r, on ? 0x3A : kPlate.g, on ? 0x1C : kPlate.b, 220);
-        if (i < 2) {
-            PressTint(box);
-        }
+        PressTint(box);
         const Rgb edge = on ? kGoldBright : kGoldDim;
         Frame(box, on ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
         const Rgb bg{kPlate.r, kPlate.g, kPlate.b};
@@ -3590,6 +3594,7 @@ enum class SettingRow {
     SaveSync,
     Online, // from here on the second page
     Flair,
+    Group,
     Report,
     Count
 };
@@ -3597,9 +3602,14 @@ constexpr int kSettingRows = static_cast<int>(SettingRow::Count);
 constexpr int kOnlineRow = static_cast<int>(SettingRow::Online);
 constexpr Box kSettingOther{860, 36, 330, 68};
 bool          g_setting_online = false; // the second page is open
+bool          g_setting_groups = false; // and over it the town's groups
+
+constexpr int kGroupsShown = 14; // and the button for a new one
+
+Box GroupBox(int i) { return {40.0f + 393.0f * static_cast<float>(i % 3), 190.0f + 144.0f * static_cast<float>(i / 3), 374, 128}; }
 
 // One wide button in place of a value and its arrows.
-bool Wide(SettingRow row) { return row == SettingRow::SaveSync || row == SettingRow::Report; }
+bool Wide(SettingRow row) { return row == SettingRow::SaveSync || row == SettingRow::Group || row == SettingRow::Report; }
 
 Box SettingBox(int row) { return {40, 130.0f + 112.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 100}; }
 
@@ -3666,6 +3676,10 @@ std::string SettingValueText(SettingRow row) {
             return online::Enabled() ? "ON" : "OFF";
         case SettingRow::Flair:
             return online::kFlairNames[static_cast<std::size_t>(thor_settings::OnlineFlair())];
+        case SettingRow::Group: {
+            const online::Status status = online::GetStatus();
+            return status.connected ? "GROUP " + std::to_string(status.group) + " - CHANGE" : "GO TO A TOWN FIRST";
+        }
         case SettingRow::Report:
             return "OPEN THE FORM";
         case SettingRow::Count:
@@ -3718,6 +3732,9 @@ void StepSetting(SettingRow row, int direction) {
         case SettingRow::Flair:
             thor_settings::StepFlair(direction);
             break;
+        case SettingRow::Group:
+            g_setting_groups = online::InHub();
+            break;
         case SettingRow::Report:
             SDL_OpenURL("https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues/new/choose");
             break;
@@ -3727,7 +3744,7 @@ void StepSetting(SettingRow row, int direction) {
 }
 
 const char *SettingLabel(SettingRow row) {
-    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "FEEDBACK"};
+    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "CHANGE GROUP", "FEEDBACK"};
     return kLabels[static_cast<int>(row)];
 }
 
@@ -3765,6 +3782,8 @@ const char *SettingHelp(SettingRow row) {
             return "See other players in town, and be seen";
         case SettingRow::Flair:
             return thor_settings::HasFlair(online::kBugHunter) || thor_settings::HasFlair(online::kThumbsUp) ? "The mark beside your name online" : "Send a crash report to earn one";
+        case SettingRow::Group:
+            return "Meet a friend: pick the same group";
         case SettingRow::Report:
             return "Problems and ideas, on GitHub";
         case SettingRow::Count:
@@ -3788,11 +3807,42 @@ void ArrowButton(const Box &box, int direction) {
              kGoldBright);
 }
 
+// The groups of the town, eight players each: two friends pick the same one.
+void DrawGroupsPage() {
+    const online::Status              status = online::GetStatus();
+    const std::vector<online::Group> &groups = online::Groups();
+    const int                         shown = std::min(static_cast<int>(groups.size()), kGroupsShown);
+    Text("Tell a friend your group's number, and meet there", 60, 142, 3);
+    for (int i = 0; i <= shown; i++) {
+        const Box box = GroupBox(i);
+        if (i == shown) {
+            DrawButton(box, "NEW GROUP", status.here > 1);
+            break;
+        }
+        const online::Group &group = groups[static_cast<std::size_t>(i)];
+        const bool           here = group.number == status.group;
+        const bool           full = group.players >= online::kGroupSize;
+        char                 line[32];
+        std::snprintf(line, sizeof line, "GROUP %d   %d / %d", group.number, group.players, online::kGroupSize);
+        DrawButton(box, line, here || !full);
+        const char *note = here ? "YOU ARE HERE" : full ? "FULL"
+                                                        : "TAP TO JOIN";
+        Text(note, box.x + (box.w - 12.0f * static_cast<float>(std::strlen(note))) / 2, box.y + 90, 2);
+    }
+}
+
 void DrawSettingsPage() {
+    g_setting_groups = g_setting_groups && g_setting_online && online::InHub();
     Plate({40, 30, 1160, 80});
-    Text(g_setting_online ? "ONLINE" : "SETTINGS", 70, 48, 5);
+    Text(g_setting_groups ? "CHANGE GROUP" : g_setting_online ? "ONLINE SETTINGS"
+                                                              : "SETTINGS",
+         70, 48, 5);
     if (online::Available()) {
-        DrawButton(kSettingOther, g_setting_online ? "BACK" : "ONLINE", true);
+        DrawButton(kSettingOther, g_setting_online ? "BACK" : "ONLINE SETTINGS", true);
+    }
+    if (g_setting_groups) {
+        DrawGroupsPage();
+        return;
     }
     for (int i = g_setting_online ? kOnlineRow : 0; i < (g_setting_online ? kSettingRows : kOnlineRow); i++) {
         const auto row = static_cast<SettingRow>(i);
@@ -3821,6 +3871,15 @@ bool SettingsTouch(int action, float x, float y) {
         if (online::Available() && kSettingOther.Contains(x, y)) {
             return kSettingRows * 3;
         }
+        if (g_setting_groups) {
+            const int shown = std::min(static_cast<int>(online::Groups().size()), kGroupsShown);
+            for (int i = 0; i <= shown; i++) {
+                if (GroupBox(i).Contains(x, y)) {
+                    return (kSettingRows * 3) + 1 + i;
+                }
+            }
+            return -1;
+        }
         for (int i = g_setting_online ? kOnlineRow : 0; i < (g_setting_online ? kSettingRows : kOnlineRow); i++) {
             if (Wide(static_cast<SettingRow>(i))) {
                 if (Box{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h}.Contains(x, y)) {
@@ -3844,7 +3903,16 @@ bool SettingsTouch(int action, float x, float y) {
         g_setting_press = hit();
     } else if (action == 1) {
         if (g_setting_press == kSettingRows * 3 && hit() == g_setting_press) {
-            g_setting_online = !g_setting_online;
+            if (!std::exchange(g_setting_groups, false)) {
+                g_setting_online = !g_setting_online;
+            }
+        } else if (g_setting_press > kSettingRows * 3 && hit() == g_setting_press) {
+            const std::vector<online::Group> &groups = online::Groups();
+            const auto                        i = static_cast<std::size_t>(g_setting_press - (kSettingRows * 3) - 1);
+            const bool                        fresh = i >= std::min(groups.size(), static_cast<std::size_t>(kGroupsShown));
+            if (!fresh || online::GetStatus().here > 1) {
+                online::ChangeGroup(fresh ? 0 : groups[i].number);
+            }
         } else if (g_setting_press >= 0 && hit() == g_setting_press) {
             const auto row = static_cast<SettingRow>(g_setting_press / 3);
             const int  direction = g_setting_press % 3 == 0 ? -1 : 1;

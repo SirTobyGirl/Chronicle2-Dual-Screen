@@ -43,7 +43,9 @@ enum FromGame : uint8_t {
     kMove = 2,
     kEmote = 3,
     kLook = 4,
-    kMine = 5
+    kMine = 5,
+    kGroups = 6,
+    kGo = 7
 };
 
 enum ToGame : uint8_t {
@@ -52,7 +54,8 @@ enum ToGame : uint8_t {
     kLeave = 3,
     kState = 4,
     kEmoted = 5,
-    kRefused = 6
+    kRefused = 6,
+    kGroupList = 7
 };
 
 constexpr int    kSendTicks = 3;      // the town runs 30 ticks a second
@@ -86,6 +89,9 @@ struct Hub {
     double                                          beat_at = 0.0;
     bool                                            toggle = false; // the bottom screen's button
     std::string                                     my_name;
+    int                                             group = 0;  // the plaza's number in the town
+    int                                             picked = 0; // the one the player went to, found again after a lost connection; -1 for a new one
+    std::vector<Group>                              groups;
     std::vector<std::array<uint8_t, 4>>             my_walks;   // the numbers of the player's own, the newest last
     int                                             emote = -1; // the player's own, and until when
     double                                          emote_until = 0.0;
@@ -206,6 +212,7 @@ void Clear() {
     g_hub.slot_of.fill(-1);
     g_hub.me = -1;
     g_hub.sent.clear();
+    g_hub.groups.clear();
 }
 
 Visitor *Find(int id) {
@@ -235,7 +242,9 @@ void RememberWalk(std::span<const uint8_t> number) {
     }
     std::array<uint8_t, 4> mine{};
     std::copy_n(number.begin(), mine.size(), mine.begin());
-    walks.push_back(mine);
+    if (walks.empty() || walks.back() != mine) { // the same one after a change of group
+        walks.push_back(mine);
+    }
     if (walks.size() > kWalks) {
         walks.erase(walks.begin(), walks.end() - kWalks);
     }
@@ -247,6 +256,8 @@ void RememberWalk(std::span<const uint8_t> number) {
     }
     hub_link::Send(message);
 }
+
+void Go(int group) { hub_link::Send(std::array<uint8_t, 2>{kGo, static_cast<uint8_t>(std::max(group, 0))}); }
 
 void Hear(std::span<const uint8_t> in) {
     if (in.empty()) {
@@ -261,6 +272,13 @@ void Hear(std::span<const uint8_t> in) {
                 g_hub.my_name = Name(in[1], in[2]);
                 CT_LOG_INFO(Menu, "hub: town {}, in plaza {} as player {}, {} online", g_hub.joined, in[4] | in[5] << 8, in[0], in[6] | in[7] << 8);
                 RememberWalk(in.subspan(8));
+                g_hub.group = in[4] | in[5] << 8;
+                if (g_hub.picked < 0) {
+                    g_hub.picked = g_hub.group;
+                } else if (g_hub.picked != 0 && g_hub.picked != g_hub.group) {
+                    Go(g_hub.picked); // back to a friend; it stays here when that one is full or gone
+                }
+                hub_link::Send(std::array<uint8_t, 1>{kGroups});
             }
             break;
         case kJoin:
@@ -273,15 +291,27 @@ void Hear(std::span<const uint8_t> in) {
                 Look      look = TakeLook(in);
                 const int flair = std::exchange(look.flair, 0);
                 if (Find(id) == nullptr) {
-                    auto free = std::ranges::find_if(g_hub.slot, [](const auto &visitor) { return !visitor; });
+                    const auto Pick = [&](auto &&fits) { return std::ranges::find_if(g_hub.slot, fits); };
+                    auto       free = Pick([&](const auto &visitor) { return visitor && visitor->Gone() && visitor->Fits(look, ghost); });
                     if (free == g_hub.slot.end()) {
-                        free = std::ranges::find_if(g_hub.slot, [](const auto &visitor) { return visitor->Going(); });
+                        free = Pick([](const auto &visitor) { return !visitor; });
+                    }
+                    if (free == g_hub.slot.end()) {
+                        free = Pick([](const auto &visitor) { return visitor->Gone(); });
+                    }
+                    if (free == g_hub.slot.end()) {
+                        free = Pick([](const auto &visitor) { return visitor->Going(); });
                     }
                     if (free == g_hub.slot.end()) {
                         break;
                     }
                     const int slot = static_cast<int>(free - g_hub.slot.begin());
-                    *free = std::make_unique<Visitor>(slot);
+                    if (*free && (*free)->Fits(look, ghost)) {
+                        (*free)->Come();
+                    } else {
+                        free->reset(); // before the next one takes its memory
+                        *free = std::make_unique<Visitor>(slot);
+                    }
                     g_hub.slot_of[static_cast<std::size_t>(id)] = slot;
                 }
                 Find(id)->SetLook(look, ghost);
@@ -312,6 +342,14 @@ void Hear(std::span<const uint8_t> in) {
                 if (Visitor *visitor = Find(in[0]); visitor != nullptr && !visitor->Ghost()) {
                     visitor->emote = in[1];
                     visitor->emote_until = Now() + kEmoteSeconds;
+                }
+            }
+            break;
+        case kGroupList:
+            if (!in.empty() && in.size() == 1U + (in[0] * 2U)) {
+                g_hub.groups.clear();
+                for (std::size_t i = 1; i < in.size(); i += 2) {
+                    g_hub.groups.push_back({.number = in[i], .players = in[i + 1]});
                 }
             }
             break;
@@ -495,6 +533,7 @@ void Watch() {
         hub_link::Stop();
         Clear();
         g_hub.joined = 0;
+        g_hub.picked = 0;
         g_hub.emote = -1;
     }
     if (g_hub.riding && (scene == nullptr || TownOf(scene->GetNowMapNo()) == 0)) {
@@ -567,13 +606,12 @@ void Step(CScene *scene) {
         }
     }
     for (auto &visitor : g_hub.slot) {
-        if (visitor) {
+        if (visitor && visitor->Gone()) {
+            visitor->Hide(); // kept for the next one who looks the same
+        } else if (visitor) {
             visitor->Step(scene, now);
             if (InScene(scene)) {
                 visitor->Hide(); // and fades in again after it
-            }
-            if (visitor->Gone()) {
-                visitor.reset();
             }
         }
     }
@@ -632,7 +670,24 @@ Status GetStatus() {
     status.connected = g_hub.me >= 0;
     status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr && !visitor->Ghost() && !visitor->Going(); })) : 0;
     status.name = g_hub.my_name;
+    status.group = status.connected ? g_hub.group : 0;
     return status;
+}
+
+const std::vector<Group> &Groups() {
+    static double asked = 0.0;
+    if (const double now = Now(); InHub() && now - asked > 2.0) {
+        asked = now;
+        hub_link::Send(std::array<uint8_t, 1>{kGroups});
+    }
+    return g_hub.groups;
+}
+
+void ChangeGroup(int number) {
+    if (InHub() && number != g_hub.group) {
+        g_hub.picked = number > 0 ? number : -1;
+        Go(number);
+    }
 }
 
 Ride RidepodOffer() {

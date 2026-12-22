@@ -216,12 +216,16 @@ final class ChronicleTwoHub {
     private static void writeAll(Socket socket) {
         try {
             OutputStream to = socket.getOutputStream();
+            long pinged = System.nanoTime();
             while (!idle()) {
-                // The hub lets go of the silent, as when a menu or a loading screen has stopped the town; and its answer to a
-                // ping shows this side that it is still there.
-                byte[] message = out.poll(10, TimeUnit.SECONDS);
-                if (message == null) write(to, 9, PING);
-                else write(to, 2, message);
+                byte[] message = out.poll(5, TimeUnit.SECONDS);
+                if (message != null) write(to, 2, message);
+                // The hub lets go of the silent, as when a menu or a loading screen has stopped the town. Its answer shows this
+                // side that it is still there, so also while messages go out: it says nothing when nobody moves.
+                if (System.nanoTime() - pinged > 10_000_000_000L) {
+                    write(to, 9, PING);
+                    pinged = System.nanoTime();
+                }
             }
         } catch (InterruptedException e) {
             return; // the reader ended

@@ -3,6 +3,7 @@
 // Other players in town (docs/ONLINE.md), from server/hub, drawn in the town of the player's own game. The title menu
 // turns it on and off. The address is the build's own; a file online-hub-test in the run directory gives another.
 #include <string>
+#include <vector>
 
 class CScene;
 
@@ -44,9 +45,20 @@ struct Status {
     bool        connected = false;
     int         here = 0; // in this plaza, the player too
     std::string name;     // what the others see over the player's head
+    int         group = 0;
 };
 
 Status GetStatus();
+
+// The town's plazas, to meet a friend in: players only, ghosts make way. Asked for again while this is called.
+struct Group {
+    int number;
+    int players;
+};
+
+inline constexpr int      kGroupSize = 8;
+const std::vector<Group> &Groups();
+void                      ChangeGroup(int number); // 0 for a new one
 
 // The Ridepod in town, online or not: for Max, out of doors in the towns of TownOf, once the story has given it to him.
 enum class Ride {

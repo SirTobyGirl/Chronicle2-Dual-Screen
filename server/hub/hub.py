@@ -24,7 +24,8 @@ from collections import Counter, deque
 from ghosts import KEEP, Recorder, Shelf, Walk
 
 VERSION = 1
-CAPACITY = 8  # players in one plaza
+CAPACITY = 8  # players and ghosts in one plaza
+CROWD = 6  # players a plaza gets by itself: the other places are for those who pick it, to meet a friend
 TICK = 0.1  # seconds between states
 HELLO_SECONDS = 5  # to say who you are after connecting
 SILENT_SECONDS = 20  # without a message, then the player is gone
@@ -37,17 +38,16 @@ MOTIONS, EMOTES = 64, 16
 TOWNS = 5  # numbered from 1; players and walks of one are never in another
 
 # From the game.
-C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE = 1, 2, 3, 4, 5
+C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE, C_GROUPS, C_GO = 1, 2, 3, 4, 5, 6, 7
 # To the game.
-S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED = 1, 2, 3, 4, 5, 6
+S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED, S_GROUPS = 1, 2, 3, 4, 5, 6, 7
 REFUSED_VERSION, REFUSED_FULL = 1, 2
 PLAYER, GHOST = 0, 1  # what a join is of
 KEY = 16  # bytes after the look in the hello of someone with a name of their own
 OWN_NAME = 255  # in place of a name's first number; the second is whose
 KEPT = {2: {1}}  # characters only some may be, by the numbers of their own names: Flotsam is SirTobyGirl's
-GHOSTS = 3  # at once, for someone alone
-GHOST_FIRST = 2.5  # seconds alone before the first
-GHOST_NEXT = 4.0, 12.0  # and between two, at random
+GHOST_FIRST = 2.0  # seconds after the first player before the first ghost
+GHOST_NEXT = 1.0, 4.0  # and between two, at random
 
 LOOK = struct.Struct("<B8HB")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers; flair
 HELLO = struct.Struct("<BB")  # version and town, before a look
@@ -109,7 +109,8 @@ class Player:
         self.name = b"\0\0"
         self.move: bytes | None = None
         self.moved = False
-        self.next_emote = 0.0
+        self.next_emote = self.next_go = 0.0
+        self.plaza: Plaza | None = None
         self.recorder = Recorder()
         self.own_name = 0  # its number, for whoever has its key
         self.mine: set[bytes] = set()  # the numbers of their own walks, never shown to them
@@ -132,6 +133,7 @@ class Ghost:
 
     def __init__(self, number: int, walk: Walk, now: float):
         self.id, self.walk, self.began, self.at = number, walk, now, 0
+        self.move: bytes | None = None  # the last one sent
 
     def card(self) -> bytes:
         return bytes([S_JOIN, self.id]) + self.walk.name + bytes([GHOST]) + self.walk.look
@@ -141,19 +143,24 @@ class Ghost:
         before = self.at
         while self.at < len(self.walk.steps) and self.walk.steps[self.at][0] <= now - self.began:
             self.at += 1
-        return self.walk.steps[self.at - 1][1] if self.at > before else None
+        if self.at == before:
+            return None
+        self.move = self.walk.steps[self.at - 1][1]
+        return self.move
 
     def done(self, now: float) -> bool:
         return self.at == len(self.walk.steps) and now - self.began > self.walk.steps[-1][0] + 1.0
 
 
 class Plaza:
+    """A group of a town, by its number there. Ghosts have the places players leave empty, their numbers from the top."""
+
     def __init__(self, number: int, town: int = 1):
         self.number, self.town = number, town
         self.players: dict[int, Player] = {}
         self.ghosts: dict[int, Ghost] = {}
-        self.shown: deque[bytes] = deque(maxlen=GHOSTS * 2)  # lately
-        self.next_ghost = 0.0  # when; 0 while there is company
+        self.shown: deque[bytes] = deque(maxlen=CAPACITY * 2)  # lately
+        self.next_ghost = 0.0  # when; 0 before the first
 
     def tell(self, payload: bytes, but: Player | None = None) -> None:
         for player in self.players.values():
@@ -162,52 +169,49 @@ class Plaza:
 
     def add(self, player: Player, online: int) -> None:
         player.id = next(i for i in range(CAPACITY) if i not in self.players)
+        if player.id in self.ghosts:
+            self.dismiss(player.id)
+        elif len(self.players) + len(self.ghosts) >= CAPACITY:
+            self.dismiss(min(self.ghosts))
         taken = {p.name for p in self.players.values()}
         player.name = bytes([OWN_NAME, player.own_name]) if player.own_name else random.choice([n for n in NAMES if n not in taken])
         player.send(bytes([S_WELCOME, player.id]) + player.name + struct.pack("<BHH", CAPACITY, self.number, online) + player.recorder.number)
-        for other in self.players.values():
+        for other in (*self.players.values(), *self.ghosts.values()):
             player.send(other.card())
             if other.move:
                 player.send(bytes([S_STATE, 1, other.id]) + other.move)
         self.tell(player.card())
         self.players[player.id] = player
-        self.dismiss()
+        player.moved = player.move is not None  # those here have not seen where
 
     def remove(self, player: Player) -> None:
         if self.players.get(player.id) is player:
             del self.players[player.id]
             self.tell(bytes([S_LEAVE, player.id]))
 
-    def dismiss(self) -> None:
-        """Someone is here in person, or nobody is: the ghosts go."""
-        for number in self.ghosts:
-            self.tell(bytes([S_LEAVE, number]))
-        self.ghosts.clear()
-        self.next_ghost = 0.0
+    def dismiss(self, number: int) -> None:
+        del self.ghosts[number]
+        self.tell(bytes([S_LEAVE, number]))
 
     def haunt(self, shelf: Shelf, now: float) -> None:
-        if len(self.players) != 1:
-            if self.ghosts or self.next_ghost:
-                self.dismiss()
+        if not self.players:
             return
-        (player,) = self.players.values()
+        mine = set().union(*(p.mine for p in self.players.values()))
+        for ghost in list(self.ghosts.values()):
+            if ghost.done(now) or ghost.walk.number in mine:
+                self.dismiss(ghost.id)
+            elif move := ghost.advance(now):
+                self.tell(bytes([S_STATE, 1, ghost.id]) + move)
         if not self.next_ghost:
             self.next_ghost = now + GHOST_FIRST
-        for ghost in list(self.ghosts.values()):
-            if move := ghost.advance(now):
-                player.send(bytes([S_STATE, 1, ghost.id]) + move)
-            elif ghost.done(now):
-                del self.ghosts[ghost.id]
-                player.send(bytes([S_LEAVE, ghost.id]))
-        if len(self.ghosts) < GHOSTS and now >= self.next_ghost:
+        if len(self.players) + len(self.ghosts) < CAPACITY and now >= self.next_ghost:
             self.next_ghost = now + random.uniform(*GHOST_NEXT)
             here = {g.walk.number for g in self.ghosts.values()}
-            if walk := shelf.pick(here | player.mine, set(self.shown)):
-                # From the top, away from the numbers players get.
-                ghost = Ghost(next(n for n in range(CAPACITY - 1, 0, -1) if n not in self.ghosts and n != player.id), walk, now)
+            if walk := shelf.pick(here | mine, set(self.shown)):
+                ghost = Ghost(next(n for n in range(CAPACITY - 1, -1, -1) if n not in self.ghosts and n not in self.players), walk, now)
                 self.ghosts[ghost.id] = ghost
                 self.shown.append(walk.number)
-                player.send(ghost.card())
+                self.tell(ghost.card())
 
     def tick(self) -> None:
         moved = [p for p in self.players.values() if p.moved and p.move]
@@ -229,7 +233,7 @@ class Hub:
         self.shelves = {town: Shelf(os.path.join(walks, str(town)) if walks else "", keep_walks) for town in range(1, TOWNS + 1)}
         self.own_names = own_names.split()  # the SHA-256 of each key, in the order of the game's kOwnNames
         self.own_ghosts = own_ghosts  # to test alone: players meet their own ghosts too
-        self.plazas: dict[int, Plaza] = {}
+        self.plazas: dict[tuple[int, int], Plaza] = {}  # by town and number
         self.addresses: Counter[str] = Counter()  # who is connected now, in memory only
 
     def whose(self, key: bytes) -> int:
@@ -240,16 +244,40 @@ class Hub:
     def online(self) -> int:
         return sum(len(p.players) for p in self.plazas.values())
 
-    def join(self, player: Player, town: int) -> Plaza:
-        """The town's fullest plaza with room, so that few players still meet; a new one when all are full."""
-        open_ones = [p for p in self.plazas.values() if p.town == town and len(p.players) < CAPACITY]
-        if open_ones:
-            plaza = max(open_ones, key=lambda p: (len(p.players), -p.number))
-        else:
-            plaza = Plaza(next(n for n in range(1, len(self.plazas) + 2) if n not in self.plazas), town)
-            self.plazas[plaza.number] = plaza
-        plaza.add(player, self.online() + 1)
-        return plaza
+    def groups(self, town: int) -> list[Plaza]:
+        return sorted((p for p in self.plazas.values() if p.town == town), key=lambda p: p.number)
+
+    def open(self, town: int) -> Plaza:
+        number = next(n for n in range(1, len(self.plazas) + 2) if (town, n) not in self.plazas)
+        return self.plazas.setdefault((town, number), Plaza(number, town))
+
+    def join(self, player: Player, town: int) -> None:
+        """The town's fullest group that is no crowd yet, so that few players still meet; a new one when there is none."""
+        quiet = [p for p in self.groups(town) if len(p.players) < CROWD]
+        player.plaza = max(quiet, key=lambda p: (len(p.players), -p.number)) if quiet else self.open(town)
+        player.plaza.add(player, self.online() + 1)
+
+    def leave(self, player: Player) -> None:
+        plaza, player.plaza = player.plaza, None
+        if plaza:
+            plaza.remove(player)
+            if not plaza.players:
+                self.plazas.pop((plaza.town, plaza.number), None)
+
+    def list_groups(self, player: Player) -> None:
+        groups = self.groups(player.plaza.town)[:30]
+        player.send(bytes([S_GROUPS, len(groups)]) + b"".join(bytes([min(p.number, 255), len(p.players)]) for p in groups))
+
+    def go(self, player: Player, number: int) -> None:
+        """To another group of the town, or with 0 to a new one. The list instead, when it is full or gone by now."""
+        here = player.plaza
+        there = self.plazas.get((here.town, number)) if number else None
+        if number and (there is None or there is here or len(there.players) >= CAPACITY) or not number and len(here.players) == 1:
+            return self.list_groups(player)
+        there = there or self.open(here.town)
+        self.leave(player)
+        player.plaza = there
+        there.add(player, self.online() + 1)
 
     async def ticks(self) -> None:
         while True:
@@ -312,7 +340,7 @@ class Hub:
             self.answer(writer, "429 Too Many Requests", {"error": "too many connections"})
             return
         self.addresses[address] += 1
-        plaza = player = None
+        player = None
         try:
             accept = base64.b64encode(hashlib.sha1(key.encode("latin-1") + GUID).digest()).decode()
             writer.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode())
@@ -333,15 +361,13 @@ class Hub:
             player.own_name = own_name
             if self.online() >= self.max_players:
                 return self.refuse(writer, REFUSED_FULL)
-            plaza = self.join(player, town)
-            await self.listen(reader, writer, plaza, player)
+            self.join(player, town)
+            await self.listen(reader, writer, player)
         finally:
-            if plaza and player:
-                plaza.remove(player)
+            if player:
+                self.leave(player)
                 if walk := player.recorder.finish(player.name, player.look):
-                    self.shelves[plaza.town].add(walk)
-                if not plaza.players:
-                    self.plazas.pop(plaza.number, None)
+                    self.shelves[town].add(walk)
             self.addresses[address] -= 1
             if self.addresses[address] <= 0:
                 del self.addresses[address]
@@ -350,7 +376,7 @@ class Hub:
     def refuse(writer: asyncio.StreamWriter, why: int) -> None:
         writer.write(frame(bytes([S_REFUSED, why, VERSION])) + frame(b"", OP_CLOSE))
 
-    async def listen(self, reader, writer, plaza: Plaza, player: Player) -> None:
+    async def listen(self, reader, writer, player: Player) -> None:
         allowance, last = BURST, time.monotonic()
         while True:
             async with asyncio.timeout(SILENT_SECONDS):
@@ -381,17 +407,25 @@ class Hub:
                     raise Bad("emote")
                 if now >= player.next_emote:
                     player.next_emote = now + 1.0
-                    plaza.tell(bytes([S_EMOTE, player.id, rest[0]]), but=player)
+                    player.plaza.tell(bytes([S_EMOTE, player.id, rest[0]]), but=player)
             elif kind == C_MINE:
                 if len(rest) % 4:
                     raise Bad("mine")
                 if not self.own_ghosts:
                     player.mine = {rest[i : i + 4] for i in range(0, len(rest), 4)}
+            elif kind == C_GROUPS:
+                self.list_groups(player)
+            elif kind == C_GO:
+                if len(rest) != 1:
+                    raise Bad("group")
+                if now >= player.next_go:
+                    player.next_go = now + 1.0
+                    self.go(player, rest[0])
             elif kind == C_LOOK:
                 look = allowed_look(check_look(rest), player.own_name)
                 if look != player.look:
                     player.look = look
-                    plaza.tell(player.card(), but=player)
+                    player.plaza.tell(player.card(), but=player)
             else:
                 raise Bad("message")
 
