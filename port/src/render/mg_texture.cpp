@@ -1675,6 +1675,26 @@ mgCTexture *MgTextureCreateColorVariant(const mgCTexture *source, char *name, Mg
     return texture;
 }
 
+void MgTextureMakeGrey(mgCTexture *texture) {
+    const auto found = Registry().entries.find(texture);
+    const auto stored = catalog_pixels.find(texture);
+    if (found == Registry().entries.end() || stored == catalog_pixels.end()) {
+        return;
+    }
+    for (auto &level : stored->second.levels) {
+        for (std::size_t i = 0; i + 3 < level.size(); i += 4) {
+            const int grey = ((level[i] * 77) + (level[i + 1] * 150) + (level[i + 2] * 29)) >> 8;
+            level[i] = level[i + 1] = level[i + 2] = static_cast<uint8_t>(grey);
+        }
+    }
+    MakeLogicalPixels(texture, stored->second);
+    BindLogicalPixels(texture, stored->second);
+    found->second.uploaded = false;
+    if (RendererUp()) {
+        Rebuild(texture, found->second);
+    }
+}
+
 void MgTextureSetDrawVariant(const mgCTexture *source, mgCTexture *variant) {
     const auto found = Registry().entries.find(source);
     if (found != Registry().entries.end()) {

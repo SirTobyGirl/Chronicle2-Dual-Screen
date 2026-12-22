@@ -23,13 +23,15 @@
 #include "scene.hpp"
 #include "scenesnd.hpp"
 #include "text/bounded.hpp"
+#include "texture_color.hpp"
 #include "userdata.hpp"
 
 namespace online {
 namespace {
 
-constexpr double kDelay = 0.3;                                                 // visitors are drawn this many seconds late, so that a late message is not seen
-constexpr double kPeriod = 0.1;                                                // between two moves of someone who is moving
+constexpr double kDelay = 0.3;  // visitors are drawn this many seconds late, so that a late message is not seen
+constexpr double kPeriod = 0.1; // between two moves of someone who is moving
+constexpr float  kGhostAlpha = 0.6f;
 constexpr float  kJump = 200.0f;                                               // two places further apart than this are not walked between
 constexpr int    kQuadwords = (4 << 20) / static_cast<int>(sizeof(u_long128)); // more than the loader's 2.4 MiB for a town body
 
@@ -94,11 +96,12 @@ Visitor::Visitor(int slot) : slot_(slot) {
 
 Visitor::~Visitor() { Unload(); }
 
-void Visitor::SetLook(const Look &look) {
+void Visitor::SetLook(const Look &look, bool ghost) {
     const Look checked = Checked(look);
-    if (checked != look_ || gave_up_) {
+    if (checked != look_ || ghost != ghost_ || gave_up_) {
         Unload();
         look_ = checked;
+        ghost_ = ghost;
         gave_up_ = false;
     }
 }
@@ -146,6 +149,12 @@ bool Visitor::Load() {
     for (auto &part : part_) {
         if (part) {
             part->sound_info.se_volume = 0.0f; // not heard: seven others' footsteps
+        }
+    }
+    if (ghost_) {
+        const mgCTextureBlock *block = mgTexManager.GetTextureBlock(kVisitorTextureBlock + slot_);
+        for (mgCTexture *texture = block != nullptr ? block->texture : nullptr; texture != nullptr; texture = texture->next) {
+            MgTextureMakeGrey(texture);
         }
     }
     loaded_ = true;
@@ -376,7 +385,7 @@ void Visitor::Top(float out[4]) const {
 
 // As CScene::DrawCharaShadow.
 void Visitor::DrawShadow() {
-    if (!shown_) {
+    if (!shown_ || ghost_) {
         return;
     }
     float light_dir[4][4];
@@ -416,8 +425,14 @@ void Visitor::Draw(CScene *scene, bool lined) {
     mgTexManager.ReloadTexture(kVisitorTextureBlock + slot_, static_cast<sceVif1Packet *>(nullptr));
     std::vector<std::pair<COutLineDraw *, float>> widths;
     for (const auto &part : part_) {
-        for (COutLineDraw *line = part && !lined ? part->outline : nullptr; line != nullptr; line = line->next) {
+        for (COutLineDraw *line = part && !lined && !ghost_ ? part->outline : nullptr; line != nullptr; line = line->next) {
             widths.emplace_back(line, std::exchange(line->width, 0.0f)); // no width: the part goes straight to the screen
+        }
+    }
+    // With less than full alpha the game draws an outlined character apart and lays it on whole: no arm shows through the body.
+    for (const auto &part : part_) {
+        if (part) {
+            part->alpha = ghost_ ? kGhostAlpha : 1.0f;
         }
     }
     body.DrawDirect();

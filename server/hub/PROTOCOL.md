@@ -13,7 +13,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | To the game | Bytes after the kind |
 |---|---|
 | 1 Welcome | id u8, name u8 u8, capacity u8, plaza u16, online u16 |
-| 2 Join, or a changed look | id u8, name u8 u8, a look |
+| 2 Join, or a changed look | id u8, name u8 u8, what u8 (0 a player, 1 a ghost), a look |
 | 3 Leave | id u8 |
 | 4 State, ten a second while anyone moves | count u8, then for each: id u8, a move |
 | 5 Emote | id u8, number u8 |
@@ -31,5 +31,5 @@ item of that kind for that character.
 ## Running it
 
 `python3 hub.py` listens on `127.0.0.1:18080`. `HUB_HOST`, `HUB_PORT`, `HUB_MAX_PLAYERS` (200), `HUB_PER_ADDRESS` (4) and
-`HUB_TRUST_PROXY=1` behind a reverse proxy change that. `python3 walker.py --players 7` brings pretend players.
+`HUB_TRUST_PROXY=1` behind a reverse proxy change that; `HUB_TEST_GHOSTS=3` shows a plaza's first three as ghosts. `python3 walker.py --players 7` brings pretend players.
 Tests: `python3 -m unittest`.

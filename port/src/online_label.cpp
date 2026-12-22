@@ -60,7 +60,7 @@ void Add(std::vector<gfx::Vertex2D> &out, const gfx::LogicalMapping &mapping, fl
     }
 }
 
-void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, int x, int y, gfx::InterpKey key) {
+void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, int x, int y, gfx::InterpKey key, uint8_t grey = 0xFF) {
     const auto                 At = [&](int origin, int cells) { return static_cast<float>(origin + (cells * pixel)); };
     std::vector<gfx::Vertex2D> back;
     std::vector<gfx::Vertex2D> letters;
@@ -81,7 +81,7 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
                 if (line[column] != 0) {
                     const int down = kSpace + glyph->y + row;
                     Add(letters, mapping, At(x, pen + glyph->x + column), At(y, down), At(x, pen + glyph->x + end), At(y, down + 1),
-                        0xFF, static_cast<uint8_t>(((line[column] * 0x80) + 127) / 255));
+                        grey, static_cast<uint8_t>(((line[column] * 0x80) + 127) / 255));
                 }
                 column = end;
             }
@@ -199,7 +199,7 @@ void DrawLabel(const Label &label) {
         Line(label.words, ui, at.large, at.words_left, at.top - lift, label.key + 1);
     }
     if (!label.name.empty()) {
-        Line(label.name, ui, at.small, at.name_left, at.name_top - lift, label.key);
+        Line(label.name, ui, at.small, at.name_left, at.name_top - lift, label.key, label.faint ? 0x90 : 0xFF);
     }
 }
 

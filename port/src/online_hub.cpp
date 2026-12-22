@@ -214,10 +214,11 @@ void Hear(std::span<const uint8_t> in) {
             }
             break;
         case kJoin:
-            if (in.size() == 3 + kLookBytes && in[0] < kCapacity && in[0] != g_hub.me) {
+            if (in.size() == 4 + kLookBytes && in[0] < kCapacity && in[0] != g_hub.me) {
                 const int         id = in[0];
                 const std::string name = Name(in[1], in[2]);
-                in = in.subspan(3);
+                const bool        ghost = in[3] == 1;
+                in = in.subspan(4);
                 const Look look = TakeLook(in);
                 if (Find(id) == nullptr) {
                     const auto free = std::ranges::find_if(g_hub.slot, [](const auto &visitor) { return !visitor; });
@@ -228,7 +229,7 @@ void Hear(std::span<const uint8_t> in) {
                     *free = std::make_unique<Visitor>(slot);
                     g_hub.slot_of[static_cast<std::size_t>(id)] = slot;
                 }
-                Find(id)->SetLook(look);
+                Find(id)->SetLook(look, ghost);
                 Find(id)->name = name;
             }
             break;
@@ -251,7 +252,7 @@ void Hear(std::span<const uint8_t> in) {
             break;
         case kEmoted:
             if (in.size() == 2 && in[1] < kEmotes.size()) {
-                if (Visitor *visitor = Find(in[0])) {
+                if (Visitor *visitor = Find(in[0]); visitor != nullptr && !visitor->Ghost()) {
                     visitor->emote = in[1];
                     visitor->emote_until = Now() + kEmoteSeconds;
                 }
@@ -370,6 +371,7 @@ void DrawLabels(CScene *scene) {
         const float away = std::hypot(label.top[0] - player->position[0], label.top[1] - player->position[1], label.top[2] - player->position[2]);
         if (away < kNameWithin) {
             label.name = visitor->name;
+            label.faint = visitor->Ghost();
         }
         labels.push_back(std::move(label));
     }
@@ -512,8 +514,13 @@ void Draw(CScene *scene) {
             }
         }
         std::ranges::sort(shown);
-        for (std::size_t i = 0; i < shown.size(); i++) {
-            shown[i].second->Draw(scene, std::cmp_less(i, kLined) && shown[i].first < kLinedWithin * kLinedWithin);
+        const auto ghosts = std::ranges::stable_partition(shown, [](const auto &each) { return !each.second->Ghost(); });
+        int        lined = 0;
+        for (auto each = shown.begin(); each != ghosts.begin(); ++each) {
+            each->second->Draw(scene, lined++ < kLined && each->first < kLinedWithin * kLinedWithin);
+        }
+        for (auto each = shown.end(); each != ghosts.begin();) { // seen through, so after everyone else and the furthest first
+            (--each)->second->Draw(scene, false);
         }
         if (g_hub.ridepod) {
             g_hub.ridepod->Draw(scene, false);
@@ -538,7 +545,7 @@ float CameraDistance() { return Riding() ? 1.5f : 1.0f; }
 Status GetStatus() {
     Status status;
     status.connected = g_hub.me >= 0;
-    status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr; })) : 0;
+    status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr && !visitor->Ghost(); })) : 0;
     status.name = g_hub.my_name;
     return status;
 }

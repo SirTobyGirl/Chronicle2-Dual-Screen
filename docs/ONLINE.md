@@ -91,6 +91,15 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   is said never is. The lift is eased, so names do not jump. Names show within 550 units.
 - Bottom screen, in a plaza: the bar's three item buttons, no use in a town, make way for **Chat** (two buttons wide) and how many are here.
 
+### Ghosts: the look (done; recording and playing are next)
+
+- A join says whether it is of a player or a ghost. A ghost is a visitor with its textures made grey after loading (`MgTextureMakeGrey`: they are the
+  visitor's own) and every part at 0.6 alpha. Under full alpha the game draws an outlined character apart and lays it on whole, so no
+  arm shows through the body; a hat is a part of its own and fades by itself.
+- No shadow, no dark line, the name in grey, nothing said, and not counted in how many are here. Drawn after everyone else.
+- To look at: `HUB_TEST_GHOSTS=3 python3 hub.py` shows a plaza's first three as ghosts. On the Thor, three ghosts and three players: 60 FPS on both
+  drivers, 9.1 ms on its own and 6.2 ms on Turnip.
+
 ### On the Thor (2026-12-22, Palm Brinks, seven walkers from `server/hub/walker.py`)
 
 - **Outlines:** the player and the nearest visitor within 160 units (`kLined`). Each outlined visitor costs the Thor's own driver about a

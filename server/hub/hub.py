@@ -37,6 +37,8 @@ C_HELLO, C_MOVE, C_EMOTE, C_LOOK = 1, 2, 3, 4
 # To the game.
 S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED = 1, 2, 3, 4, 5, 6
 REFUSED_VERSION, REFUSED_FULL = 1, 2
+PLAYER, GHOST = 0, 1  # what a join is of
+TEST_GHOSTS = int(os.environ.get("HUB_TEST_GHOSTS", "0"))  # this many players of a plaza are shown as ghosts, to look at
 
 LOOK = struct.Struct("<B8H")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers
 HELLO = struct.Struct("<B")  # version, before a look
@@ -104,7 +106,7 @@ class Player:
         self.writer.write(frame(payload))
 
     def card(self) -> bytes:
-        return bytes([S_JOIN, self.id]) + self.name + self.look
+        return bytes([S_JOIN, self.id]) + self.name + bytes([GHOST if self.id < TEST_GHOSTS else PLAYER]) + self.look
 
 
 class Plaza:

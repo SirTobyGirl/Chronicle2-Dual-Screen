@@ -8,13 +8,14 @@
 namespace online {
 
 struct Label {
-    std::string name;         // small; empty for none
-    std::string words;        // large, above the name; empty for none
-    float       top[4] = {};  // the point in the world they stand on
-    uint64_t    key = 0;      // the same character's from tick to tick
-    int         depth = 0;    // set by Place: the larger, the nearer
-    float       x = 0, y = 0; // set by Place: on the screen, in pixels
-    float       lift = 0.0f;  // set by Arrange: how far above that it is drawn, in pixels
+    std::string name;          // small; empty for none
+    std::string words;         // large, above the name; empty for none
+    bool        faint = false; // the name in grey: a ghost's
+    float       top[4] = {};   // the point in the world they stand on
+    uint64_t    key = 0;       // the same character's from tick to tick
+    int         depth = 0;     // set by Place: the larger, the nearer
+    float       x = 0, y = 0;  // set by Place: on the screen, in pixels
+    float       lift = 0.0f;   // set by Arrange: how far above that it is drawn, in pixels
 };
 
 // Finds where a label stands. False when that is off the screen.

@@ -80,7 +80,7 @@ public:
     Visitor(const Visitor &) = delete;
     Visitor &operator=(const Visitor &) = delete;
 
-    void SetLook(const Look &look);
+    void SetLook(const Look &look, bool ghost = false);
     void Hear(const Move &move, double now);
     void Unload();
 
@@ -89,6 +89,9 @@ public:
     bool Load();
 
     bool Loaded() const { return loaded_; }
+
+    // Someone who was here before: grey and see-through.
+    bool Ghost() const { return ghost_; }
 
     void Step(CScene *scene, double now);
     // Puts the character straight where someone is: the player's own Ridepod, which nothing delays.
@@ -119,6 +122,7 @@ private:
 
     int                                          slot_;
     Look                                         look_;
+    bool                                         ghost_ = false;
     bool                                         loaded_ = false;
     bool                                         gave_up_ = false; // this look does not load
     bool                                         shown_ = false;

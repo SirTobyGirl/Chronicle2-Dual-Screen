@@ -55,10 +55,10 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         b, welcome = await self.join(LOOKS[1])
         self.assertEqual(welcome[1], 1)
         card = await self.next(b)  # the one already there, with where they stand
-        self.assertEqual((card[0], card[1], card[4:]), (hub.S_JOIN, 0, hub.LOOK.pack(*LOOKS[0])))
+        self.assertEqual((card[0], card[1], card[5:]), (hub.S_JOIN, 0, hub.LOOK.pack(*LOOKS[0])))
         state = await self.next(b)
         self.assertEqual(hub.MOVE.unpack(state[3:])[1:4], (1.0, 2.0, 3.0))
-        self.assertEqual((await self.next(a, hub.S_JOIN))[4:], hub.LOOK.pack(*LOOKS[1]))
+        self.assertEqual((await self.next(a, hub.S_JOIN))[5:], hub.LOOK.pack(*LOOKS[1]))
         b.move(-5.0, 0.0, 9.5, turn=math.pi, motion=2)
         state = await self.next(a, hub.S_STATE)
         self.assertEqual(state[:3], bytes([hub.S_STATE, 1, 1]))
