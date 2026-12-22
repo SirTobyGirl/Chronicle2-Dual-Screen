@@ -79,7 +79,8 @@ struct Hub {
     std::vector<uint8_t>                            sent;
     double                                          sent_at = 0.0;
     Look                                            my_look;
-    bool                                            riding = false;
+    bool                                            riding = false; // the player wants to: Riding() says whether they are now
+    bool                                            quiet = false;  // the player's own steps are not heard, inside it
     std::unique_ptr<Visitor>                        ridepod;
     int                                             joined = 0; // the town the connection is wanted for (TownOf); 0 for none
     double                                          beat_at = 0.0;
@@ -142,9 +143,6 @@ Look TakeLook(std::span<const uint8_t> &in) {
         item = Take<uint16_t>(in);
     }
     look.flair = Take<uint8_t>(in);
-    if (!kRidepods) {
-        std::ranges::fill(look.robo, 0);
-    }
     return look;
 }
 
@@ -163,6 +161,8 @@ Move TakeMove(std::span<const uint8_t> &in) {
     return move;
 }
 
+bool RideNow() { return g_hub.riding && RidepodOffer() == Ride::Ready; }
+
 Look MyLook() {
     CUserDataManager *user = GetUserDataMan();
     Look              look;
@@ -174,14 +174,14 @@ Look MyLook() {
             look.feet = data->equip[CHARA_EQUIP_FEET].item_no;
             look.clothes = data->equip[CHARA_EQUIP_CLOTHES].item_no;
         }
-        if (g_hub.riding) {
+        if (RideNow()) {
             for (int i = 0; i < 4; i++) {
                 look.robo[i] = user->robo_data.parts[i].item_no;
             }
-            look.robo[ROBO_PART_LEG] = std::max(look.robo[ROBO_PART_LEG], 1); // a save without a Ridepod gets the first parts
+            look.robo[ROBO_PART_LEG] = std::max(look.robo[ROBO_PART_LEG], 1); // Checked makes sure of the parts
         }
     }
-    if (!g_hub.riding && thor_settings::OnlineFlotsam()) {
+    if (!look.Riding() && thor_settings::OnlineFlotsam()) {
         look.chara = kFlotsam; // to the others only: the player's own game shows Max or Monica
     }
     look = Checked(look);
@@ -341,36 +341,39 @@ Move MyMove(CScene *scene) {
     return move;
 }
 
-// The player's own Ridepod. In and out with a press of the left stick, outdoors only: it does not fit through a door.
+// The player's own Ridepod, over Max, who goes on walking unseen inside it. Indoors and in a scene he is on foot, and in it again
+// after; changing to Monica ends the ride.
 void Drive(CScene *scene) {
-    if (!kRidepods) {
-        return;
-    }
-    const bool outside = scene->active_map == 0;
-    const bool asked = std::exchange(g_hub.toggle, false) || GamePad__2.Down(PAD_L3) != 0;
-    if (outside && !InScene(scene) && asked) {
+    const Ride offer = RidepodOffer();
+    if (std::exchange(g_hub.toggle, false) && offer == Ride::Ready) {
         g_hub.riding = !g_hub.riding;
     }
-    if (!outside) {
+    if (offer == Ride::No) {
         g_hub.riding = false;
     }
-    if (!g_hub.riding) {
-        if (g_hub.ridepod) {
-            g_hub.ridepod->Hide();
+    const bool now = RideNow();
+    if (now) {
+        if (!g_hub.ridepod) {
+            g_hub.ridepod = std::make_unique<Visitor>(kVisitors);
         }
-        return;
+        g_hub.ridepod->SetLook(MyLook());
+        if (g_hub.ridepod->WantsLoad()) {
+            g_hub.ridepod->Load();
+        }
+        g_hub.ridepod->LoadSounds();
+    }
+    auto *player = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara));
+    if (player != nullptr && (Riding() || g_hub.quiet)) {
+        g_hub.quiet = Riding();
+        player->sound_info.foot_sound_enable = g_hub.quiet ? 0 : 1;
     }
     if (!g_hub.ridepod) {
-        g_hub.ridepod = std::make_unique<Visitor>(kVisitors);
+        return;
     }
-    g_hub.ridepod->SetLook(MyLook());
-    if (g_hub.ridepod->WantsLoad()) {
-        g_hub.ridepod->Load();
-    }
-    if (scene->CheckDrawChara(scene->player_chara) != 0) {
+    if (now && scene->CheckDrawChara(scene->player_chara) != 0) {
         g_hub.ridepod->Place(scene, MyMove(scene));
     } else {
-        g_hub.ridepod->Hide(); // looking through the player's own eyes
+        g_hub.ridepod->Hide(); // on foot, or looking through the player's own eyes
     }
 }
 
@@ -448,7 +451,7 @@ void DrawLabels(CScene *scene) {
     }
 }
 
-bool Showing(CScene *scene) { return g_hub.joined != 0 && scene != nullptr && !InScene(scene); }
+bool Showing(CScene *scene) { return (g_hub.joined != 0 || g_hub.riding) && scene != nullptr && !InScene(scene); }
 
 // The visitors on screen and how far they are from the player, squared, the nearest first.
 std::vector<std::pair<float, Visitor *>> Nearest(CScene *scene) {
@@ -492,8 +495,10 @@ void Watch() {
         hub_link::Stop();
         Clear();
         g_hub.joined = 0;
-        g_hub.riding = false;
         g_hub.emote = -1;
+    }
+    if (g_hub.riding && (scene == nullptr || TownOf(scene->GetNowMapNo()) == 0)) {
+        g_hub.riding = false;
     }
     if (const double now = Now(); g_hub.joined != 0 && now - g_hub.beat_at > 2.0) {
         g_hub.beat_at = now;
@@ -528,6 +533,9 @@ void Gesture(CScene *scene) {
 }
 
 void Step(CScene *scene) {
+    if (scene != nullptr && (g_hub.riding || g_hub.toggle || g_hub.quiet)) {
+        Drive(scene); // online or not
+    }
     const int town = scene != nullptr && Enabled() ? TownOf(scene->GetNowMapNo()) : 0;
     if (town == 0 || (g_hub.joined != 0 && g_hub.joined != town)) { // Watch leaves the last one first
         return;
@@ -551,7 +559,6 @@ void Step(CScene *scene) {
         CT_LOG_INFO(Menu, "hub: connection lost");
         Clear();
     }
-    Drive(scene);
     Say(scene, now);
     for (auto &visitor : g_hub.slot) {
         if (visitor && !visitor->Going() && visitor->WantsLoad() && g_hub.tick >= g_hub.load_at) {
@@ -614,7 +621,7 @@ void DrawNames(CScene *scene) {
 
 bool InHub() { return g_hub.me >= 0; }
 
-bool Riding() { return g_hub.riding && g_hub.ridepod && g_hub.ridepod->Loaded(); }
+bool Riding() { return RideNow() && g_hub.ridepod && g_hub.ridepod->Loaded(); }
 
 float Speed() { return Riding() ? 1.6f : 1.0f; }
 
@@ -626,6 +633,17 @@ Status GetStatus() {
     status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr && !visitor->Ghost() && !visitor->Going(); })) : 0;
     status.name = g_hub.my_name;
     return status;
+}
+
+Ride RidepodOffer() {
+    CScene           *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
+    CUserDataManager *user = GetUserDataMan();
+    if (scene == nullptr || user == nullptr || TownOf(scene->GetNowMapNo()) == 0 || user->GetActiveChrNo() != USER_CHARA_MAX ||
+        (user->CheckQuickChange(USER_CHARA_ROBO, nullptr) & QUICK_CHANGE_STATE_IN_PARTY) == 0) {
+        return Ride::No;
+    }
+    // Not on a ladder either, nor fishing.
+    return OutOfDoors(scene->GetMainMapNo()) && !InScene(scene) && PortEditLadderMode == 0 && SubGameRunning() == 0 ? Ride::Ready : Ride::Waiting;
 }
 
 void ToggleRidepod() { g_hub.toggle = true; }

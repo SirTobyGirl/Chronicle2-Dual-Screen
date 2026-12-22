@@ -66,6 +66,9 @@ constexpr int TownOf(int map) {
     }
 }
 
+// Whether a map of those towns is out of doors.
+constexpr bool OutOfDoors(int map) { return (map >= 10 && map <= 14) || map == 25 || map == 26 || map == 82 || map == 102; }
+
 // Palm Brinks out of doors is five maps joined in one space, 10 to 14.
 constexpr bool SamePlace(int a, int b) { return a == b || (a >= 10 && a <= 14 && b >= 10 && b <= 14); }
 
@@ -141,6 +144,10 @@ public:
     int         emote = -1; // kEmotes, until emote_until
     double      emote_until = 0.0;
 
+    // The player's own Ridepod is heard: its sounds go to the port a dungeon has them on, which a town leaves empty.
+    void LoadSounds();
+    void DropSounds();
+
     void DrawShadow();
 
     // They have left: they fade where they stand. Gone once that is done.
@@ -162,6 +169,7 @@ private:
     int                                          slot_;
     Look                                         look_;
     bool                                         ghost_ = false;
+    bool                                         heard_too_ = false; // LoadSounds was done
     bool                                         loaded_ = false;
     bool                                         gave_up_ = false; // this look does not load
     bool                                         shown_ = false;

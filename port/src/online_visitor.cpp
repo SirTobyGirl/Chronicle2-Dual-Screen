@@ -14,7 +14,9 @@
 #include "dataread.hpp"
 #include "gamedata.hpp"
 #include "log/log.hpp"
+#include "mainloop.hpp"
 #include "map.hpp"
+#include "mg_camera.hpp"
 #include "mg_frame.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
@@ -22,6 +24,7 @@
 #include "platform/arena.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
+#include "snd_mngr.hpp"
 #include "text/bounded.hpp"
 #include "texture_color.hpp"
 #include "userdata.hpp"
@@ -120,6 +123,7 @@ void Visitor::Hear(const Move &move, double now) {
 }
 
 void Visitor::Unload() {
+    DropSounds();
     loaded_ = false;
     shown_ = false;
     motion_ = -1;
@@ -430,6 +434,33 @@ void Visitor::Top(float out[4]) const {
     out[3] = 1.0f;
 }
 
+// As InitDungeon does for the character that plays.
+void Visitor::LoadSounds() {
+    if (heard_too_ || !loaded_) {
+        return;
+    }
+    heard_too_ = true;
+    std::string path = dc2::character::SoundAssetPath(GetUserDataMan(), USER_CHARA_ROBO);
+    const auto  space = ReadSpace();
+    if (path.empty() || LoadFile2(path.data(), space, nullptr, LOAD_FILE_READ) == 0) {
+        CT_LOG_WARN(Menu, "town: no sounds for the Ridepod");
+        return;
+    }
+    sndInitPort(SND_PORT_CHARA);
+    CActionChara &body = *part_[0];
+    body.sound_info.foot_sound_id = -1;
+    body.sound_info.se_bank = sndLoadSound(SND_PORT_CHARA, reinterpret_cast<u32 *>(space.data()), &stacks_[1]);
+    body.SetSoundInfoCopy();
+    CT_LOG_INFO(Menu, "town: the Ridepod's sounds {} are bank {}", path, body.sound_info.se_bank);
+}
+
+void Visitor::DropSounds() {
+    // Anywhere else the port is somebody else's by now.
+    if (std::exchange(heard_too_, false) && GetNowLoopNo() == LOOP_EDIT) {
+        sndInitPort(SND_PORT_CHARA);
+    }
+}
+
 // As CScene::DrawCharaShadow.
 void Visitor::DrawShadow() {
     if (!shown_ || ghost_ || seen_ < 1.0f) {
@@ -451,6 +482,17 @@ void Visitor::DrawShadow() {
 void Visitor::Draw(CScene *scene, bool lined) {
     if (!shown_) {
         return;
+    }
+    // A Ridepod is big enough for a camera held in by a wall to end up inside it: it fades out before that.
+    float clear = 1.0f;
+    if (mgCCamera *camera = look_.Riding() ? scene->GetCamera(scene->active_camera) : nullptr; camera != nullptr) {
+        float eye[4];
+        camera->GetPos(eye);
+        eye[1] -= 25.0f; // the middle of it
+        clear = std::clamp((std::sqrt(Away(eye)) - 38.0f) / 25.0f, 0.0f, 1.0f);
+        if (clear <= 0.0f) {
+            return;
+        }
     }
     CActionChara &body = *part_[0];
     const int     lighting = mgActiveLighting(1, 1);
@@ -479,7 +521,7 @@ void Visitor::Draw(CScene *scene, bool lined) {
     // With less than full alpha the game draws an outlined character apart and lays it on whole: no arm shows through the body.
     for (const auto &part : part_) {
         if (part) {
-            part->alpha = seen_ * (ghost_ ? kGhostAlpha : 1.0f);
+            part->alpha = seen_ * clear * (ghost_ ? kGhostAlpha : 1.0f);
         }
     }
     body.DrawDirect();

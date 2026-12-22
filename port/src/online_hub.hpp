@@ -8,9 +8,6 @@ class CScene;
 
 namespace online {
 
-// In the town, but not in this version: getting in and out of a Ridepod.
-inline constexpr bool kRidepods = false;
-
 // Whether this build has a hub to join: without one the title menu does not offer it.
 bool Available();
 bool Enabled();
@@ -50,7 +47,15 @@ struct Status {
 };
 
 Status GetStatus();
-void   ToggleRidepod();
-void   Say(int emote); // kEmotes
+
+// The Ridepod in town, online or not: for Max, out of doors in the towns of TownOf, once the story has given it to him.
+enum class Ride {
+    No,      // no button: not here, not him, or not yet
+    Waiting, // a button that does nothing now: indoors, or a scene
+    Ready
+};
+Ride RidepodOffer();
+void ToggleRidepod();
+void Say(int emote); // kEmotes
 
 } // namespace online

@@ -1048,11 +1048,13 @@ bool TownTouch(int action, float x, float y) {
 // character is in play, so the items can be used and moved.
 bool SettingsTouch(int action, float x, float y);
 
-// With others in town the bar's three item buttons, which a town cannot use, make way for Chat and how many are here (and the
-// Ridepod's, where that is on: then Chat has one button's width).
+// In a town, where the bar's three item buttons are no use: Chat and how many are here while others can be, and the Ridepod's
+// between them once Max has one. Without it Chat has that place too.
+bool RideButton() { return online::RidepodOffer() != online::Ride::No; }
+
 Box ChatBox() {
     Box box = kSlot[0];
-    if (!online::kRidepods) {
+    if (!RideButton()) {
         box.w = kSlot[1].x + kSlot[1].w - box.x;
     }
     return box;
@@ -1062,7 +1064,9 @@ Box PhraseBox(int i) { return {50.0f + 390.0f * static_cast<float>(i % 3), 170.0
 
 bool HubTouch(int action, float x, float y) {
     static bool held = false; // the finger went down on one of these
-    const bool  bar = ChatBox().Contains(x, y) || std::ranges::any_of(kSlot, [&](const Box &box) { return box.Contains(x, y); });
+    const bool  hub = online::InHub();
+    const bool  ride = RideButton() && kSlot[1].Contains(x, y);
+    const bool  bar = ride || (hub && (ChatBox().Contains(x, y) || kSlot[2].Contains(x, y)));
     if (action == 0) {
         held = bar || (g_page == kPageChat && TabAt(x, y) < 0);
         return held;
@@ -1077,9 +1081,9 @@ bool HubTouch(int action, float x, float y) {
     if (g_finger_moved) {
         return true;
     }
-    if (ChatBox().Contains(x, y)) {
+    if (hub && ChatBox().Contains(x, y)) {
         g_page = g_page == kPageChat ? -1 : kPageChat;
-    } else if (online::kRidepods && kSlot[1].Contains(x, y)) {
+    } else if (ride) {
         online::ToggleRidepod();
         g_page = -1;
     } else if (g_page == kPageChat) {
@@ -1160,7 +1164,7 @@ void HandleTouches(const Snapshot &now, bool items_live) {
             }
             continue;
         }
-        if (online::InHub() && HubTouch(event.action, x, y)) {
+        if ((online::InHub() || RideButton()) && HubTouch(event.action, x, y)) {
             continue;
         }
         if (g_page == kPageSettings && SettingsTouch(event.action, x, y)) {
@@ -1821,8 +1825,10 @@ void IconSpeech(const Pen &p) {
 
 void DrawHubButtons() {
     const online::Status status = online::GetStatus();
+    const bool           hub = online::InHub();
+    const bool           ride = RideButton();
     for (int i = 0; i < 3; i++) {
-        if (i == 1 && !online::kRidepods) {
+        if (i == 1 ? !ride : !hub) {
             continue;
         }
         const Box  box = i == 0 ? ChatBox() : kSlot[i];
@@ -1834,11 +1840,14 @@ void DrawHubButtons() {
         const Rgb edge = on ? kGoldBright : kGoldDim;
         Frame(box, on ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
         const Rgb bg{kPlate.r, kPlate.g, kPlate.b};
-        if (i == 0 && !online::kRidepods) {
+        if (i == 0 && !ride) {
             IconSpeech({box.x + 14.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
             Text("CHAT", box.x + 112.0f, box.y + (box.h / 2.0f) - 20.0f, 4);
         } else if (i < 2) {
             (i == 0 ? IconSpeech : IconRobot)({box.x + (box.w - 84.0f) / 2.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
+            if (i == 1 && online::RidepodOffer() != online::Ride::Ready) {
+                Rect(box, 0, 0, 0, 150); // not indoors, nor in a scene
+            }
         } else {
             char line[16];
             std::snprintf(line, sizeof line, "%d / 8", status.here);
@@ -1890,14 +1899,19 @@ void DrawBar(const Snapshot &now) {
             Rect(box, 0, 0, 0, 150);
         }
     }
-    if (online::InHub()) {
+    if (online::InHub() || RideButton()) {
         DrawHubButtons();
+    }
+    if (online::InHub()) {
         return;
     }
     if (g_page == kPageChat) {
         g_page = -1; // the connection went while it was open
     }
     for (int i = 0; i < 3; i++) {
+        if (i == 1 && RideButton()) {
+            continue;
+        }
         DrawSlotButton(kSlot[i], now.active[i], {true, i}, now, !CanAct());
     }
 }

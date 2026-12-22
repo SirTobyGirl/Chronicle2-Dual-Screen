@@ -14,7 +14,7 @@ It replaces a hub beside the story, planned earlier the same day. In their own g
 - **Ghosts:** with nobody there, up to three walks recorded from earlier players, grey and see-through (or solid grey if that looks
   wrong), silent, not counted, gone when a real player comes. The server keeps the newest 50 or so, three minutes at most, without long
   pauses; the Thor remembers which are its own and skips them. The note at the title says so.
-- **Put aside:** Ridepods in town (`online::kRidepods`, off; the code stays), fishing, golf.
+- **Put aside:** fishing and golf together. Ridepods are back (below).
 
 ### Order
 
@@ -114,19 +114,20 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   `editloop.cpp` that called the game's own travel code. The first dungeon floor is 44 FPS with online on or off.
 - PC: the touched files pass a syntax check; `./build.sh` needs podman or docker, which this machine lacks. The new font test was not run.
 
-### Ridepods (off: `online::kRidepods`)
+### Ridepods in town (the user's choice, 2026-12-22: faster ways about, and to show them off)
 
-- A Ridepod is a visitor like any other: `LoadRidepod` follows `SetupMainUnit` and `SetupRobo` (the legs are the character; arm, body, Max,
-  energy pack and hat hang on them). A look carries its four part numbers; four zeros mean on foot. `Checked` allows only parts of
-  the right kind, and only Max has a seat.
-- **The player's own** is a visitor too, slot 7, put where Max is with no delay. Max is not drawn, but goes on walking unseen inside it, so
-  the town's controls, collision, doors and events are untouched. `online::Speed` makes him 1.6 times as fast.
-- Motions: standing, walking and running with the endings for legs or tracks, by what the legs have.
-- In and out with the bottom screen's Ridepod button or a press of the left stick (in the hub it no longer swaps Max and Monica);
-  indoors the player is on foot.
-- The camera follows half as far off again (`online::CameraDistance`, through the port's camera-distance setting, which takes the
-  mouse wheel's place while riding); walls still pull it in.
-- A save without a Ridepod gets the first part of each kind.
+- A button on the bottom screen, **online or not**, in the towns of `TownOf`: for Max, once the story has given him the Ridepod
+  (`CheckQuickChange(USER_CHARA_ROBO)` in the party). Not in the towns the player builds. The left stick still changes characters.
+- **Out of it by itself** and back in after: indoors, in scenes and talks, on ladders, fishing (`RidepodOffer`: `No`, `Waiting`, `Ready`). Changing to Monica
+  or leaving town ends the ride. The game's `InScene` decides, so scenes show Max on foot.
+- **One is a visitor** like any other: `LoadRidepod` follows `SetupMainUnit` and `SetupRobo`. A look carries its four part numbers; four zeros mean on foot.
+  `Checked` allows only parts of the right kind. **The player's own** is slot 7, put where Max is with no delay; Max is not drawn but goes on
+  walking inside it, so controls, collision, doors and events are untouched. `online::Speed` makes him 1.6 times as fast.
+- **Triggers:** those that start by walking into them have radii of 100 units or more in these towns; the Ridepod goes 8 a tick.
+- **Sounds:** the player's own only: `CH_040` on `SND_PORT_CHARA`, as a dungeon has it, a port the town leaves empty. Max's own steps are off meanwhile.
+- The camera follows half as far off again; walls still pull it in, so a Ridepod fades out before the camera is inside it.
+- On the Thor: 60 FPS with four Ridepods and three walkers in Palm Brinks, Starlight Temple and Gundorada Workshop, 8.6 to 9.2 ms on its own driver.
+  A shop, a question and back, seen. Not heard by anyone yet. Not tried: ladders, fishing, a story save that owns one.
 
 ### Names and emotes
 
@@ -139,7 +140,8 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - An emote's gesture (talking, or shaking the head) takes the place of standing for two seconds; walking or riding shows the words only.
 - Labels keep off each other (`Arrange`): the nearest first, others lifted above; a name that would go more than two lines up is left out, what
   is said never is. The lift is eased, so names do not jump. Names show within 550 units.
-- Bottom screen, in a plaza: the bar's three item buttons, no use in a town, make way for **Chat** (two buttons wide) and how many are here.
+- Bottom screen, in a plaza: the bar's three item buttons, no use in a town, make way for **Chat** (two buttons wide
+  without a Ridepod), the Ridepod and how many are here.
 
 ### Ghosts
 
