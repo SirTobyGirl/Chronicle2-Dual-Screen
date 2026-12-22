@@ -51,6 +51,13 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   manager's `name_suffix` to the visitor's own, as retail does for monsters and menu characters. Without it a Ridepod's Max wore
   the next Max's shirt.
 
+### The live server (2026-12-22)
+
+- `wss://online.tobygames.duckdns.org/hub`, installed by `server/hub/install.sh` beside the crash collector: about 13 MB of memory. A move reaches
+  another player in about 80 ms from the PC. The Thor joined over its own Wi-Fi, met three walkers and was known by its key.
+- A release with online play: `CHRONICLE_HUB_URL=wss://online.tobygames.duckdns.org/hub` beside `CHRONICLE_CRASH_URL`. Don't run `walker.py` there for 20
+  seconds or more: it would leave ghosts.
+
 ### The towns
 
 - `TownOf` (`online_visitor.hpp`) gives a map's town by the game's own map numbers, houses included; the hello carries it. The hub keeps plazas and walks
