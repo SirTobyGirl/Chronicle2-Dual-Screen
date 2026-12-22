@@ -42,6 +42,12 @@ their own too, to test alone.
 **The game must check looks too.** The hub knows only that an item number is small. The game may load it only when it is an
 item of that kind for that character.
 
+## On a server
+
+`sudo ./install.sh --caddy online.example.org` installs `chronicle-hub.service` on the loopback, with the walks in `/var/lib/chronicle-hub`, and adds the
+site to Caddy, which gives TLS. The app is then built with `CHRONICLE_HUB_URL=wss://online.example.org/hub`. A `hub.env` beside the
+script (never in git) sets `HUB_OWN_NAMES`. Run it again to update.
+
 ## Running it
 
 `python3 hub.py` listens on `127.0.0.1:18080`. `HUB_HOST`, `HUB_PORT`, `HUB_MAX_PLAYERS` (200), `HUB_PER_ADDRESS` (4) and

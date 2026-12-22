@@ -1,0 +1,30 @@
+[Unit]
+Description=ChronicleTwo towns hub
+After=network.target
+
+[Service]
+# /etc/chronicle-hub.env (mode 0600) can set what PROTOCOL.md lists, such as HUB_OWN_NAMES.
+EnvironmentFile=-/etc/chronicle-hub.env
+Environment=HUB_HOST=127.0.0.1 HUB_PORT=18080 HUB_TRUST_PROXY=1 HUB_WALKS=/var/lib/chronicle-hub PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/chronicle-hub/hub.py
+DynamicUser=yes
+StateDirectory=chronicle-hub
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+MemoryMax=256M
+CPUQuota=50%
+LimitNOFILE=4096
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
