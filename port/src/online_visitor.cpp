@@ -123,6 +123,8 @@ void Visitor::Hear(const Move &move, double now) {
 }
 
 void Visitor::Unload() {
+    fishing_ = 0;
+    rod_ = nullptr;
     DropSounds();
     loaded_ = false;
     shown_ = false;
@@ -248,6 +250,52 @@ bool Visitor::LoadRidepod() {
     return true;
 }
 
+// As the fishing game does to the player: the motions from a file beside his own, and the rod in his gun hand.
+bool Visitor::LoadFishing() {
+    if (fishing_ != 0) {
+        return fishing_ > 0;
+    }
+    fishing_ = -1;
+    if (look_.chara != USER_CHARA_MAX || look_.Riding()) {
+        return false;
+    }
+    constexpr int                          kFishingQuadwords = 0x20000; // 2 MiB
+    static const std::array<char, kBodies> keys{};
+    fishing_memory_.stSetBuffer(nullptr, 0);
+    fishing_memory_.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&keys[static_cast<std::size_t>(slot_)], static_cast<std::size_t>(kFishingQuadwords) * sizeof(u_long128))),
+                                kFishingQuadwords);
+    const auto    space = ReadSpace();
+    auto         *data = reinterpret_cast<u_int *>(space.data());
+    char          info[] = "info";
+    char          motions[] = "chara/c01_fishing.gltf";
+    char          rod[] = "chara/f_rod.gltf";
+    char          hand[] = "gun_hand";
+    CActionChara &body = *part_[0];
+    if (LoadFile2(motions, space, nullptr, LOAD_FILE_READ) == 0) {
+        return false;
+    }
+    body.LoadPack(data, info, &fishing_memory_, &fishing_memory_, &fishing_memory_, 0, nullptr);
+    if (body.GetKeyListPtr(std::string(kMotions[kFishing]).data(), nullptr) == nullptr) {
+        CT_LOG_WARN(Menu, "hub: visitor {} got no fishing motions", slot_);
+        return false;
+    }
+    const auto free = std::ranges::find_if(part_, [](const auto &part) { return !part; });
+    if (free != part_.end() && LoadFile2(rod, space, nullptr, LOAD_FILE_READ) != 0) {
+        auto part = std::make_unique<CActionChara>();
+        part->Initialize(nullptr);
+        dc2::text::Copy(mgTexManager.name_suffix, dc2::text::View(std::format("_v{}", slot_)));
+        part->LoadPackNoLine(data, info, &fishing_memory_, &fishing_memory_, &fishing_memory_, kVisitorTextureBlock + slot_, &body);
+        mgTexManager.name_suffix[0] = 0;
+        if (body.SetRef(part.get(), hand) != 0) {
+            rod_ = part.get();
+            *free = std::move(part);
+        }
+    }
+    CT_LOG_INFO(Menu, "hub: visitor {} fishes{}", slot_, rod_ != nullptr ? "" : ", without a rod");
+    fishing_ = 1;
+    return true;
+}
+
 // One model with all he does in it, from the story's scene.
 bool Visitor::LoadFlotsam() {
     const auto space = ReadSpace();
@@ -331,12 +379,28 @@ void Visitor::Play(int motion, int flags) {
     motion_ = motion;
     CActionChara &body = *part_[0];
     if (look_.chara == kFlotsam) {
-        // He stands, walks with his bomb, talks and shouts; running is the walk, hurried.
+        // He stands, walks with his bomb, talks and shouts; running is the walk, hurried. He fishes with dynamite.
         constexpr int kTalk = 14, kNo = 15;
-        const bool    run = motion == 2 || motion == 5;
-        std::string   name = motion == kTalk ? "\x89\xEF\x98\x62" : motion == kNo                     ? "\x82\xB2\x82\xE7\x82\xA0"
-                                                                : run || (motion != 0 && motion != 4) ? "\x94\x9A\x92\x65\x95\xE0\x82\xAB"
-                                                                                                      : "\x89\xEF\x98\x62\x97\x70\x97\xA7\x82\xBF";
+        const bool    walk = motion == 1 || motion == 2 || motion == 5 || (motion >= kFishing && (motion - kFishing) % 3 != 0 && motion < kFishing + 6);
+        const bool    run = motion == 2 || motion == 5 || motion == kFishing + 2 || motion == kFishing + 5;
+        std::string   name = "\x89\xEF\x98\x62\x97\x70\x97\xA7\x82\xBF"; // standing
+        if (walk || (motion > 5 && motion < kTalk)) {
+            name = "\x94\x9A\x92\x65\x95\xE0\x82\xAB";
+        } else if (motion == kTalk) {
+            name = "\x89\xEF\x98\x62";
+        } else if (motion == kNo) {
+            name = "\x82\xB2\x82\xE7\x82\xA0";
+        } else if (motion >= kFishing + 18) { // no catch
+            name = "\x90\x55\x82\xE8\x82\xA9\x82\xA6\x82\xE8\x82\x6B";
+        } else if (motion >= kFishing + 16) { // a catch
+            name = "\x82\xB3\x82\xA0\x82\xB3\x82\xA0\x82\x6B";
+        } else if (motion == kFishing + 6 || motion == kFishing + 15) { // casting and landing it: he lights one
+            name = "\x89\xCE\x95\x74\x82\xAF";
+        } else if (motion >= kFishing + 11) { // a bite
+            name = "\x82\xB2\x82\xE7\x82\xA0\x82\x6B";
+        } else if (motion >= kFishing) {
+            name = "\x94\x9A\x92\x65\x8E\xE6\x82\xE8\x8F\x6F\x82\xB5\x82\x6B";
+        }
         body.CCharacter2::SetMotion(name.data(), 0);
         if (run && body.next_key != nullptr) {
             body.SetStep(body.next_key->step * 1.6f);
@@ -344,6 +408,13 @@ void Visitor::Play(int motion, int flags) {
         return;
     }
     if (!look_.Riding()) {
+        const bool fishing = motion >= kFishing;
+        if (fishing && !LoadFishing()) {
+            motion = 0;
+        }
+        if (rod_ != nullptr) {
+            rod_->show = fishing ? 1 : 0;
+        }
         std::string name = kMotions[static_cast<std::size_t>(motion)];
         body.CCharacter2::SetMotion(name.data(), flags);
         return;

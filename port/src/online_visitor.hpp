@@ -82,7 +82,7 @@ struct Move {
 };
 
 // The motions a town uses, by the number they are sent as (server/hub/PROTOCOL.md). Max and Monica share the names.
-inline constexpr std::array<const char *, 16> kMotions = {
+inline constexpr std::array<const char *, 37> kMotions = {
     "\x97\xA7\x82\xBF",                         // standing
     "\x95\xE0\x82\xAB",                         // walking
     "\x91\x96\x82\xE8",                         // running
@@ -99,7 +99,31 @@ inline constexpr std::array<const char *, 16> kMotions = {
     "\x8D\x7E\x82\xE8\x8A\xAE\x97\xB9",         // off at the bottom
     "\x89\xEF\x98\x62",                         // talking
     "\x82\xBE\x82\xDF\x82\xBE\x82\xDF",         // shaking the head
+    // Fishing, which Max has from a file of its own (kFishing and on).
+    "\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x97\xA7\x82\xBF",         // with the rod: standing
+    "\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x95\xE0\x82\xAB",         // walking
+    "\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x91\x96\x82\xE8",         // running
+    "\x65\x78\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x97\xA7\x82\xBF", // the same three, after a cast
+    "\x65\x78\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x95\xE0\x82\xAB",
+    "\x65\x78\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x91\x96\x82\xE8",
+    "\x8A\xC6\x93\x8A\x82\xB0",                                             // casting
+    "\x8A\xC6\x82\xBD\x82\xE7\x82\xB5\x97\xA7\x82\xBF",                     // waiting for a bite
+    "\x82\xB5\x82\xE1\x82\xAD\x82\xE8\x8F\xE3",                             // a tug at the line: up
+    "\x82\xB5\x82\xE1\x82\xAD\x82\xE8\x8D\xB6",                             // left
+    "\x82\xB5\x82\xE1\x82\xAD\x82\xE8\x89\x45",                             // right
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x97\xA7\x82\xBF",                     // a bite: standing
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x8F\xE3",                     // the rod up
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x8D\xB6",                     // left
+    "\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x89\x45",                     // right
+    "\x92\xDE\x82\xE8\x8F\xE3\x82\xB0",                                     // landing it
+    "\x92\xDE\x82\xE8\x8F\xE3\x82\xB0\x8A\xEC\x82\xD1",                     // a catch
+    "\x92\xDE\x82\xE8\x8F\xE3\x82\xB0\x8A\xEC\x82\xD1\x4C",                 // and on
+    "\x92\xDE\x82\xEA\x82\xC8\x82\xA2",                                     // no catch
+    "\x92\xDE\x82\xEA\x82\xC8\x82\xA2\x82\xAA\x82\xC1\x82\xA9\x82\xE8",     // how sad
+    "\x92\xDE\x82\xEA\x82\xC8\x82\xA2\x82\xAA\x82\xC1\x82\xA9\x82\xE8\x4C", // and on
 };
+
+inline constexpr int kFishing = 16;
 
 // Another player's character in a town. It is not in the scene's slots, which feed photos, talking and events.
 // How far over the feet a name stands: just clear of the hat.
@@ -179,11 +203,15 @@ private:
     std::deque<Heard>                            heard_;
     mgCMemory                                    memory_;
     std::array<mgCMemory, CHARA_MEM_STACK_NUM>   stacks_;
-    std::array<std::unique_ptr<CActionChara>, 6> part_; // the body and what it wears; or the Ridepod's legs and all on them
+    mgCMemory                                    fishing_memory_;
+    int                                          fishing_ = 0;   // 1 loaded, -1 does not load
+    CActionChara                                *rod_ = nullptr; // one of part_
+    std::array<std::unique_ptr<CActionChara>, 7> part_;          // the body and what it wears; or the Ridepod's legs and all on them
 
     bool Live() const;
     bool LoadPerson();
     bool LoadFlotsam();
+    bool LoadFishing();
     bool LoadRidepod();
     void Play(int motion, int flags);
 };

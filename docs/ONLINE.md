@@ -68,6 +68,19 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - On the Thor (2026-12-22, own driver): with six more players round the start of each new town 60 FPS (lowest 58), 10 to 11 ms; a recorded walk
   came back as a ghost. Maps 101, 110 and 143 (houses) join their towns; 0, 16 and 22 join nothing. Doors in the new towns not tried.
 
+### Fishing
+
+- Whoever fishes in a town is seen fishing: 21 motions from 16 on (`kFishing`), which Max has from `chara/c01_fishing.gltf`, loaded beside a visitor's own the
+  first time one comes, and the rod (`chara/f_rod.gltf`) in his `gun_hand` as the fishing game puts it. Not the line, the float or the fish. Before,
+  others saw him only stand. Monica does not fish. Flotsam does it with dynamite, by motions of his own.
+- `walker.py --fish` stands and fishes. Seen on the Pixel.
+
+### Two devices (2026-12-22)
+
+- The user's Thor and their Pixel 7 Pro (Android 17, Mali-G710) met on the live server in Palm Brinks: about 60 FPS on the Pixel, "moves great and
+  looks great". The renderer asks for `shaderClipDistance`, which Mali lacks: the Pixel has a private build without the clip planes
+  (`gl_ClipDistance` in `mesh.vert` and `mesh_prog0.vert`, the requirement and the feature taken out), not in git. No lower screen there, so no chat.
+
 ### Flotsam
 
 - `online_model=flotsam` in `thor-settings.txt` shows the player to others, and as a ghost, as Flotsam from Rainbow Falls: sooty, in his shorts, with a belt
