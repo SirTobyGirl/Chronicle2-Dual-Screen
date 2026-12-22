@@ -11,6 +11,7 @@
 #include <fstream>
 #include <map>
 
+#include "log/log.hpp"
 #include "online_words.hpp"
 #include "platform/config.hpp"
 #include "platform/paths.hpp"
@@ -53,7 +54,7 @@ struct PowerValues {
 
 constexpr PowerValues kPower[] = {
     {0.0,  true,  0.0f}, // High: the display's rate, interpolated; 3D at the display's lines
-    {60.0, true,  0.0f}, // Normal: one frame a game tick
+    {60.0, true,  0.0f}, // Standard: 60, full resolution
     {30.0, false, 1.0f}, // Saver: every other tick, at the PS2's 480 lines
 };
 
@@ -136,6 +137,39 @@ void SetPower(Power power) {
     config.interpolation = values.interpolation;
     config.render_scale = values.render_scale;
     ConfigChange(config);
+}
+
+namespace {
+
+std::string g_started_driver;
+
+} // namespace
+
+void Prepare() {
+    std::error_code error;
+    std::string     driver;
+    if (std::ifstream(RunDir() / "driver-choice.txt") >> driver) {
+        Config config = ConfigGet();
+        config.gpu_driver = driver == "system" ? "" : driver;
+        ConfigChange(config);
+        std::filesystem::remove(RunDir() / "driver-choice.txt", error);
+        CT_LOG_INFO(Gfx, "gpu driver: {} chosen before the start", driver);
+    }
+    if (Read()["power"].empty()) {
+        // High was how the game came, not a choice; Custom and Saver were.
+        if (GetPower() == Power::High) {
+            SetPower(Power::Standard);
+        }
+        Write("power", "asked"); // from now on High is a choice
+    }
+    g_started_driver = ConfigGet().gpu_driver;
+}
+
+const std::string &StartedDriver() { return g_started_driver; }
+
+void StartedWell() {
+    std::error_code error;
+    std::filesystem::remove(RunDir() / "driver-start.txt", error);
 }
 
 bool AutoUpdate() {
@@ -258,6 +292,15 @@ Power GetPower() {
 }
 
 void SetPower(Power) {}
+
+void Prepare() {}
+
+void StartedWell() {}
+
+const std::string &StartedDriver() {
+    static const std::string none;
+    return none;
+}
 
 bool AutoUpdate() {
     return true;

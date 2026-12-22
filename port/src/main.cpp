@@ -55,6 +55,7 @@
 #include "platform/gpu_driver.hpp"
 #include "platform/paths.hpp"
 #include "platform/settings.hpp"
+#include "platform/thor_settings.hpp"
 #include "platform/window.hpp"
 #include "present.hpp"
 #include "profile.hpp"
@@ -485,6 +486,9 @@ int Run(int argc, const char **argv) {
     ConfigLoad();
     CT_PROFILE_REFRESH();
     LogAttachFile(PathsSaveRoot(), ConfigGet().log);
+#ifdef __ANDROID__
+    thor_settings::Prepare();
+#endif
     CrashSetBundleRoot(PathsSaveRoot());
     if (crash_test) {
         CrashTestArm(*crash_test, CrashTestWhen::Early);

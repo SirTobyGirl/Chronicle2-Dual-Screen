@@ -50,6 +50,11 @@ case "${CHRONICLE_HUB_URL:-}" in
         ;;
 esac
 
+if [ ! -f "${CHRONICLE_TOOLCHAIN:-$HERE/.toolchain}/turnip/assets/driver/Turnip.zip" ]; then
+    echo "no graphics driver to carry: run ./build-turnip.sh first" >&2
+    exit 1
+fi
+
 # Repeated builds update the APK in place and leave empty space in it: 12 MB once. A release is packed anew.
 rm -rf "$HERE/app/build/outputs/apk/profile" "$HERE/app/build/intermediates/incremental/packageProfile"
 "$HERE/build-android.sh" profile

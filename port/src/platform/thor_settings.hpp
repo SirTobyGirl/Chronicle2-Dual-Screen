@@ -21,11 +21,19 @@ void    SetOverlay(Overlay overlay);
 // What PresentFpsText adds after the frame rate: the battery and the time in Details, else nothing.
 std::string OverlaySuffix();
 
-// How hard the Thor works: High (the display's rate, interpolated, full resolution), Normal (60 FPS) or Saver
-// (30 FPS, the PS2's 480 lines). Custom when the game's own options were set to something else.
+// At start, once config.json is read: takes up what the app chose before the game ran (ChronicleTwoDriver.java's graphics driver) and,
+// the first time, moves a player still on the old default from High to Standard.
+void Prepare();
+// Once the game has played for a few seconds: the graphics driver works (ChronicleTwoDriver.java counts the starts it did not).
+void StartedWell();
+// The graphics driver this session was started with; a change of video.gpu_driver waits for the next one.
+const std::string &StartedDriver();
+
+// How hard the Thor works: High (the display's rate, interpolated, full resolution), Standard (60 FPS, each image drawn once:
+// present.cpp) or Saver (30 FPS, the PS2's 480 lines). Custom when the game's own options were set to something else.
 enum class Power {
     High,
-    Normal,
+    Standard,
     Saver,
     Custom
 };

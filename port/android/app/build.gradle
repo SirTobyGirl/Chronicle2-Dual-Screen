@@ -91,7 +91,7 @@ android {
 
     sourceSets {
         main {
-            assets.srcDirs = ['src/main/assets', "${layout.buildDirectory.get().asFile}/generated/gameAssets"]
+            assets.srcDirs = ['src/main/assets', providers.gradleProperty('driverAssets').getOrElse('src/main/no-driver'), "${layout.buildDirectory.get().asFile}/generated/gameAssets"]
             jniLibs.srcDir sdlNativeLibs
         }
     }

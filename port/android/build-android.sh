@@ -141,10 +141,18 @@ printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$HERE/local.properties"
 
 [ "$SETUP_ONLY" = 1 ] && { say "toolchain ready in $TC"; exit 0; }
 
+# The graphics driver the app offers (ChronicleTwoDriver.java), if build-turnip.sh has made it; without it the app does not ask.
+DRIVER=()
+if [ -f "$TC/turnip/assets/driver/Turnip.zip" ]; then
+    DRIVER=("-PdriverAssets=$TC/turnip/assets")
+else
+    say "no Turnip driver to carry: ./build-turnip.sh makes it"
+fi
+
 say "Gradle assemble${VARIANT^}"
 cd "$HERE"
 export GRADLE_USER_HOME="$TC/gradle-home"
-"$GRADLE" --no-daemon "-PglslangPath=$GLSLANG" "-PadrenotoolsDir=$ADRENOTOOLS" "assemble${VARIANT^}"
+"$GRADLE" --no-daemon "-PglslangPath=$GLSLANG" "-PadrenotoolsDir=$ADRENOTOOLS" ${DRIVER[@]+"${DRIVER[@]}"} "assemble${VARIANT^}"
 
 apk="$(ls app/build/outputs/apk/"$VARIANT"/*.apk | head -1)"
 cp "$apk" "dist/chronicletwo-$VARIANT.apk"

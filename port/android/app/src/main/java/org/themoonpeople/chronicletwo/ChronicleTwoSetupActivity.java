@@ -119,6 +119,10 @@ public final class ChronicleTwoSetupActivity extends Activity {
             chooseFaceButtons();
             return;
         }
+        ChronicleTwoDriver.beforeStart(this, runDir(), this::openGame);
+    }
+
+    private void openGame() {
         Intent game = new Intent(getIntent()).setClass(this, ChronicleTwoActivity.class);
         game.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         // Test aid: --ez chronicle.restart true takes that way without a conversion.

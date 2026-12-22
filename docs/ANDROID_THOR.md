@@ -840,7 +840,8 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 |---|---|---|
 | Button colours | White, Black, Colour | `face-buttons.txt` |
 | Top screen info | Off, FPS, Details (FPS, battery %, `+` charging, the time) | `video.show_fps` + `thor-settings.txt` `overlay=` |
-| Power | High (uncapped, interpolated, 3D at display lines), Normal (60 FPS), Saver (30 FPS, interpolation off, 480 lines); Custom if Options set other values | `video.max_fps`, `video.interpolation`, `video.render_scale` |
+| Power | High (uncapped, interpolated, 3D at display lines), Standard (60 FPS; the default since 2026-12-23), Saver (30 FPS, interpolation off, 480 lines); Custom if Options set other values | `video.max_fps`, `video.interpolation`, `video.render_scale` |
+| Graphics driver | System, each package in `drivers/`; from the next start | `video.gpu_driver` |
 | Autosave, Skip intro | On, Off | `game.autosave`, `game.skip_intro` |
 | Auto updates | On, Off (On: ask at start when an update exists) | the updater's `no-auto-update` marker |
 | Save sync | Choose folder / Sync now | `ChronicleTwoSaveSync` |
@@ -944,3 +945,34 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   had it, one named "Odin Controller (Wayfinder)". `adb shell uinput FILE` adds a pad with `FF_RUMBLE`; with id 2020:0111 the system leaves it alone. It must
   join second: the game takes two pads and reads the first.
 - **Open:** when the first pad goes while a second is connected, the game stays on the empty first place, and any pad that joins next gets it. Reconnecting the pad helps.
+
+## Standard power mode, Turnip carried, leaves that flickered (2026-12-23)
+
+- **Each image drawn once at 60** (`present.cpp`, `ShowsTickImages`): the tick's own image used to be drawn and then drawn again for the display. At
+  `max_fps` 60 it is now shown itself: a 30 Hz game frame (dungeons, towns) costs two renders instead of three, a 60 Hz tick one instead of two. The Switch build does it
+  on its render thread, which Android runs without (`renderer.cpp` forces `Off`), so `BetweenTicks` does it. Not where the tick's image differs from the
+  display's (letterbox bars, a pause picture). `DC2_TICK_IMAGES=0` puts the old way back.
+- **When they show:** 0.85 and 1.85 fields into the game frame. Sooner, Qualcomm's `vkQueuePresentKHR` holds the game for 10-20 ms: the GPU, clocked down,
+  is not done with the image before.
+- **The lower screen waited for the GPU** (`vkWaitForFences` in `secondary_screen.cpp`, one job): now four jobs, and a frame is skipped if none is free.
+- **Measured** (same scripted walk, 60 FPS cap, extended view, 1920x2030, battery current with USB in):
+
+| | GPU work | GPU | Board | Current | FPS |
+|---|---|---|---|---|---|
+| 1345 High (the old default), wood | 644 MHz | 68 C | 56.6 C | 1627 mA | 87 |
+| 1345 at 60, own driver, wood | 491 MHz | 65 C | 55.3 C | 1285 mA | 59.3 |
+| Now at 60, own driver, wood | 299 MHz | 54 C | 47.8 C | 855 mA | 58.4 |
+| Now at 60, Turnip 26.3.3, wood | 300 MHz | 53 C | 47.9 C | 862 mA | 60.1 |
+| 1345 High, Palm Brinks | 611 MHz | 64 C | 53.8 C | 1427 mA | 103 |
+| Now at 60, Turnip 26.3.3, Palm Brinks | 316 MHz | 52 C | 47.6 C | 749 mA | 59.7 |
+
+  GPU work is busy share times clock. Runs of 75 s one after another, so temperatures are comparable only roughly.
+- **Turnip is for steadiness, not heat:** images between that came too late, of about 1217: 84 on the own driver, 2 on Turnip (V39), wood.
+- **Carried driver:** `port/android/build-turnip.sh` builds Mesa 26.3.3 unmodified into `<toolchain>/turnip/assets/driver/Turnip.zip` (2.6 MB); `build-android.sh` puts it in the APK, and
+  `release-apk.sh` refuses without it. `ChronicleTwoDriver.java` unpacks it to `drivers/`, asks once before the first start (only on QCS8550/SM8550, and not a
+  player who already picked a driver), and passes the answer in `driver-choice.txt`. `driver-start.txt` counts starts that did not reach five seconds; after two
+  the device's driver is back, with a word to the player. Test: `am start ... ChronicleTwoSetupActivity --es chronicle.driver ask` (or `count`) with `chronicle.args`.
+- **Default:** a player on the old default (High) is moved to Standard once (`power=asked` in `thor-settings.txt`); Saver and Custom stay.
+- **Leaves flickered on the own driver only:** a leaf is two sides on the same corners. Qualcomm's driver loses the culling set before a pipeline change, so both were
+  drawn and fought. The cull mode and front face are set again after each `vkCmdBindPipeline` (`draw.cpp`). `invariant gl_Position` and 24-bit depth did
+  not help. Checked with `--frames 3000 --screenshot` on the same scripted walk: the own driver's image now matches Turnip's.

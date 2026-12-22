@@ -1,0 +1,4 @@
+- New Standard power mode, now the default: 60 FPS at full resolution, cooler and easier on the battery.
+- A faster open-source graphics driver is included: the app offers it at start, or see Settings > Graphics Driver.
+- Fixed leaves and grass that flickered in the forest.
+- Prefer up to 120 FPS? Choose High in Settings > Power.

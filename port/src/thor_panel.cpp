@@ -25,6 +25,7 @@
 #include "platform/config.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/face_buttons.hpp"
+#include "platform/gpu_driver.hpp"
 #include "platform/overlay.hpp"
 #include "platform/save_sync.hpp"
 #include "platform/thor_settings.hpp"
@@ -1047,7 +1048,7 @@ bool TownTouch(int action, float x, float y) {
 // The queued touches, turned into the bar's and the pages' own state at once (they change nothing in the game), and into
 // actions for the game for ProcessTick. Called from the draw, so the tabs answer in a town or a menu too. items_live: the
 // character is in play, so the items can be used and moved.
-bool SettingsTouch(int action, float x, float y);
+bool        SettingsTouch(int action, float x, float y);
 extern bool g_setting_online, g_setting_groups;
 
 // In a town, where the bar's three item buttons are no use: Chat and how many are here while others can be, and the Ridepod's
@@ -1464,6 +1465,9 @@ void LogPerformance() {
     const double elapsed = std::chrono::duration<double>(now - window_start).count();
     if (elapsed < 1.0) {
         return;
+    }
+    if (static int windows = 0; windows < 5 && ++windows == 5) {
+        thor_settings::StartedWell();
     }
     const gfx::FrameTimings timings = gfx::TakeFrameTimings();
     const bool              stall = timings.present_interval.max_ms > 50.0 || tick_max_ms > 50.0;
@@ -3588,6 +3592,7 @@ enum class SettingRow {
     FaceButtons,
     Overlay,
     Power,
+    Driver,
     Autosave,
     SkipIntro,
     AutoUpdate,
@@ -3611,13 +3616,13 @@ Box GroupBox(int i) { return {40.0f + 393.0f * static_cast<float>(i % 3), 190.0f
 // One wide button in place of a value and its arrows.
 bool Wide(SettingRow row) { return row == SettingRow::SaveSync || row == SettingRow::Group || row == SettingRow::Report; }
 
-Box SettingBox(int row) { return {40, 130.0f + 112.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 100}; }
+Box SettingBox(int row) { return {40, 130.0f + 99.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 90}; }
 
-Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 14, 72, 72}; }
+Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 9, 72, 72}; }
 
-Box SettingValue(int row) { return {SettingBox(row).x + 720, SettingBox(row).y + 14, 340, 72}; }
+Box SettingValue(int row) { return {SettingBox(row).x + 720, SettingBox(row).y + 9, 340, 72}; }
 
-Box SettingNext(int row) { return {SettingBox(row).x + 1068, SettingBox(row).y + 14, 72, 72}; }
+Box SettingNext(int row) { return {SettingBox(row).x + 1068, SettingBox(row).y + 9, 72, 72}; }
 
 int g_setting_press = -1; // row * 3 + (0 prev, 1 value, 2 next)
 
@@ -3631,6 +3636,14 @@ std::string SaveSyncStatus() {
         read = now;
     }
     return status;
+}
+
+// A driver's name as its button shows it.
+std::string DriverName(const std::string &driver) {
+    std::string name = driver.empty() ? "SYSTEM" : driver.substr(0, 15);
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::ranges::replace(name, '_', ' ');
+    return name;
 }
 
 std::string SettingValueText(SettingRow row) {
@@ -3656,14 +3669,16 @@ std::string SettingValueText(SettingRow row) {
             switch (thor_settings::GetPower()) {
                 case thor_settings::Power::High:
                     return "HIGH";
-                case thor_settings::Power::Normal:
-                    return "NORMAL";
+                case thor_settings::Power::Standard:
+                    return "STANDARD";
                 case thor_settings::Power::Saver:
                     return "SAVER";
                 case thor_settings::Power::Custom:
                     return "CUSTOM";
             }
             return "";
+        case SettingRow::Driver:
+            return DriverName(config.gpu_driver);
         case SettingRow::Autosave:
             return config.autosave ? "ON" : "OFF";
         case SettingRow::SkipIntro:
@@ -3702,6 +3717,15 @@ void StepSetting(SettingRow row, int direction) {
             const auto power = thor_settings::GetPower();
             const int  from = power == thor_settings::Power::Custom ? (direction > 0 ? 2 : 0) : static_cast<int>(power);
             thor_settings::SetPower(static_cast<thor_settings::Power>(cycle(from, 3)));
+            break;
+        }
+        case SettingRow::Driver: {
+            std::vector<std::string> names = gpu_driver::List();
+            names.insert(names.begin(), ""); // the device's own
+            Config     config = ConfigGet();
+            const auto at = std::ranges::find(names, config.gpu_driver);
+            config.gpu_driver = names[static_cast<std::size_t>(cycle(at == names.end() ? 0 : static_cast<int>(at - names.begin()), static_cast<int>(names.size())))];
+            ConfigChange(config);
             break;
         }
         case SettingRow::Autosave: {
@@ -3744,7 +3768,7 @@ void StepSetting(SettingRow row, int direction) {
 }
 
 const char *SettingLabel(SettingRow row) {
-    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "CHANGE GROUP", "FEEDBACK"};
+    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "GRAPHICS DRIVER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "CHANGE GROUP", "FEEDBACK"};
     return kLabels[static_cast<int>(row)];
 }
 
@@ -3757,15 +3781,17 @@ const char *SettingHelp(SettingRow row) {
         case SettingRow::Power:
             switch (thor_settings::GetPower()) {
                 case thor_settings::Power::High:
-                    return "Smoothest: 120 FPS, full resolution";
-                case thor_settings::Power::Normal:
-                    return "60 FPS, full resolution";
+                    return "Up to 120 FPS: warmer, more battery";
+                case thor_settings::Power::Standard:
+                    return "Cool and quiet: 60 FPS, full resolution";
                 case thor_settings::Power::Saver:
                     return "Longest battery: 30 FPS, PS2 lines";
                 case thor_settings::Power::Custom:
                     return "Set in Options; tap to pick a mode";
             }
             return "";
+        case SettingRow::Driver:
+            return ConfigGet().gpu_driver != thor_settings::StartedDriver() ? "From the next time the game starts" : "Turnip keeps a steadier frame rate";
         case SettingRow::Autosave:
             return "Saves on reaching a town or a floor";
         case SettingRow::SkipIntro:
@@ -3849,8 +3875,8 @@ void DrawSettingsPage() {
         const auto row = static_cast<SettingRow>(i);
         const Box  box = SettingBox(i);
         Plate(box, kGoldDim, 200);
-        Text(SettingLabel(row), box.x + 24, box.y + 18, 3);
-        Text(SettingHelp(row), box.x + 24, box.y + 62, 2);
+        Text(SettingLabel(row), box.x + 24, box.y + 13, 3);
+        Text(SettingHelp(row), box.x + 24, box.y + 56, 2);
         const std::string value = SettingValueText(row);
         if (Wide(row)) {
             const Box button{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h};
