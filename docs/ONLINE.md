@@ -82,6 +82,10 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   On another device, or with the app's files gone, someone is new again.
 - The user tried groups, fishing and losing the connection with the Thor and the Pixel on the live server: "looks great".
 
+- **The first ghosts:** so that no town is empty at the start, the user walks about and `server/hub/seed.py` cuts it into some twenty ghosts with made-up names
+  and clothes. `HUB_TAKES` keeps the whole of a visit, up to an hour, of someone with a name of their own only; nobody else's. Such ghosts are
+  not of players, so do not say anywhere that every ghost is one.
+
 ### Fishing
 
 - Whoever fishes in a town is seen fishing: 21 motions from 16 on (`kFishing`), which Max has from `chara/c01_fishing.gltf`, loaded beside a visitor's own the

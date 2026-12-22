@@ -3,12 +3,14 @@
 import asyncio
 import json
 import math
+import random
 import tempfile
 import unittest
 import urllib.request
 
 import ghosts
 import hub
+import seed
 from walker import LOOKS, Client
 
 
@@ -226,6 +228,27 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             walk.name = bytes([hub.OWN_NAME, 1])
             shelf.add(walk, set(), {walk.name})
         self.assertEqual([w.number for w in shelf.walks], [b"else", b"new1", b"own2"])
+
+    async def test_first_ghosts_from_one_long_take(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        rides = (0, 0, 111, 117, 258, 145, 135, 165, 155, 0)
+        take = hub.Take(folder, 1, hub.LOOK.pack(*LOOKS[2]))
+        for i in range(6000):  # ten minutes, the last three in a Ridepod
+            if i == 4200:
+                take.look(hub.LOOK.pack(*rides))
+            take.recorder.add(i / 10, hub.MOVE.pack(1, math.cos(i / 50) * 300, 0.0, math.sin(i / 50) * 300, 0, 2, 0))
+        take.keep()
+        walks = [w for _, w in seed.cut([str(p) for p in seed.Path(folder).glob("*.json")], 20, random.Random(1))]
+        self.assertEqual(len(walks), 20)
+        self.assertEqual((len({w.name for w in walks}), len({w.number for w in walks})), (20, 20))
+        for walk in walks:
+            again = ghosts.Walk.unpack(walk.pack())
+            self.assertGreaterEqual(again.steps[-1][0], ghosts.SHORTEST)
+            self.assertLessEqual(again.steps[-1][0], ghosts.LONGEST)
+            self.assertLess(walk.name[0], hub.OWN_NAME)
+            hub.check_look(walk.look)
+            self.assertNotEqual(walk.look[0], 2)
+        self.assertTrue(any(hub.LOOK.unpack(w.look)[8] for w in walks))
 
     async def test_one_ghost_of_a_known_name_at_a_time(self):
         self.hurry()

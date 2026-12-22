@@ -48,7 +48,8 @@ class Walk:
 class Recorder:
     """One player's walk while it happens."""
 
-    def __init__(self) -> None:
+    def __init__(self, longest: float = LONGEST) -> None:
+        self.longest = longest
         self.number = os.urandom(4)
         self.steps: list[tuple[float, bytes]] = []
         self.last = 0.0
@@ -60,7 +61,7 @@ class Recorder:
         else:
             at, before = self.steps[-1]
             at += min(now - self.last, PAUSE)
-            if move == before or at > LONGEST:
+            if move == before or at > self.longest:
                 return  # the clock stands still too: a stand counts when it ends
             place, *a = PLACE.unpack_from(before)
             other, *b = PLACE.unpack_from(move)

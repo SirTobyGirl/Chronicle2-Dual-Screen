@@ -113,6 +113,7 @@ class Player:
         self.plaza: Plaza | None = None
         self.recorder = Recorder()
         self.own_name = 0  # its number, for whoever has its key
+        self.take: Take | None = None
         self.mine: set[bytes] = set()  # the numbers of their own walks, never shown to them
 
     def send(self, payload: bytes) -> None:
@@ -150,6 +151,29 @@ class Ghost:
 
     def done(self, now: float) -> bool:
         return self.at == len(self.walk.steps) and now - self.began > self.walk.steps[-1][0] + 1.0
+
+
+class Take:
+    """All of a visit by someone with a name of their own, for seed.py to cut the first ghosts from."""
+
+    def __init__(self, folder: str, town: int, look: bytes):
+        self.folder, self.town = folder, town
+        self.recorder = Recorder(3600.0)
+        self.looks = [(0.0, look)]
+
+    def look(self, look: bytes) -> None:
+        self.looks.append((self.recorder.steps[-1][0] if self.recorder.steps else 0.0, look))
+
+    def keep(self) -> None:
+        if len(self.recorder.steps) < 100:
+            return
+        fields = {"town": self.town, "looks": [(at, l.hex()) for at, l in self.looks], "steps": [(round(at, 3), m.hex()) for at, m in self.recorder.steps]}
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            with open(os.path.join(self.folder, f"{int(time.time())}-{self.town}.json"), "w") as out:
+                json.dump(fields, out)
+        except OSError as error:
+            print(f"a take was not kept: {error}", file=sys.stderr, flush=True)
 
 
 class Plaza:
@@ -234,9 +258,10 @@ class Plaza:
 
 
 class Hub:
-    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False, own_names: str = ""):
+    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False, own_names: str = "", takes: str = ""):
         self.max_players = max_players
         self.per_address = per_address
+        self.takes = takes
         self.trust_proxy = trust_proxy
         self.shelves = {town: Shelf(os.path.join(walks, str(town)) if walks else "", keep_walks) for town in range(1, TOWNS + 1)}
         self.own_names = own_names.split()  # the SHA-256 of each key, in the order of the game's kOwnNames
@@ -369,11 +394,15 @@ class Hub:
             player.own_name = own_name
             if self.online() >= self.max_players:
                 return self.refuse(writer, REFUSED_FULL)
+            if self.takes and player.own_name:
+                player.take = Take(self.takes, town, player.look)
             self.join(player, town)
             await self.listen(reader, writer, player)
         finally:
             if player:
                 self.leave(player)
+                if player.take:
+                    player.take.keep()
                 if walk := player.recorder.finish(player.name, player.look):
                     self.shelves[town].add(walk, player.mine, {walk.name} if player.own_name else set())
             self.addresses[address] -= 1
@@ -410,6 +439,8 @@ class Hub:
                 player.moved = player.moved or move != player.move
                 player.move = move
                 player.recorder.add(now, move)
+                if player.take:
+                    player.take.recorder.add(now, move)
             elif kind == C_EMOTE:
                 if len(rest) != 1 or rest[0] >= EMOTES:
                     raise Bad("emote")
@@ -433,6 +464,8 @@ class Hub:
                 look = allowed_look(check_look(rest), player.own_name)
                 if look != player.look:
                     player.look = look
+                    if player.take:
+                        player.take.look(look)
                     player.plaza.tell(player.card(), but=player)
             else:
                 raise Bad("message")
@@ -447,7 +480,7 @@ async def start(hub: Hub, host: str, port: int) -> asyncio.Server:
 async def main() -> None:
     env = os.environ.get
     hub = Hub(int(env("HUB_MAX_PLAYERS", "200")), int(env("HUB_PER_ADDRESS", "4")), env("HUB_TRUST_PROXY") == "1",
-              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1", env("HUB_OWN_NAMES", ""))
+              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1", env("HUB_OWN_NAMES", ""), env("HUB_TAKES", ""))
     server = await start(hub, env("HUB_HOST", "127.0.0.1"), int(env("HUB_PORT", "18080")))
     print("hub on http://{}:{}".format(*server.sockets[0].getsockname()), flush=True)
     async with server:
