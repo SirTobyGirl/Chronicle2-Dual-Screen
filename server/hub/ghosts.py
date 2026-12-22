@@ -1,0 +1,118 @@
+"""Walks of players who have left, kept to be shown to someone who finds the town empty. No address or account is in them."""
+
+from __future__ import annotations
+
+import os
+import random
+import struct
+import sys
+from pathlib import Path
+
+KEEP = 50  # the newest walks
+LONGEST = 180.0  # seconds of one walk
+PAUSE = 2.0  # a longer stand becomes this
+SHORTEST = 20.0  # seconds, and
+NEAREST = 400.0  # units walked: less is not worth showing
+STEP_JUMP = 200.0  # further between two moves is a door or a trick, not walking
+MAGIC = b"PBG1"
+HEAD = struct.Struct("<4s4s2s17sH")  # magic, number, name, look, steps
+STEP = struct.Struct("<H18s")  # milliseconds since the last one, a move
+PLACE = struct.Struct("<h3f")  # how a move begins
+
+
+class Walk:
+    def __init__(self, number: bytes, name: bytes, look: bytes, steps: list[tuple[float, bytes]]):
+        self.number, self.name, self.look = number, name, look
+        self.steps = steps  # when, in seconds from the start, and the move
+
+    def pack(self) -> bytes:
+        out, last = [HEAD.pack(MAGIC, self.number, self.name, self.look, len(self.steps))], 0
+        for at, move in self.steps:
+            now = round(at * 1000)
+            out.append(STEP.pack(min(now - last, 65535), move))
+            last = now
+        return b"".join(out)
+
+    @classmethod
+    def unpack(cls, data: bytes) -> "Walk":
+        magic, number, name, look, count = HEAD.unpack_from(data)
+        if magic != MAGIC or not count or len(data) != HEAD.size + count * STEP.size:
+            raise ValueError("not a walk")
+        steps, now = [], 0
+        for wait, move in STEP.iter_unpack(data[HEAD.size :]):
+            now += wait
+            steps.append((now / 1000, move))
+        return cls(number, name, look, steps)
+
+
+class Recorder:
+    """One player's walk while it happens."""
+
+    def __init__(self) -> None:
+        self.number = os.urandom(4)
+        self.steps: list[tuple[float, bytes]] = []
+        self.last = 0.0
+        self.walked = 0.0
+
+    def add(self, now: float, move: bytes) -> None:
+        if not self.steps:
+            self.steps.append((0.0, move))
+        else:
+            at, before = self.steps[-1]
+            at += min(now - self.last, PAUSE)
+            if move == before or at > LONGEST:
+                return  # the clock stands still too: a stand counts when it ends
+            place, *a = PLACE.unpack_from(before)
+            other, *b = PLACE.unpack_from(move)
+            step = sum((p - q) ** 2 for p, q in zip(a, b)) ** 0.5
+            if place == other and step < STEP_JUMP:
+                self.walked += step
+            self.steps.append((at, move))
+        self.last = now
+
+    def finish(self, name: bytes, look: bytes) -> Walk | None:
+        if not self.steps or self.steps[-1][0] < SHORTEST or self.walked < NEAREST:
+            return None
+        return Walk(self.number, name, look, self.steps)
+
+
+class Shelf:
+    """The newest walks, in memory and, with a folder, on the disk too."""
+
+    def __init__(self, folder: str = "", keep: int = KEEP):
+        self.folder = Path(folder) if folder else None
+        self.keep = keep
+        self.walks: list[Walk] = []  # the oldest first
+        if self.folder:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            for path in sorted(self.folder.glob("*.walk"), key=lambda p: p.stat().st_mtime):
+                try:
+                    self.walks.append(Walk.unpack(path.read_bytes()))
+                except (OSError, ValueError, struct.error):
+                    print(f"left out a damaged walk: {path.name}", file=sys.stderr, flush=True)
+            self.trim()
+
+    def path(self, walk: Walk) -> Path:
+        return self.folder / f"{walk.number.hex()}.walk"
+
+    def add(self, walk: Walk) -> None:
+        self.walks.append(walk)
+        if self.folder:
+            try:
+                part = self.path(walk).with_suffix(".part")
+                part.write_bytes(walk.pack())
+                part.replace(self.path(walk))
+            except OSError as error:
+                print(f"a walk was not kept: {error}", file=sys.stderr, flush=True)
+        self.trim()
+
+    def trim(self) -> None:
+        while len(self.walks) > self.keep:
+            old = self.walks.pop(0)
+            if self.folder:
+                self.path(old).unlink(missing_ok=True)
+
+    def pick(self, never: set[bytes], rather_not: set[bytes]) -> Walk | None:
+        allowed = [w for w in self.walks if w.number not in never]
+        fresh = [w for w in allowed if w.number not in rather_not]
+        return random.choice(fresh or allowed) if allowed else None

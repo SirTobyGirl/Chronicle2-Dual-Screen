@@ -2,7 +2,7 @@
 """The Palm Brinks hub: passes players' positions to the others in the same plaza. Python 3.11+, standard library only.
 
 One port, meant for the loopback behind a web server that adds TLS: a WebSocket at /hub for the game and GET /status with how
-many are online. Nothing is stored, and nothing a player sends is passed on unchecked: a message has a fixed size and every
+many are online. Only walks are stored, without whose they were (ghosts.py), and nothing a player sends is passed on unchecked: a message has a fixed size and every
 field a range. There is no text at all; names are two numbers the game turns into words. PROTOCOL.md has the messages.
 """
 
@@ -18,7 +18,9 @@ import random
 import struct
 import sys
 import time
-from collections import Counter
+from collections import Counter, deque
+
+from ghosts import KEEP, Recorder, Shelf, Walk
 
 VERSION = 1
 CAPACITY = 8  # players in one plaza
@@ -33,12 +35,14 @@ NAMES = [bytes([a, n]) for a in range(ADJECTIVES) for n in range(NOUNS)]
 MOTIONS, EMOTES = 64, 16
 
 # From the game.
-C_HELLO, C_MOVE, C_EMOTE, C_LOOK = 1, 2, 3, 4
+C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE = 1, 2, 3, 4, 5
 # To the game.
 S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED = 1, 2, 3, 4, 5, 6
 REFUSED_VERSION, REFUSED_FULL = 1, 2
 PLAYER, GHOST = 0, 1  # what a join is of
-TEST_GHOSTS = int(os.environ.get("HUB_TEST_GHOSTS", "0"))  # this many players of a plaza are shown as ghosts, to look at
+GHOSTS = 3  # at once, for someone alone
+GHOST_FIRST = 2.5  # seconds alone before the first
+GHOST_NEXT = 4.0, 12.0  # and between two, at random
 
 LOOK = struct.Struct("<B8H")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers
 HELLO = struct.Struct("<B")  # version, before a look
@@ -95,6 +99,8 @@ class Player:
         self.move: bytes | None = None
         self.moved = False
         self.next_emote = 0.0
+        self.recorder = Recorder()
+        self.mine: set[bytes] = set()  # the numbers of their own walks, never shown to them
 
     def send(self, payload: bytes) -> None:
         transport = self.writer.transport
@@ -106,13 +112,36 @@ class Player:
         self.writer.write(frame(payload))
 
     def card(self) -> bytes:
-        return bytes([S_JOIN, self.id]) + self.name + bytes([GHOST if self.id < TEST_GHOSTS else PLAYER]) + self.look
+        return bytes([S_JOIN, self.id]) + self.name + bytes([PLAYER]) + self.look
+
+
+class Ghost:
+    """A walk being shown."""
+
+    def __init__(self, number: int, walk: Walk, now: float):
+        self.id, self.walk, self.began, self.at = number, walk, now, 0
+
+    def card(self) -> bytes:
+        return bytes([S_JOIN, self.id]) + self.walk.name + bytes([GHOST]) + self.walk.look
+
+    def advance(self, now: float) -> bytes | None:
+        """The place reached since the last time, if it is a new one."""
+        before = self.at
+        while self.at < len(self.walk.steps) and self.walk.steps[self.at][0] <= now - self.began:
+            self.at += 1
+        return self.walk.steps[self.at - 1][1] if self.at > before else None
+
+    def done(self, now: float) -> bool:
+        return self.at == len(self.walk.steps) and now - self.began > self.walk.steps[-1][0] + 1.0
 
 
 class Plaza:
     def __init__(self, number: int):
         self.number = number
         self.players: dict[int, Player] = {}
+        self.ghosts: dict[int, Ghost] = {}
+        self.shown: deque[bytes] = deque(maxlen=GHOSTS * 2)  # lately
+        self.next_ghost = 0.0  # when; 0 while there is company
 
     def tell(self, payload: bytes, but: Player | None = None) -> None:
         for player in self.players.values():
@@ -123,18 +152,50 @@ class Plaza:
         player.id = next(i for i in range(CAPACITY) if i not in self.players)
         taken = {p.name for p in self.players.values()}
         player.name = random.choice([n for n in NAMES if n not in taken])
-        player.send(bytes([S_WELCOME, player.id]) + player.name + struct.pack("<BHH", CAPACITY, self.number, online))
+        player.send(bytes([S_WELCOME, player.id]) + player.name + struct.pack("<BHH", CAPACITY, self.number, online) + player.recorder.number)
         for other in self.players.values():
             player.send(other.card())
             if other.move:
                 player.send(bytes([S_STATE, 1, other.id]) + other.move)
         self.tell(player.card())
         self.players[player.id] = player
+        self.dismiss()
 
     def remove(self, player: Player) -> None:
         if self.players.get(player.id) is player:
             del self.players[player.id]
             self.tell(bytes([S_LEAVE, player.id]))
+
+    def dismiss(self) -> None:
+        """Someone is here in person, or nobody is: the ghosts go."""
+        for number in self.ghosts:
+            self.tell(bytes([S_LEAVE, number]))
+        self.ghosts.clear()
+        self.next_ghost = 0.0
+
+    def haunt(self, shelf: Shelf, now: float) -> None:
+        if len(self.players) != 1:
+            if self.ghosts or self.next_ghost:
+                self.dismiss()
+            return
+        (player,) = self.players.values()
+        if not self.next_ghost:
+            self.next_ghost = now + GHOST_FIRST
+        for ghost in list(self.ghosts.values()):
+            if move := ghost.advance(now):
+                player.send(bytes([S_STATE, 1, ghost.id]) + move)
+            elif ghost.done(now):
+                del self.ghosts[ghost.id]
+                player.send(bytes([S_LEAVE, ghost.id]))
+        if len(self.ghosts) < GHOSTS and now >= self.next_ghost:
+            self.next_ghost = now + random.uniform(*GHOST_NEXT)
+            here = {g.walk.number for g in self.ghosts.values()}
+            if walk := shelf.pick(here | player.mine, set(self.shown)):
+                # From the top, away from the numbers players get.
+                ghost = Ghost(next(n for n in range(CAPACITY - 1, 0, -1) if n not in self.ghosts and n != player.id), walk, now)
+                self.ghosts[ghost.id] = ghost
+                self.shown.append(walk.number)
+                player.send(ghost.card())
 
     def tick(self) -> None:
         moved = [p for p in self.players.values() if p.moved and p.move]
@@ -149,10 +210,12 @@ class Plaza:
 
 
 class Hub:
-    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False):
+    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, shelf: Shelf | None = None, own_ghosts: bool = False):
         self.max_players = max_players
         self.per_address = per_address
         self.trust_proxy = trust_proxy
+        self.shelf = shelf or Shelf()
+        self.own_ghosts = own_ghosts  # to test alone: players meet their own ghosts too
         self.plazas: dict[int, Plaza] = {}
         self.addresses: Counter[str] = Counter()  # who is connected now, in memory only
 
@@ -175,6 +238,7 @@ class Hub:
             await asyncio.sleep(TICK)
             for plaza in list(self.plazas.values()):
                 plaza.tick()
+                plaza.haunt(self.shelf, time.monotonic())
 
     # ---- connections ----
 
@@ -248,6 +312,8 @@ class Hub:
         finally:
             if plaza and player:
                 plaza.remove(player)
+                if walk := player.recorder.finish(player.name, player.look):
+                    self.shelf.add(walk)
                 if not plaza.players:
                     self.plazas.pop(plaza.number, None)
             self.addresses[address] -= 1
@@ -258,8 +324,7 @@ class Hub:
     def refuse(writer: asyncio.StreamWriter, why: int) -> None:
         writer.write(frame(bytes([S_REFUSED, why, VERSION])) + frame(b"", OP_CLOSE))
 
-    @staticmethod
-    async def listen(reader, writer, plaza: Plaza, player: Player) -> None:
+    async def listen(self, reader, writer, plaza: Plaza, player: Player) -> None:
         allowance, last = BURST, time.monotonic()
         while True:
             async with asyncio.timeout(SILENT_SECONDS):
@@ -284,12 +349,18 @@ class Hub:
                 move = check_move(rest)
                 player.moved = player.moved or move != player.move
                 player.move = move
+                player.recorder.add(now, move)
             elif kind == C_EMOTE:
                 if len(rest) != 1 or rest[0] >= EMOTES:
                     raise Bad("emote")
                 if now >= player.next_emote:
                     player.next_emote = now + 1.0
                     plaza.tell(bytes([S_EMOTE, player.id, rest[0]]), but=player)
+            elif kind == C_MINE:
+                if len(rest) % 4:
+                    raise Bad("mine")
+                if not self.own_ghosts:
+                    player.mine = {rest[i : i + 4] for i in range(0, len(rest), 4)}
             elif kind == C_LOOK:
                 look = check_look(rest)
                 if look != player.look:
@@ -307,7 +378,8 @@ async def start(hub: Hub, host: str, port: int) -> asyncio.Server:
 
 async def main() -> None:
     env = os.environ.get
-    hub = Hub(int(env("HUB_MAX_PLAYERS", "200")), int(env("HUB_PER_ADDRESS", "4")), env("HUB_TRUST_PROXY") == "1")
+    hub = Hub(int(env("HUB_MAX_PLAYERS", "200")), int(env("HUB_PER_ADDRESS", "4")), env("HUB_TRUST_PROXY") == "1",
+              Shelf(env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP)))), env("HUB_OWN_GHOSTS") == "1")
     server = await start(hub, env("HUB_HOST", "127.0.0.1"), int(env("HUB_PORT", "18080")))
     print("hub on http://{}:{}".format(*server.sockets[0].getsockname()), flush=True)
     async with server:

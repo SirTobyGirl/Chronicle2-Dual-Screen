@@ -12,14 +12,14 @@ It replaces a hub beside the story, planned earlier the same day. In their own g
 - **Plazas** of 8. The fullest one with room fills first; a new one opens when all are full.
 - **Ghosts:** with nobody there, up to three walks recorded from earlier players, grey and see-through (or solid grey if that looks
   wrong), silent, not counted, gone when a real player comes. The server keeps the newest 50 or so, three minutes at most, without long
-  pauses; the Thor remembers which are its own and skips them. The note at the title must then say so.
+  pauses; the Thor remembers which are its own and skips them. The note at the title says so.
 - **Put aside:** Ridepods in town (`online::kRidepods`, off; the code stays), fishing, golf.
 
 ### Order
 
 1. **The title option, and the connection only in Palm Brinks** (done, below).
 2. **Chat:** the set phrases on the bottom screen, and names that keep clear of each other (done, below).
-3. **Ghosts:** the look first, then recording and playing.
+3. **Ghosts:** the look, recording and playing (done, below).
 4. **Story saves:** cutscenes, doors, shops, changing characters, losing Wi-Fi.
 5. **The user's server**, then a second real player.
 6. **One release** with all of it.
@@ -91,13 +91,25 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
   is said never is. The lift is eased, so names do not jump. Names show within 550 units.
 - Bottom screen, in a plaza: the bar's three item buttons, no use in a town, make way for **Chat** (two buttons wide) and how many are here.
 
-### Ghosts: the look (done; recording and playing are next)
+### Ghosts
+
+- **The server** records every player's walk and plays them to someone alone (`server/hub/ghosts.py`, rules in `PROTOCOL.md`). For the game a ghost
+  is a visitor that comes, moves and goes by the same messages.
+- **Nobody meets their own:** the welcome gives the walk's number, the last 30 stay in `my-walks.bin` beside the saves' folder, and the game
+  says them back on joining. The server forgets them when the player leaves.
+- **Coming and going:** every visitor fades in and out over 25 ticks (`Visitor::Go`), players too.
+- During a scene of the story the player's place is not sent, so it is neither seen nor recorded.
+- On the Thor (2026-12-22): four walks recorded from `walker.py --players 4 --seconds 40`; alone, three ghosts came; they left when a player
+  joined and came back after; the Thor's own walk was kept, and with only that one on the shelf nobody came.
+
+**The look:**
+
 
 - A join says whether it is of a player or a ghost. A ghost is a visitor with its textures made grey after loading (`MgTextureMakeGrey`: they are the
   visitor's own) and every part at 0.6 alpha. Under full alpha the game draws an outlined character apart and lays it on whole, so no
   arm shows through the body; a hat is a part of its own and fades by itself.
 - No shadow, no dark line, the name in grey, nothing said, and not counted in how many are here. Drawn after everyone else.
-- To look at: `HUB_TEST_GHOSTS=3 python3 hub.py` shows a plaza's first three as ghosts. On the Thor, three ghosts and three players: 60 FPS on both
+- On the Thor, three ghosts and three players: 60 FPS on both
   drivers, 9.1 ms on its own and 6.2 ms on Turnip.
 
 ### On the Thor (2026-12-22, Palm Brinks, seven walkers from `server/hub/walker.py`)

@@ -97,7 +97,8 @@ async def walk(args, number: int) -> None:
     speed = 5.0 * 30 * (1.6 if LOOKS[number % len(LOOKS)][-1] else 1.0)  # the town's running speed, units a second
     angle = 2 * math.pi * number / args.players
     try:
-        while not listener.done():
+        ends = asyncio.get_running_loop().time() + (args.seconds or math.inf)
+        while not listener.done() and asyncio.get_running_loop().time() < ends:
             for _ in range(60):  # six seconds of running, then a rest
                 angle += speed / args.radius / 10
                 client.move(x0 + args.radius * math.sin(angle), y0, z0 + args.radius * math.cos(angle), angle + math.pi / 2, RUN, args.map)
@@ -106,7 +107,8 @@ async def walk(args, number: int) -> None:
             for _ in range(20):
                 client.move(x0 + args.radius * math.sin(angle), y0, z0 + args.radius * math.cos(angle), angle + math.pi / 2, STAND, args.map)
                 await asyncio.sleep(0.1)
-        listener.result()
+        if listener.done():
+            listener.result()
     finally:
         listener.cancel()
         client.close()
@@ -119,6 +121,7 @@ async def main() -> None:
     parser.add_argument("--map", type=int, default=10)
     parser.add_argument("--at", type=float, nargs=3, default=(0.0, 0.0, -157.5))
     parser.add_argument("--radius", type=float, default=80.0)
+    parser.add_argument("--seconds", type=float, default=0.0, help="leave after this long, and so become ghosts")
     parser.add_argument("--talk", action="store_true", help="print what the hub says")
     args = parser.parse_args()
     await asyncio.gather(*(walk(args, n) for n in range(args.players)))

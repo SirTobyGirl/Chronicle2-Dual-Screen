@@ -32,6 +32,7 @@ namespace {
 constexpr double kDelay = 0.3;  // visitors are drawn this many seconds late, so that a late message is not seen
 constexpr double kPeriod = 0.1; // between two moves of someone who is moving
 constexpr float  kGhostAlpha = 0.6f;
+constexpr float  kFadeTicks = 25.0f;                                           // someone comes and goes in this many
 constexpr float  kJump = 200.0f;                                               // two places further apart than this are not walked between
 constexpr int    kQuadwords = (4 << 20) / static_cast<int>(sizeof(u_long128)); // more than the loader's 2.4 MiB for a town body
 
@@ -308,7 +309,10 @@ void Visitor::Play(int motion, int flags) {
 }
 
 void Visitor::Step(CScene *scene, double now) {
-    shown_ = false;
+    const bool before = std::exchange(shown_, false);
+    if (!before) {
+        seen_ = 0.0f; // through a door, or here for the first time
+    }
     if (loaded_ && !Live()) {
         Unload(); // the game let go of something it uses: load it again
     }
@@ -367,6 +371,7 @@ void Visitor::Place(CScene *scene, const Move &move) {
     body.SetWind(scene->wind_power, scene->wind_dir);
     body.Step();
     shown_ = true;
+    seen_ = std::clamp(seen_ + ((going_ ? -1.0f : 1.0f) / kFadeTicks), 0.0f, 1.0f);
 }
 
 float Visitor::Away(const float from[4]) const {
@@ -385,7 +390,7 @@ void Visitor::Top(float out[4]) const {
 
 // As CScene::DrawCharaShadow.
 void Visitor::DrawShadow() {
-    if (!shown_ || ghost_) {
+    if (!shown_ || ghost_ || seen_ < 1.0f) {
         return;
     }
     float light_dir[4][4];
@@ -425,14 +430,14 @@ void Visitor::Draw(CScene *scene, bool lined) {
     mgTexManager.ReloadTexture(kVisitorTextureBlock + slot_, static_cast<sceVif1Packet *>(nullptr));
     std::vector<std::pair<COutLineDraw *, float>> widths;
     for (const auto &part : part_) {
-        for (COutLineDraw *line = part && !lined && !ghost_ ? part->outline : nullptr; line != nullptr; line = line->next) {
+        for (COutLineDraw *line = part && !lined && !ghost_ && seen_ >= 1.0f ? part->outline : nullptr; line != nullptr; line = line->next) {
             widths.emplace_back(line, std::exchange(line->width, 0.0f)); // no width: the part goes straight to the screen
         }
     }
     // With less than full alpha the game draws an outlined character apart and lays it on whole: no arm shows through the body.
     for (const auto &part : part_) {
         if (part) {
-            part->alpha = ghost_ ? kGhostAlpha : 1.0f;
+            part->alpha = seen_ * (ghost_ ? kGhostAlpha : 1.0f);
         }
     }
     body.DrawDirect();

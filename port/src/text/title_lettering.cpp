@@ -56,9 +56,9 @@ constexpr TitleLabel kPushStart[] = {
 constexpr std::array<std::string_view, 5> kOnline[] = {
     {"Online Features: On",                                 "En ligne : oui",                                          "Online: Ein", "Online: Sì",                                                 "En línea: Sí"},
     {"Online Features: Off",                                "En ligne : non",                                          "Online: Aus", "Online: No",                                                  "En línea: No" },
-    {"Other players in Palm Brinks can see your character", "Les autres joueurs voient ton personnage à Palm Brinks",
-     "Andere Spieler sehen deine Figur in Palm Brinks",                                                                               "Gli altri giocatori vedono il tuo personaggio a Palm Brinks",
-     "Otros jugadores ven a tu personaje en Palm Brinks"                                                                                                                                                             },
+    {"Others in Palm Brinks can see you now, and your ghost later", "À Palm Brinks, les autres te voient, et plus tard ton fantôme",
+     "In Palm Brinks sehen dich andere, später auch als Geist",                                                                               "A Palm Brinks gli altri ti vedono e, più tardi, vedono il tuo fantasma",
+     "En Palm Brinks otros te ven y, más tarde, ven a tu fantasma"                                                                                                                                                             },
 };
 
 // The lettering is ChronicleTwoTitle, ChronicleTwoMessage fitted to the English title atlas's buttons

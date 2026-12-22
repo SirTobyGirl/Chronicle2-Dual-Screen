@@ -40,7 +40,8 @@ enum FromGame : uint8_t {
     kHello = 1,
     kMove = 2,
     kEmote = 3,
-    kLook = 4
+    kLook = 4,
+    kMine = 5
 };
 
 enum ToGame : uint8_t {
@@ -76,6 +77,7 @@ struct Hub {
     double                                          beat_at = 0.0;
     bool                                            toggle = false; // the bottom screen's button
     std::string                                     my_name;
+    std::vector<std::array<uint8_t, 4>>             my_walks;   // the numbers of the player's own, the newest last
     int                                             emote = -1; // the player's own, and until when
     double                                          emote_until = 0.0;
 
@@ -193,10 +195,37 @@ Visitor *Find(int id) {
 
 void Leave(int id) {
     if (Find(id) != nullptr) {
-        int &slot = g_hub.slot_of[static_cast<std::size_t>(id)];
-        g_hub.slot[static_cast<std::size_t>(slot)].reset();
-        slot = -1;
+        Find(id)->Go();
+        g_hub.slot_of[static_cast<std::size_t>(id)] = -1;
     }
+}
+
+// The server keeps walks to show later as ghosts, and gives each a number when it starts. The player's own numbers stay on this
+// device; the server is told them for the visit, so that nobody meets their own ghost.
+void RememberWalk(std::span<const uint8_t> number) {
+    constexpr std::size_t kWalks = 30;
+    const auto            path = PathsSaveRoot() / ".." / "my-walks.bin";
+    auto                 &walks = g_hub.my_walks;
+    if (walks.empty()) {
+        std::ifstream          in(path, std::ios::binary);
+        std::array<uint8_t, 4> each{};
+        while (in.read(reinterpret_cast<char *>(each.data()), each.size())) {
+            walks.push_back(each);
+        }
+    }
+    std::array<uint8_t, 4> mine{};
+    std::copy_n(number.begin(), mine.size(), mine.begin());
+    walks.push_back(mine);
+    if (walks.size() > kWalks) {
+        walks.erase(walks.begin(), walks.end() - kWalks);
+    }
+    std::ofstream        out(path, std::ios::binary | std::ios::trunc);
+    std::vector<uint8_t> message{kMine};
+    for (const auto &each : walks) {
+        out.write(reinterpret_cast<const char *>(each.data()), each.size());
+        message.insert(message.end(), each.begin(), each.end());
+    }
+    hub_link::Send(message);
 }
 
 void Hear(std::span<const uint8_t> in) {
@@ -206,11 +235,12 @@ void Hear(std::span<const uint8_t> in) {
     const uint8_t kind = Take<uint8_t>(in);
     switch (kind) {
         case kWelcome:
-            if (in.size() == 8) {
+            if (in.size() == 12) {
                 Clear();
                 g_hub.me = in[0];
                 g_hub.my_name = Name(in[1], in[2]);
                 CT_LOG_INFO(Menu, "hub: in plaza {} as player {}, {} online", in[4] | in[5] << 8, in[0], in[6] | in[7] << 8);
+                RememberWalk(in.subspan(8));
             }
             break;
         case kJoin:
@@ -221,7 +251,10 @@ void Hear(std::span<const uint8_t> in) {
                 in = in.subspan(4);
                 const Look look = TakeLook(in);
                 if (Find(id) == nullptr) {
-                    const auto free = std::ranges::find_if(g_hub.slot, [](const auto &visitor) { return !visitor; });
+                    auto free = std::ranges::find_if(g_hub.slot, [](const auto &visitor) { return !visitor; });
+                    if (free == g_hub.slot.end()) {
+                        free = std::ranges::find_if(g_hub.slot, [](const auto &visitor) { return visitor->Going(); });
+                    }
                     if (free == g_hub.slot.end()) {
                         break;
                     }
@@ -318,7 +351,7 @@ void Drive(CScene *scene) {
 }
 
 void Say(CScene *scene, double now) {
-    if (g_hub.me < 0) {
+    if (g_hub.me < 0 || scene->event_run != 0) { // a scene of the story moves the player about: nobody's business
         return;
     }
     if (g_hub.tick % 30 == 0) {
@@ -363,7 +396,7 @@ void DrawLabels(CScene *scene) {
     std::vector<Label> labels;
     for (std::size_t slot = 0; slot < g_hub.slot.size(); slot++) {
         const Visitor *visitor = g_hub.slot[slot].get();
-        if (visitor == nullptr || !visitor->Shown()) {
+        if (visitor == nullptr || !visitor->Shown() || visitor->Going()) {
             continue;
         }
         Label label{.words = Words(visitor->emote, visitor->emote_until), .key = 0x4855420000ULL + (slot * 2)};
@@ -478,7 +511,7 @@ void Step(CScene *scene) {
     Drive(scene);
     Say(scene, now);
     for (auto &visitor : g_hub.slot) {
-        if (visitor && visitor->WantsLoad() && g_hub.tick >= g_hub.load_at) {
+        if (visitor && !visitor->Going() && visitor->WantsLoad() && g_hub.tick >= g_hub.load_at) {
             visitor->Load();
             g_hub.load_at = g_hub.tick + kLoadTicks;
         }
@@ -486,6 +519,9 @@ void Step(CScene *scene) {
     for (auto &visitor : g_hub.slot) {
         if (visitor) {
             visitor->Step(scene, now);
+            if (visitor->Gone()) {
+                visitor.reset();
+            }
         }
     }
 }
@@ -545,7 +581,7 @@ float CameraDistance() { return Riding() ? 1.5f : 1.0f; }
 Status GetStatus() {
     Status status;
     status.connected = g_hub.me >= 0;
-    status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr && !visitor->Ghost(); })) : 0;
+    status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr && !visitor->Ghost() && !visitor->Going(); })) : 0;
     status.name = g_hub.my_name;
     return status;
 }

@@ -111,6 +111,14 @@ public:
     double      emote_until = 0.0;
 
     void DrawShadow();
+
+    // They have left: they fade where they stand. Gone once that is done.
+    void Go() { going_ = true; }
+
+    bool Going() const { return going_; }
+
+    bool Gone() const { return going_ && (!shown_ || seen_ <= 0.0f); }
+
     // lined: with the game's dark line round them.
     void Draw(CScene *scene, bool lined);
 
@@ -126,6 +134,8 @@ private:
     bool                                         loaded_ = false;
     bool                                         gave_up_ = false; // this look does not load
     bool                                         shown_ = false;
+    bool                                         going_ = false;
+    float                                        seen_ = 0.0f; // how far they have faded in, to 1
     int                                          motion_ = -1;
     std::deque<Heard>                            heard_;
     mgCMemory                                    memory_;

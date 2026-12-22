@@ -3,9 +3,11 @@
 import asyncio
 import json
 import math
+import tempfile
 import unittest
 import urllib.request
 
+import ghosts
 import hub
 from walker import LOOKS, Client
 
@@ -138,6 +140,83 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(setattr, hub, "SILENT_SECONDS", before)
         a, _ = await self.join()
         await self.gone(a)
+
+    @staticmethod
+    def a_walk(number: bytes = b"walk", seconds: float = 25.0) -> ghosts.Walk:
+        recorder = ghosts.Recorder()
+        recorder.number = number
+        for n in range(int(seconds * 10) + 1):
+            recorder.add(100.0 + n / 10, hub.MOVE.pack(10, n * 5.0, 0, 0, 0, 2, 0))
+        return recorder.finish(b"\1\2", hub.LOOK.pack(*LOOKS[0]))
+
+    def hurry(self):
+        for name, value in {"GHOST_FIRST": 0.1, "GHOST_NEXT": (0.1, 0.1)}.items():
+            self.addCleanup(setattr, hub, name, getattr(hub, name))
+            setattr(hub, name, value)
+
+    async def test_someone_alone_meets_ghosts_until_company_comes(self):
+        self.hurry()
+        self.hub.shelf.add(self.a_walk())
+        a, _ = await self.join()
+        card = await self.next(a, hub.S_JOIN)
+        self.assertEqual((card[1], card[2:4], card[4], card[5:]), (7, b"\1\2", hub.GHOST, hub.LOOK.pack(*LOOKS[0])))
+        places = [hub.MOVE.unpack((await self.next(a, hub.S_STATE))[3:])[1] for _ in range(4)]
+        self.assertEqual(places, sorted(places))
+        self.assertEqual(self.hub.online(), 1)
+        b, _ = await self.join()
+        self.assertEqual((await self.next(a, hub.S_JOIN))[4], hub.PLAYER)
+        self.assertEqual(await self.next(a, hub.S_LEAVE), bytes([hub.S_LEAVE, 7]))
+        b.move(1, 0, 0)
+        a.move(1, 0, 0)
+        await asyncio.sleep(0.4)
+        self.assertEqual(self.hub.plazas[1].ghosts, {})
+
+    async def test_nobody_meets_their_own_ghost(self):
+        self.hurry()
+        self.hub.shelf.add(self.a_walk(b"mine"))
+        a, _ = await self.join()
+        a.send(bytes([hub.C_MINE]) + b"abcd" + b"mine")
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0.5):
+                await a.receive()
+        bad, _ = await self.join()
+        bad.send(bytes([hub.C_MINE]) + b"abc")
+        await self.gone(bad)
+
+    async def test_a_walk_worth_showing_is_kept(self):
+        self.addCleanup(setattr, ghosts, "SHORTEST", ghosts.SHORTEST)
+        ghosts.SHORTEST = 0.2
+        a, welcome = await self.join()
+        for n in range(5):
+            a.move(n * 150.0, 0, 0)
+            await asyncio.sleep(0.1)
+        idle, _ = await self.join()
+        idle.move(0, 0, 0)
+        await asyncio.sleep(0.1)
+        a.close()
+        idle.close()
+        await asyncio.sleep(0.1)
+        self.assertEqual([w.number for w in self.hub.shelf.walks], [welcome[9:13]])
+
+    def test_pauses_are_cut_and_long_walks_end(self):
+        recorder = ghosts.Recorder()
+        place = lambda x: hub.MOVE.pack(10, x, 0, 0, 0, 0, 0)
+        recorder.add(0.0, place(0))
+        for n in range(20):
+            recorder.add(n * 5.0, place(0))  # says so every five seconds while still
+        recorder.add(100.0, place(5))
+        self.assertEqual([at for at, _ in recorder.steps], [0.0, ghosts.PAUSE])
+        self.assertLessEqual(self.a_walk(seconds=300).steps[-1][0], ghosts.LONGEST)
+
+    def test_the_shelf_keeps_the_newest_on_the_disk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            shelf = ghosts.Shelf(folder, keep=2)
+            for number in (b"1111", b"2222", b"3333"):
+                shelf.add(self.a_walk(number))
+            (shelf.folder / "bad.walk").write_bytes(b"PBG1 nonsense")
+            again = ghosts.Shelf(folder, keep=2)
+            self.assertEqual({w.number for w in again.walks}, {b"2222", b"3333"})
+            self.assertEqual([(round(a, 3), m) for a, m in again.walks[0].steps], [(round(a, 3), m) for a, m in self.a_walk().steps])
 
 
 if __name__ == "__main__":

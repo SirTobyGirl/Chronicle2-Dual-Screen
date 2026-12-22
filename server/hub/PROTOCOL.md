@@ -9,10 +9,11 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 2 Move, up to ten a second | a move |
 | 3 Emote | number u8, below 16; one a second is passed on |
 | 4 Look, when it changes | a look |
+| 5 Mine, after a welcome | the walk numbers of this device, 4 bytes each, 30 at most |
 
 | To the game | Bytes after the kind |
 |---|---|
-| 1 Welcome | id u8, name u8 u8, capacity u8, plaza u16, online u16 |
+| 1 Welcome | id u8, name u8 u8, capacity u8, plaza u16, online u16, walk 4 bytes |
 | 2 Join, or a changed look | id u8, name u8 u8, what u8 (0 a player, 1 a ghost), a look |
 | 3 Leave | id u8 |
 | 4 State, ten a second while anyone moves | count u8, then for each: id u8, a move |
@@ -25,11 +26,18 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 - **Name:** two numbers, each below 32, for the game's lists of describing words and nouns.
 - Send a move at least every 20 seconds, even when standing still, or the hub lets the player go.
 
+**Ghosts** (`ghosts.py`): a player's walk is recorded while they are here and kept when they leave, with the look and the made-up name
+but nothing of whose it was: at least 20 seconds and 400 units, at most three minutes, with stands cut to two seconds. Someone alone in
+a plaza sees up to three, each sent as a join of a ghost, states and a leave; they leave when another player comes. The welcome's walk
+number is the new recording's. The game keeps its last 30 and says them as Mine, so that nobody meets their own ghost. The newest 50 are
+kept, in memory, or on the disk in the folder `HUB_WALKS` names (`HUB_KEEP_WALKS` for another number). `HUB_OWN_GHOSTS=1` shows players
+their own too, to test alone.
+
 **The game must check looks too.** The hub knows only that an item number is small. The game may load it only when it is an
 item of that kind for that character.
 
 ## Running it
 
 `python3 hub.py` listens on `127.0.0.1:18080`. `HUB_HOST`, `HUB_PORT`, `HUB_MAX_PLAYERS` (200), `HUB_PER_ADDRESS` (4) and
-`HUB_TRUST_PROXY=1` behind a reverse proxy change that; `HUB_TEST_GHOSTS=3` shows a plaza's first three as ghosts. `python3 walker.py --players 7` brings pretend players.
+`HUB_TRUST_PROXY=1` behind a reverse proxy change that. `python3 walker.py --players 7` brings pretend players.
 Tests: `python3 -m unittest`.
