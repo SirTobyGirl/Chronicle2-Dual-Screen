@@ -1,2 +1,0 @@
-- Fixes the game closing in the first session after setup, when the Thor ran out of memory
-- Thank you to the player who sent crash report M4EZW: it led straight to this fix
