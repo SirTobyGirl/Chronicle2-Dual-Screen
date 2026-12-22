@@ -29,6 +29,7 @@ struct Look {
     int  chara = 0;                                // USER_CHARA_MAX, USER_CHARA_MONICA or kFlotsam, who wears no items
     int  arm = 0, head = 0, feet = 0, clothes = 0; // item numbers
     int  robo[4] = {};                             // the Ridepod they are in, by ROBO_PART_SLOT; no legs, no Ridepod
+    int  flair = 0;                                // Flair; no part of what is loaded
     bool Riding() const;
     bool operator==(const Look &) const = default;
 };
@@ -136,7 +137,8 @@ public:
 
     std::string name;
     bool        known = false; // a name of their own, which the server gives only for its key
-    int         emote = -1;    // kEmotes, until emote_until
+    int         flair = 0;
+    int         emote = -1; // kEmotes, until emote_until
     double      emote_until = 0.0;
 
     void DrawShadow();

@@ -44,5 +44,11 @@ bool OnlineFlotsam();
 // online_key: 32 hexadecimal digits, by which the hub knows someone with a name of their own. Empty for everyone else. A secret:
 // never logged, sent only to the hub.
 std::vector<uint8_t> OnlineKey();
+// The mark beside the player's name (online::Flair), for those who help. One is theirs once this device sent a crash report, or
+// opened the report form; the newest shows until another, or none, is picked.
+int  OnlineFlair();
+bool HasFlair(int flair);
+void StepFlair(int direction);
+void UnlockFlair(int flair);
 
 } // namespace thor_settings

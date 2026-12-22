@@ -1,5 +1,7 @@
 #include "thor_panel.hpp"
 
+#include <SDL3/SDL.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -3572,12 +3574,20 @@ enum class SettingRow {
     SkipIntro,
     AutoUpdate,
     SaveSync,
+    Online, // from here on the second page
+    Flair,
+    Report,
     Count
 };
-
 constexpr int kSettingRows = static_cast<int>(SettingRow::Count);
+constexpr int kOnlineRow = static_cast<int>(SettingRow::Online);
+constexpr Box kSettingOther{860, 36, 330, 68};
+bool          g_setting_online = false; // the second page is open
 
-Box SettingBox(int row) { return {40, 130.0f + 112.0f * static_cast<float>(row), 1160, 100}; }
+// One wide button in place of a value and its arrows.
+bool Wide(SettingRow row) { return row == SettingRow::SaveSync || row == SettingRow::Report; }
+
+Box SettingBox(int row) { return {40, 130.0f + 112.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 100}; }
 
 Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 14, 72, 72}; }
 
@@ -3638,6 +3648,12 @@ std::string SettingValueText(SettingRow row) {
             return thor_settings::AutoUpdate() ? "ON" : "OFF";
         case SettingRow::SaveSync:
             return SaveSyncStatus() == "Off" ? "CHOOSE FOLDER" : "SYNC NOW";
+        case SettingRow::Online:
+            return online::Enabled() ? "ON" : "OFF";
+        case SettingRow::Flair:
+            return online::kFlairNames[static_cast<std::size_t>(thor_settings::OnlineFlair())];
+        case SettingRow::Report:
+            return "OPEN THE FORM";
         case SettingRow::Count:
             break;
     }
@@ -3682,13 +3698,24 @@ void StepSetting(SettingRow row, int direction) {
                 save_sync::Now();
             }
             break;
+        case SettingRow::Online:
+            online::SetEnabled(!online::Enabled());
+            break;
+        case SettingRow::Flair:
+            thor_settings::StepFlair(direction);
+            break;
+        case SettingRow::Report:
+            if (SDL_OpenURL("https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/issues/new/choose")) {
+                thor_settings::UnlockFlair(online::kFeedback); // whether it is sent, only GitHub knows
+            }
+            break;
         case SettingRow::Count:
             break;
     }
 }
 
 const char *SettingLabel(SettingRow row) {
-    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC"};
+    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "FEEDBACK"};
     return kLabels[static_cast<int>(row)];
 }
 
@@ -3722,6 +3749,12 @@ const char *SettingHelp(SettingRow row) {
             line = status == "Off" ? std::string("Keep saves in step with a folder") : status.substr(0, 40);
             return line.c_str();
         }
+        case SettingRow::Online:
+            return "See other players in town, and be seen";
+        case SettingRow::Flair:
+            return thor_settings::HasFlair(online::kBugHunter) || thor_settings::HasFlair(online::kFeedback) ? "The mark beside your name online" : "Send a crash report or feedback for one";
+        case SettingRow::Report:
+            return "Problems and ideas, on GitHub";
         case SettingRow::Count:
             break;
     }
@@ -3745,16 +3778,18 @@ void ArrowButton(const Box &box, int direction) {
 
 void DrawSettingsPage() {
     Plate({40, 30, 1160, 80});
-    Text("SETTINGS", 70, 48, 5);
-    Text("AYN THOR", 1020, 62, 2);
-    for (int i = 0; i < kSettingRows; i++) {
+    Text(g_setting_online ? "ONLINE" : "SETTINGS", 70, 48, 5);
+    if (online::Available()) {
+        DrawButton(kSettingOther, g_setting_online ? "BACK" : "ONLINE", true);
+    }
+    for (int i = g_setting_online ? kOnlineRow : 0; i < (g_setting_online ? kSettingRows : kOnlineRow); i++) {
         const auto row = static_cast<SettingRow>(i);
         const Box  box = SettingBox(i);
         Plate(box, kGoldDim, 200);
         Text(SettingLabel(row), box.x + 24, box.y + 18, 3);
         Text(SettingHelp(row), box.x + 24, box.y + 62, 2);
         const std::string value = SettingValueText(row);
-        if (row == SettingRow::SaveSync) {
+        if (Wide(row)) {
             const Box button{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h};
             DrawButton(button, value.c_str(), true);
             continue;
@@ -3771,8 +3806,11 @@ bool SettingsTouch(int action, float x, float y) {
         return false;
     }
     auto hit = [&]() {
-        for (int i = 0; i < kSettingRows; i++) {
-            if (static_cast<SettingRow>(i) == SettingRow::SaveSync) {
+        if (online::Available() && kSettingOther.Contains(x, y)) {
+            return kSettingRows * 3;
+        }
+        for (int i = g_setting_online ? kOnlineRow : 0; i < (g_setting_online ? kSettingRows : kOnlineRow); i++) {
+            if (Wide(static_cast<SettingRow>(i))) {
                 if (Box{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h}.Contains(x, y)) {
                     return i * 3 + 1;
                 }
@@ -3793,7 +3831,9 @@ bool SettingsTouch(int action, float x, float y) {
     if (action == 0) {
         g_setting_press = hit();
     } else if (action == 1) {
-        if (g_setting_press >= 0 && hit() == g_setting_press) {
+        if (g_setting_press == kSettingRows * 3 && hit() == g_setting_press) {
+            g_setting_online = !g_setting_online;
+        } else if (g_setting_press >= 0 && hit() == g_setting_press) {
             const auto row = static_cast<SettingRow>(g_setting_press / 3);
             const int  direction = g_setting_press % 3 == 0 ? -1 : 1;
             g_setting_jobs.push_back([row, direction] { StepSetting(row, direction); });

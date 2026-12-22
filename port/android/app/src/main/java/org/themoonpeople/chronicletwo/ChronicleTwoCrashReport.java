@@ -386,6 +386,11 @@ final class ChronicleTwoCrashReport {
 
     /** What went, for the player to look at later; the oldest go first. */
     private void keepCopy(byte[] body, String code) {
+        try {
+            new File(runDir, "flair-1").createNewFile(); // the bug hunter's mark online (thor_settings.cpp)
+        } catch (IOException e) {
+            Log.w(TAG, "crash report: no mark", e);
+        }
         File dir = new File(runDir, "sent_reports");
         try {
             dir.mkdirs();

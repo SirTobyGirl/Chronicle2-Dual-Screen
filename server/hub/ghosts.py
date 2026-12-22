@@ -14,8 +14,8 @@ PAUSE = 2.0  # a longer stand becomes this
 SHORTEST = 20.0  # seconds, and
 NEAREST = 400.0  # units walked: less is not worth showing
 STEP_JUMP = 200.0  # further between two moves is a door or a trick, not walking
-MAGIC = b"PBG1"
-HEAD = struct.Struct("<4s4s2s17sH")  # magic, number, name, look, steps
+MAGIC = b"PBG2"
+HEAD = struct.Struct("<4s4s2s18sH")  # magic, number, name, look, steps
 STEP = struct.Struct("<H18s")  # milliseconds since the last one, a move
 PLACE = struct.Struct("<h3f")  # how a move begins
 

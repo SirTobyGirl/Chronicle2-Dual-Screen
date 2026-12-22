@@ -4,11 +4,14 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+#include <array>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
 
+#include "online_words.hpp"
 #include "platform/config.hpp"
 #include "platform/paths.hpp"
 
@@ -156,6 +159,69 @@ std::vector<uint8_t> OnlineKey() {
     return key;
 }
 
+namespace {
+
+std::filesystem::path FlairMark(int flair) { return RunDir() / ("flair-" + std::to_string(flair)); }
+
+bool Marked(int flair) {
+    std::error_code failed;
+    if (std::filesystem::exists(FlairMark(flair), failed)) {
+        return true;
+    }
+    if (flair == online::kBugHunter) { // reports sent before there were marks left a copy
+        for (const auto &file : std::filesystem::directory_iterator(RunDir() / "sent_reports", failed)) {
+            if (file.path().extension() == ".zip") {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+struct Flairs {
+    std::array<bool, online::kFlairs> has{};
+    int                               shown = 0;
+    Uint64                            read = 0;
+};
+
+Flairs g_flairs;
+
+const Flairs &GetFlairs() {
+    if (g_flairs.read == 0 || SDL_GetTicks() - g_flairs.read > 1000) { // drawn every frame
+        const std::string picked = Read()["flair"];
+        g_flairs.shown = 0;
+        for (int flair = 1; flair < online::kFlairs; flair++) {
+            const bool has = Marked(flair);
+            g_flairs.has[static_cast<std::size_t>(flair)] = has;
+            if (has && (picked.empty() || picked == std::to_string(flair))) {
+                g_flairs.shown = flair;
+            }
+        }
+        g_flairs.read = std::max<Uint64>(SDL_GetTicks(), 1);
+    }
+    return g_flairs;
+}
+
+} // namespace
+
+int OnlineFlair() { return GetFlairs().shown; }
+
+bool HasFlair(int flair) { return flair > 0 && flair < online::kFlairs && GetFlairs().has[static_cast<std::size_t>(flair)]; }
+
+void StepFlair(int direction) {
+    int flair = OnlineFlair();
+    do {
+        flair = (flair + direction + online::kFlairs) % online::kFlairs;
+    } while (flair != 0 && !HasFlair(flair));
+    Write("flair", std::to_string(flair));
+    g_flairs.read = 0;
+}
+
+void UnlockFlair(int flair) {
+    std::ofstream(FlairMark(flair)).put('1');
+    g_flairs.read = 0;
+}
+
 void SetOnline(bool on) {
     Write("online", on ? "on" : "off");
 }
@@ -201,6 +267,18 @@ bool OnlineFlotsam() {
 std::vector<uint8_t> OnlineKey() {
     return {};
 }
+
+int OnlineFlair() {
+    return 0;
+}
+
+bool HasFlair(int) {
+    return false;
+}
+
+void StepFlair(int) {}
+
+void UnlockFlair(int) {}
 
 } // namespace thor_settings
 

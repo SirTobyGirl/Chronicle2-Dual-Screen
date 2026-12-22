@@ -36,7 +36,7 @@ namespace {
 
 // server/hub/PROTOCOL.md.
 constexpr uint8_t     kVersion = 1;
-constexpr std::size_t kLookBytes = 17, kMoveBytes = 18, kCapacity = 8;
+constexpr std::size_t kLookBytes = 18, kMoveBytes = 18, kCapacity = 8;
 
 enum FromGame : uint8_t {
     kHello = 1,
@@ -128,6 +128,7 @@ void PutLook(std::vector<uint8_t> &out, const Look &look) {
     for (const int item : look.robo) {
         Put(out, static_cast<uint16_t>(item));
     }
+    out.push_back(static_cast<uint8_t>(look.flair));
 }
 
 Look TakeLook(std::span<const uint8_t> &in) {
@@ -140,6 +141,7 @@ Look TakeLook(std::span<const uint8_t> &in) {
     for (int &item : look.robo) {
         item = Take<uint16_t>(in);
     }
+    look.flair = Take<uint8_t>(in);
     if (!kRidepods) {
         std::ranges::fill(look.robo, 0);
     }
@@ -182,7 +184,9 @@ Look MyLook() {
     if (!g_hub.riding && thor_settings::OnlineFlotsam()) {
         look.chara = kFlotsam; // to the others only: the player's own game shows Max or Monica
     }
-    return Checked(look);
+    look = Checked(look);
+    look.flair = thor_settings::OnlineFlair();
+    return look;
 }
 
 // "BRAVE WRENCH", from the two numbers of a name.
@@ -266,7 +270,8 @@ void Hear(std::span<const uint8_t> in) {
                 const bool        known = Known(in[1], in[2]);
                 const bool        ghost = in[3] == 1;
                 in = in.subspan(4);
-                const Look look = TakeLook(in);
+                Look      look = TakeLook(in);
+                const int flair = std::exchange(look.flair, 0);
                 if (Find(id) == nullptr) {
                     auto free = std::ranges::find_if(g_hub.slot, [](const auto &visitor) { return !visitor; });
                     if (free == g_hub.slot.end()) {
@@ -282,6 +287,7 @@ void Hear(std::span<const uint8_t> in) {
                 Find(id)->SetLook(look, ghost);
                 Find(id)->name = name;
                 Find(id)->known = known;
+                Find(id)->flair = flair;
             }
             break;
         case kLeave:
@@ -424,6 +430,7 @@ void DrawLabels(CScene *scene) {
             label.name = visitor->name;
             label.faint = visitor->Ghost();
             label.gold = visitor->known;
+            label.flair = visitor->flair;
         }
         labels.push_back(std::move(label));
     }

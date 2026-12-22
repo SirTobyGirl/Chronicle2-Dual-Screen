@@ -49,7 +49,7 @@ GHOSTS = 3  # at once, for someone alone
 GHOST_FIRST = 2.5  # seconds alone before the first
 GHOST_NEXT = 4.0, 12.0  # and between two, at random
 
-LOOK = struct.Struct("<B8H")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers
+LOOK = struct.Struct("<B8HB")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers; flair
 HELLO = struct.Struct("<BB")  # version and town, before a look
 MOVE = struct.Struct("<h3fHBB")  # map, position, turn, motion, motion flags
 
@@ -80,8 +80,8 @@ async def read_frame(reader: asyncio.StreamReader) -> tuple[int, bytes]:
 def check_look(data: bytes) -> bytes:
     if len(data) != LOOK.size:
         raise Bad("look")
-    character, *items = LOOK.unpack(data)
-    if character > 2 or any(item > 2000 for item in items):
+    character, *items, flair = LOOK.unpack(data)
+    if character > 2 or any(item > 2000 for item in items) or flair > 15:
         raise Bad("look")
     return data
 
@@ -89,7 +89,7 @@ def check_look(data: bytes) -> bytes:
 def allowed_look(look: bytes, own_name: int) -> bytes:
     """Someone who may not be a kept character is Max in his usual clothes to the others."""
     keepers = KEPT.get(look[0])
-    return look if keepers is None or own_name in keepers else bytes(LOOK.size)
+    return look if keepers is None or own_name in keepers else bytes(LOOK.size - 1) + look[-1:]
 
 
 def check_move(data: bytes) -> bytes:

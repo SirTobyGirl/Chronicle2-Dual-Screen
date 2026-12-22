@@ -13,6 +13,7 @@
 #include "gfx/gfx.hpp"
 #include "mglib.hpp"
 #include "online_label.hpp"
+#include "online_words.hpp"
 #include "platform/overlay.hpp"
 
 namespace online {
@@ -52,6 +53,30 @@ constexpr int kEdge = 4;  // to the screen's edge, in pixels
 
 using Colour = std::array<uint8_t, 3>;
 
+constexpr std::array<std::string_view, 10> kBug = {".g.....g.", "..g...g..", "...ddd...", "g.ddddd.g", ".ggglggg.", "..gglgg..", "gggglgggg", "..gglgg..", ".ggglggg.", "g..ggg..g"};
+constexpr std::array<std::string_view, 10> kBubble = {".........", ".ccccccc.", "ccccccccc", "ccwcwcwcc", "ccccccccc", "ccccccccc", ".ccccccc.", ".ccc.....", ".cc......", ".c......."};
+
+// A flair's pixels, in the size of a letter; nothing for one this build does not know.
+const std::array<std::string_view, 10> *Icon(int flair) { return flair == kBugHunter ? &kBug : flair == kFeedback ? &kBubble
+                                                                                                                  : nullptr; }
+
+constexpr int kIconAdvance = 11;
+
+Colour Ink(char ink) {
+    switch (ink) {
+        case 'g':
+            return {0x50, 0xD8, 0x48}; // the beetle
+        case 'd':
+            return {0x20, 0x80, 0x28}; // its head
+        case 'l':
+            return {0x18, 0x60, 0x20}; // between its wings
+        case 'c':
+            return {0x38, 0xB8, 0xF0}; // the speech bubble
+        default:
+            return {0xFF, 0xFF, 0xFF};
+    }
+}
+
 const FontGlyph *Find(char c) {
     const auto *glyph = std::ranges::find_if(kFont, [&](const FontGlyph &each) { return each.c == c; });
     if (glyph != std::end(kFont)) {
@@ -83,12 +108,24 @@ void Add(std::vector<gfx::Vertex2D> &out, const gfx::LogicalMapping &mapping, fl
     }
 }
 
-void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, int x, int y, gfx::InterpKey key, Colour colour = {0xFF, 0xFF, 0xFF}) {
+void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, int x, int y, gfx::InterpKey key, Colour colour = {0xFF, 0xFF, 0xFF},
+          int flair = 0, bool faint = false) {
     const auto                 At = [&](int origin, int cells) { return static_cast<float>(origin + (cells * pixel)); };
     std::vector<gfx::Vertex2D> back;
     std::vector<gfx::Vertex2D> letters;
-    Add(back, mapping, At(x, 0), At(y, 0), At(x, Width(text)), At(y, kFontHeight + (2 * kSpace)), {0, 0, 0}, 0x50);
+    Add(back, mapping, At(x, 0), At(y, 0), At(x, Width(text) + (Icon(flair) != nullptr ? kIconAdvance : 0)), At(y, kFontHeight + (2 * kSpace)), {0, 0, 0}, 0x50);
     int pen = kSpace;
+    if (const auto *icon = Icon(flair)) {
+        for (int row = 0; row < 10; row++) {
+            const std::string_view line = (*icon)[static_cast<std::size_t>(row)];
+            for (int column = 0; column < 9; column++) {
+                if (const char ink = line[static_cast<std::size_t>(column)]; ink != '.') {
+                    Add(letters, mapping, At(x, pen + column), At(y, kSpace + 1 + row), At(x, pen + column + 1), At(y, kSpace + 2 + row), Ink(ink), faint ? 0x50 : 0x80);
+                }
+            }
+        }
+        pen += kIconAdvance;
+    }
     for (const char c : text) {
         const FontGlyph *glyph = Find(c);
         if (glyph == nullptr) {
@@ -113,7 +150,7 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
     }
     gfx::DrawState blended;
     blended.blend = true;
-    const gfx::Interp2DScope moving({.key = key, .generation = std::hash<std::string_view>{}(text)});
+    const gfx::Interp2DScope moving({.key = key, .generation = std::hash<std::string_view>{}(text) + static_cast<std::size_t>(flair)});
     gfx::Draw2D(gfx::Primitive::Triangles, back, {}, blended);
     if (!letters.empty()) {
         gfx::Draw2D(gfx::Primitive::Triangles, letters, {}, blended);
@@ -137,7 +174,7 @@ Layout LayoutOf(const Label &label) {
     const int  wide = static_cast<int>(world.pixel_width);
     const int  middle = static_cast<int>(std::lround(label.x));
     const auto Left = [&](int width) { return std::max(kEdge, std::min(middle - (width / 2), wide - width - kEdge)); };
-    const int  name_width = label.name.empty() ? 0 : Width(label.name) * out.small;
+    const int  name_width = label.name.empty() ? 0 : (Width(label.name) + (Icon(label.flair) != nullptr ? kIconAdvance : 0)) * out.small;
     const int  words_width = label.words.empty() ? 0 : Width(label.words) * out.large;
     const int  words_height = label.words.empty() ? 0 : line * out.large;
     const int  height = words_height + (label.name.empty() ? 0 : line * out.small);
@@ -224,7 +261,7 @@ void DrawLabel(const Label &label) {
     }
     if (!label.name.empty()) {
         Line(label.name, ui, at.small, at.name_left, at.name_top - lift, label.key,
-             label.gold ? (label.faint ? Colour{0xC0, 0x9A, 0x40} : Colour{0xFF, 0xD0, 0x30}) : (label.faint ? Colour{0x90, 0x90, 0x90} : Colour{0xFF, 0xFF, 0xFF}));
+             label.gold ? (label.faint ? Colour{0xC0, 0x9A, 0x40} : Colour{0xFF, 0xD0, 0x30}) : (label.faint ? Colour{0x90, 0x90, 0x90} : Colour{0xFF, 0xFF, 0xFF}), label.flair, label.faint);
     }
 }
 

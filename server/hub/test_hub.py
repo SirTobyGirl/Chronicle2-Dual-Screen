@@ -117,7 +117,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         await self.gone(bad)
 
     async def test_flotsam_is_kept_for_his_key(self):
-        key, flotsam = bytes(range(16)), hub.LOOK.pack(2, *[0] * 8)
+        key, flotsam = bytes(range(16)), hub.LOOK.pack(2, *[0] * 8, 1)
         self.hub.own_names = [hub.hashlib.sha256(key).hexdigest()]
         watcher, _ = await self.join()
         for given, seen in ((key, 2), (bytes(16), 0), (b"", 0)):
@@ -140,7 +140,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         nan = hub.MOVE.pack(10, math.nan, 0, 0, 0, 0, 0)
         far = hub.MOVE.pack(10, 1e9, 0, 0, 0, 0, 0)
         for message in (b"", b"\x63", b"\x02", bytes([2]) + nan, bytes([2]) + far, bytes([2]) + hub.MOVE.pack(-1, 0, 0, 0, 0, 0, 0),
-                        bytes([2]) + hub.MOVE.pack(10, 0, 0, 0, 0, 200, 0), bytes([3, 99]), bytes([4]) + hub.LOOK.pack(7, *[0] * 8)):
+                        bytes([2]) + hub.MOVE.pack(10, 0, 0, 0, 0, 200, 0), bytes([3, 99]), bytes([4]) + hub.LOOK.pack(7, *[0] * 9)):
             with self.subTest(message):
                 bad, _ = await self.join()
                 bad.send(message)
@@ -255,7 +255,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             shelf = ghosts.Shelf(folder, keep=2)
             for number in (b"1111", b"2222", b"3333"):
                 shelf.add(self.a_walk(number))
-            (shelf.folder / "bad.walk").write_bytes(b"PBG1 nonsense")
+            (shelf.folder / "bad.walk").write_bytes(b"PBG2 nonsense")
             again = ghosts.Shelf(folder, keep=2)
             self.assertEqual({w.number for w in again.walks}, {b"2222", b"3333"})
             self.assertEqual([(round(a, 3), m) for a, m in again.walks[0].steps], [(round(a, 3), m) for a, m in self.a_walk().steps])

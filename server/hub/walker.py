@@ -21,15 +21,15 @@ import hub
 
 STAND, WALK, RUN = 0, 1, 2  # motion numbers (PROTOCOL.md)
 ON_FOOT = (0, 0, 0, 0)
-FLOTSAM = (2, *[0] * 8)
+FLOTSAM = (2, *[0] * 8, 1)
 LOOKS = [
-    (1, 91, 123, 129, 263, *ON_FOOT),
-    (0, 0, 111, 117, 258, 145, 135, 165, 155),  # the first Ridepod, on legs
-    (0, 0, 113, 119, 260, *ON_FOOT),
-    (0, 0, 112, 118, 259, 148, 137, 167, 156),  # one on tracks
-    (1, 91, 124, 130, 264, *ON_FOOT),
-    (0, 0, 111, 117, 258, 152, 140, 168, 163),
-    (0, 0, 113, 119, 260, *ON_FOOT),
+    (1, 91, 123, 129, 263, *ON_FOOT, 0),
+    (0, 0, 111, 117, 258, 145, 135, 165, 155, 0),  # the first Ridepod, on legs
+    (0, 0, 113, 119, 260, *ON_FOOT, 0),
+    (0, 0, 112, 118, 259, 148, 137, 167, 156, 0),  # one on tracks
+    (1, 91, 124, 130, 264, *ON_FOOT, 0),
+    (0, 0, 111, 117, 258, 152, 140, 168, 163, 0),
+    (0, 0, 113, 119, 260, *ON_FOOT, 0),
 ]
 
 
@@ -85,7 +85,7 @@ class Client:
 
 async def walk(args, number: int) -> None:
     client = await Client.connect(args.url)
-    client.hello(FLOTSAM if args.flotsam and number == 0 else LOOKS[number % len(LOOKS)], town=args.town,
+    client.hello(FLOTSAM if args.flotsam and number == 0 else (*LOOKS[number % len(LOOKS)][:-1], number % 3), town=args.town,
                  key=bytes.fromhex(open(args.key_file).read()) if args.key_file and number == 0 else b"")
 
     async def listen():
@@ -96,7 +96,7 @@ async def walk(args, number: int) -> None:
 
     listener = asyncio.create_task(listen())
     x0, y0, z0 = args.at
-    speed = 5.0 * 30 * (1.6 if LOOKS[number % len(LOOKS)][-1] else 1.0)  # the town's running speed, units a second
+    speed = 5.0 * 30 * (1.6 if LOOKS[number % len(LOOKS)][-2] else 1.0)  # the town's running speed, units a second
     angle = 2 * math.pi * number / args.players
     try:
         ends = asyncio.get_running_loop().time() + (args.seconds or math.inf)
