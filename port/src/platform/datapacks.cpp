@@ -58,6 +58,8 @@ constexpr uint64_t kMaxFileBytes = 256ull * 1024 * 1024;
 /** RGBA storage the decode cache keeps, least recently used first out. */
 #ifdef __SWITCH__
 constexpr std::size_t kDecodeCacheBytes = 64ull * 1024 * 1024;
+#elif defined(__ANDROID__)
+constexpr std::size_t kDecodeCacheBytes = 160ull * 1024 * 1024; // some Thors have 8 GB, and Android ends the largest app first
 #else
 constexpr std::size_t kDecodeCacheBytes = 512ull * 1024 * 1024;
 #endif
