@@ -1393,8 +1393,22 @@ void ProcessTick() {
 
 namespace {
 
+bool g_covered = false; // a page has hidden the lower screen's part of the picture for a while
+
 void ApplyExtension() {
-    gfx::SetCanvasExtension(g_mode_current == Mode::Extended ? kExtensionRows : 0, kExtensionShownWidth, g_reduced > 0 ? kReducedHeights[g_reduced - 1] : 0);
+    gfx::SetCanvasExtension(g_mode_current == Mode::Extended && !g_covered ? kExtensionRows : 0, kExtensionShownWidth, g_reduced > 0 ? kReducedHeights[g_reduced - 1] : 0);
+}
+
+// Under an open page nobody sees the picture's part below the top screen, almost half its pixels: it is not drawn. It comes
+// back at once when the page closes; going waits a second, as the raster is remade each time.
+void CoverExtension() {
+    constexpr int kCoverTicks = 60;
+    static int    held = 0;
+    held = g_page >= 0 ? std::min(held + 1, kCoverTicks) : 0;
+    if (const bool covered = held >= kCoverTicks; covered != g_covered) {
+        g_covered = covered;
+        ApplyExtension();
+    }
 }
 
 const char *ModeName(Mode mode) {
@@ -1465,9 +1479,9 @@ void LogPerformance() {
         CT_LOG_INFO(Gfx,
                     "perf{}: loop {} mode {} raster {}  ticks {:.0f}/s (max {:.0f} ms)  presented {:.0f}/s (max {:.0f} ms; "
                     "<=1.25p {} <=2.25p {} <=3.25p {} longer {})  cpu display {:.1f}/{:.1f} ms  gpu display {:.1f}/{:.1f} ms  canonical cpu {:.1f}/{:.1f} ms gpu {:.1f}/{:.1f} ms",
-                    stall ? " STALL" : "", GetNowLoopNo(), ModeName(g_mode_current), g_mode_current == Mode::Extended ? (g_reduced == 0 ? "2030" : g_reduced == 1 ? "1353 (capped)"
-                                                                                                                                                                  : "1015 (capped)")
-                                                                                                                      : "1080",
+                    stall ? " STALL" : "", GetNowLoopNo(), ModeName(g_mode_current), g_mode_current == Mode::Extended && !g_covered ? (g_reduced == 0 ? "2030" : g_reduced == 1 ? "1353 (capped)"
+                                                                                                                                                                                : "1015 (capped)")
+                                                                                                                                    : "1080",
                     static_cast<double>(ticks) / elapsed, tick_max_ms, static_cast<double>(timings.present_interval.count) / elapsed,
                     timings.present_interval.max_ms, bucket[0], bucket[1], bucket[2], bucket[3], timings.display_cpu.Average(),
                     timings.display_cpu.max_ms, timings.display_gpu.Average(), timings.display_gpu.max_ms, timings.canonical_cpu.Average(),
@@ -3833,6 +3847,7 @@ void DrawPanel() {
             g_touches.clear();
         }
         gfx::SetSecondarySource(gfx::kNullTexture); // the extension alone, or black for a movie
+        CoverExtension();
         return;
     }
 
@@ -3843,6 +3858,7 @@ void DrawPanel() {
         g_actions.clear(); // paused, in a cutscene or loading: what was decided waits for no one
     }
 
+    CoverExtension();
     // Every tick: the second display goes away with the app in the background and comes back with a new surface.
     gfx::SetSecondarySource(g_panel, g_page >= 0 ? 1.0f : kBarShare);
 

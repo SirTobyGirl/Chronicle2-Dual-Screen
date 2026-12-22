@@ -294,6 +294,23 @@ Now formatted as a C string. Verified with `--crash-test terminate`: `saves/cras
   0.28 of the full raster's pixels) follows if level 1 is still over 22 ms for 3 windows. Restore needs GPU time under 9 ms at
   level 1 or 5 ms at level 2 for 5 windows (those are about 17-18 ms at full size, under the trigger, so it cannot flap).
 
+### Outlines and the lower view (2026-12-22)
+- **Cause of the low frame rate on the Thor's own driver:** each outlined part of a character (11 on a quiet floor) was blended five
+  times over the whole 1920x2030 raster in display frames. The renderer bounds them to the object, but `outline.cpp` allowed that
+  only where the driver has a dynamic colour write mask (to reset alpha alone outside the bounds). The Thor's driver has none; the
+  Turnip ones do, which is why they looked four times as fast. `KZ_PERF_PRESENTATION_REGIONS=1` shows it: `fallback=11.0 roi=1.000`.
+- **Fix:** without the mask the alpha outside the bounds is left alone, as in the tick's own image, and the parts are bounded
+  (`outline.cpp`, `patches/kazarov-outline-bounds.patch`; now `fallback=0.0 roi=0.014`). Outlines look the same.
+- **Measured (own driver, 60 FPS cap, display GPU time):** Rainbow Butterfly Wood 40 FPS, 20.7 ms -> 60 FPS, 8.3 ms; Palm Brinks 15.6 ms ->
+  5.5 ms. Towns 0-4 and a floor of every dungeon while running: 60 FPS. Six town starts of six fast (before, some stayed at 42).
+- **The view below the top screen is not drawn while a page covers it** (`CoverExtension`): almost half the pixels. A second after a
+  page opens the raster goes to 1080 rows; it is back at once when the page closes.
+- **Still dips:** Mount Gundor, a big monster close to the camera with no page open: 40-45 FPS for about three seconds, on every driver. The
+  tick's image and the display frame take 9-13 ms each. With the view below off, or a page open, it holds 55-60.
+- The Switch build's switches (`KZ_DEAD_ALPHA_RESETS`, `KZ_OUTLINE_TILES`, `DC2_OUTLINE_EDGE_DEPTH`, `KZ_OCCLUSION_PREPASS`,
+  `KZ_ALPHA_PREPASS_INDICES`, `KZ_ADDITIVE_LAYER`) and V-Sync made no useful difference here.
+- Compare drivers knowingly: a test run directory has its own `config.json`, with the device's driver unless `gpu_driver` is set.
+
 ## Custom GPU drivers (2026-12-16)
 - **Use:** put a driver package (a Turnip `.zip`, or its unzipped folder) in `<run dir>/drivers/` (on the Thor
   `/sdcard/Android/data/org.themoonpeople.chronicletwo/files/drivers/`), then Settings > Display > **GPU driver** cycles
