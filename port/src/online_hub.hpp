@@ -1,6 +1,6 @@
 #pragma once
 
-// Other players in Palm Brinks (docs/ONLINE.md), from server/hub, drawn in the town of the player's own game. The title menu
+// Other players in town (docs/ONLINE.md), from server/hub, drawn in the town of the player's own game. The title menu
 // turns it on and off. The address is the build's own; a file online-hub-test in the run directory gives another.
 #include <string>
 
@@ -16,7 +16,7 @@ bool Available();
 bool Enabled();
 void SetEnabled(bool on);
 
-// Every pass of the game's loops, outside a frame: joins when the player is in Palm Brinks and leaves when they are not.
+// Every pass of the game's loops, outside a frame: leaves when the player is no longer in the town that was joined.
 void Watch();
 
 // The town is loading, and makes its texture table anew: what was drawn from the last one goes.

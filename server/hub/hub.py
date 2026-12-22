@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Palm Brinks hub: passes players' positions to the others in the same plaza. Python 3.11+, standard library only.
+"""The towns' hub: passes players' positions to the others in the same plaza. Python 3.11+, standard library only.
 
 One port, meant for the loopback behind a web server that adds TLS: a WebSocket at /hub for the game and GET /status with how
 many are online. Only walks are stored, without whose they were (ghosts.py), and nothing a player sends is passed on unchecked: a message has a fixed size and every
@@ -33,6 +33,7 @@ MAX_COORDINATE = 50_000.0
 ADJECTIVES, NOUNS = 32, 32  # the game's word lists for names
 NAMES = [bytes([a, n]) for a in range(ADJECTIVES) for n in range(NOUNS)]
 MOTIONS, EMOTES = 64, 16
+TOWNS = 5  # numbered from 1; players and walks of one are never in another
 
 # From the game.
 C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE = 1, 2, 3, 4, 5
@@ -45,7 +46,7 @@ GHOST_FIRST = 2.5  # seconds alone before the first
 GHOST_NEXT = 4.0, 12.0  # and between two, at random
 
 LOOK = struct.Struct("<B8H")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers
-HELLO = struct.Struct("<B")  # version, before a look
+HELLO = struct.Struct("<BB")  # version and town, before a look
 MOVE = struct.Struct("<h3fHBB")  # map, position, turn, motion, motion flags
 
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -136,8 +137,8 @@ class Ghost:
 
 
 class Plaza:
-    def __init__(self, number: int):
-        self.number = number
+    def __init__(self, number: int, town: int = 1):
+        self.number, self.town = number, town
         self.players: dict[int, Player] = {}
         self.ghosts: dict[int, Ghost] = {}
         self.shown: deque[bytes] = deque(maxlen=GHOSTS * 2)  # lately
@@ -210,11 +211,11 @@ class Plaza:
 
 
 class Hub:
-    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, shelf: Shelf | None = None, own_ghosts: bool = False):
+    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False):
         self.max_players = max_players
         self.per_address = per_address
         self.trust_proxy = trust_proxy
-        self.shelf = shelf or Shelf()
+        self.shelves = {town: Shelf(os.path.join(walks, str(town)) if walks else "", keep_walks) for town in range(1, TOWNS + 1)}
         self.own_ghosts = own_ghosts  # to test alone: players meet their own ghosts too
         self.plazas: dict[int, Plaza] = {}
         self.addresses: Counter[str] = Counter()  # who is connected now, in memory only
@@ -222,13 +223,13 @@ class Hub:
     def online(self) -> int:
         return sum(len(p.players) for p in self.plazas.values())
 
-    def join(self, player: Player) -> Plaza:
-        """The fullest plaza with room, so that few players still meet; a new one when all are full."""
-        open_ones = [p for p in self.plazas.values() if len(p.players) < CAPACITY]
+    def join(self, player: Player, town: int) -> Plaza:
+        """The town's fullest plaza with room, so that few players still meet; a new one when all are full."""
+        open_ones = [p for p in self.plazas.values() if p.town == town and len(p.players) < CAPACITY]
         if open_ones:
             plaza = max(open_ones, key=lambda p: (len(p.players), -p.number))
         else:
-            plaza = Plaza(next(n for n in range(1, len(self.plazas) + 2) if n not in self.plazas))
+            plaza = Plaza(next(n for n in range(1, len(self.plazas) + 2) if n not in self.plazas), town)
             self.plazas[plaza.number] = plaza
         plaza.add(player, self.online() + 1)
         return plaza
@@ -238,7 +239,7 @@ class Hub:
             await asyncio.sleep(TICK)
             for plaza in list(self.plazas.values()):
                 plaza.tick()
-                plaza.haunt(self.shelf, time.monotonic())
+                plaza.haunt(self.shelves[plaza.town], time.monotonic())
 
     # ---- connections ----
 
@@ -304,16 +305,19 @@ class Hub:
                 raise Bad("hello")
             if data[1] != VERSION:
                 return self.refuse(writer, REFUSED_VERSION)
-            player = Player(writer, check_look(data[2:]))
+            if len(data) < 3 or not 1 <= data[2] <= TOWNS:
+                raise Bad("town")
+            town = data[2]
+            player = Player(writer, check_look(data[3:]))
             if self.online() >= self.max_players:
                 return self.refuse(writer, REFUSED_FULL)
-            plaza = self.join(player)
+            plaza = self.join(player, town)
             await self.listen(reader, writer, plaza, player)
         finally:
             if plaza and player:
                 plaza.remove(player)
                 if walk := player.recorder.finish(player.name, player.look):
-                    self.shelf.add(walk)
+                    self.shelves[plaza.town].add(walk)
                 if not plaza.players:
                     self.plazas.pop(plaza.number, None)
             self.addresses[address] -= 1
@@ -379,7 +383,7 @@ async def start(hub: Hub, host: str, port: int) -> asyncio.Server:
 async def main() -> None:
     env = os.environ.get
     hub = Hub(int(env("HUB_MAX_PLAYERS", "200")), int(env("HUB_PER_ADDRESS", "4")), env("HUB_TRUST_PROXY") == "1",
-              Shelf(env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP)))), env("HUB_OWN_GHOSTS") == "1")
+              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1")
     server = await start(hub, env("HUB_HOST", "127.0.0.1"), int(env("HUB_PORT", "18080")))
     print("hub on http://{}:{}".format(*server.sockets[0].getsockname()), flush=True)
     async with server:

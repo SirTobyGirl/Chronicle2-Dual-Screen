@@ -61,8 +61,8 @@ class Client:
         mask = os.urandom(4)
         self.writer.write(struct.pack("!BB", 0x80 | opcode, 0x80 | len(payload)) + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(payload)))
 
-    def hello(self, look=LOOKS[0], version: int = hub.VERSION) -> None:
-        self.send(bytes([hub.C_HELLO, version]) + hub.LOOK.pack(*look))
+    def hello(self, look=LOOKS[0], version: int = hub.VERSION, town: int = 1) -> None:
+        self.send(bytes([hub.C_HELLO, version, town]) + hub.LOOK.pack(*look))
 
     def move(self, x: float, y: float, z: float, turn: float = 0.0, motion: int = STAND, place: int = 10) -> None:
         self.send(bytes([hub.C_MOVE]) + hub.MOVE.pack(place, x, y, z, int(turn / (2 * math.pi) * 65536) & 0xFFFF, motion, 0))
@@ -84,7 +84,7 @@ class Client:
 
 async def walk(args, number: int) -> None:
     client = await Client.connect(args.url)
-    client.hello(LOOKS[number % len(LOOKS)])
+    client.hello(LOOKS[number % len(LOOKS)], town=args.town)
 
     async def listen():
         while True:
@@ -118,6 +118,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="ws://127.0.0.1:18080/hub")
     parser.add_argument("--players", type=int, default=1)
+    parser.add_argument("--town", type=int, default=1, help="its number for the hub; --map is the game's")
     parser.add_argument("--map", type=int, default=10)
     parser.add_argument("--at", type=float, nargs=3, default=(0.0, 0.0, -157.5))
     parser.add_argument("--radius", type=float, default=80.0)

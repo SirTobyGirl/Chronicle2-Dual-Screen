@@ -35,10 +35,36 @@ struct Look {
 // sends goes through here before any file is opened.
 Look Checked(Look look);
 
-// Palm Brinks out of doors is five maps joined in one space, 10 to 14; its houses are maps of their own.
-constexpr bool InPalmBrinks(int map) { return map >= 10 && map <= 14; }
+// The towns people meet in, as the hub numbers them (server/hub/PROTOCOL.md), by the game's map numbers (map/map.cfg), a
+// town's houses with it. 0 anywhere else: the towns the player builds, stations, dungeons, the story's own copies of a town.
+constexpr int TownOf(int map) {
+    switch (map) {
+        case 25: // Jurak Mall
+            return 2;
+        case 26: // Starlight Temple, Lao Chao's Bistro, Star Items, Starlight Weapon Shop
+        case 101:
+        case 112:
+        case 140:
+            return 3;
+        case 82: // Luna Lab, the Central Lab, Labs 1 to 4
+        case 110:
+        case 113:
+        case 114:
+        case 141:
+        case 142:
+            return 4;
+        case 102: // Gundorada Workshop, G-WEAPONS, G-PARTS, G-TOOLS
+        case 143:
+        case 144:
+        case 156:
+            return 5;
+        default:
+            return (map >= 10 && map <= 14) || (map >= 27 && map <= 52) || map == 89 ? 1 : 0; // Palm Brinks
+    }
+}
 
-constexpr bool SamePlace(int a, int b) { return a == b || (InPalmBrinks(a) && InPalmBrinks(b)); }
+// Palm Brinks out of doors is five maps joined in one space, 10 to 14.
+constexpr bool SamePlace(int a, int b) { return a == b || (a >= 10 && a <= 14 && b >= 10 && b <= 14); }
 
 // Where someone is and what they are doing.
 struct Move {

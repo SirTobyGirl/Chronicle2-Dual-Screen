@@ -5,7 +5,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 
 | From the game | Bytes after the kind |
 |---|---|
-| 1 Hello, first and once | version u8, then a look |
+| 1 Hello, first and once | version u8, town u8, then a look |
 | 2 Move, up to ten a second | a move |
 | 3 Emote | number u8, below 16; one a second is passed on |
 | 4 Look, when it changes | a look |
@@ -20,6 +20,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 5 Emote | id u8, number u8 |
 | 6 Refused | why u8 (1 another version, 2 full), the hub's version u8 |
 
+- **Town:** 1 Palm Brinks, 2 Jurak Mall, 3 Starlight Temple, 4 Luna Lab, 5 Gundorada Workshop, each with its houses. Players and ghosts of one town
+  are never in another. Another town is another connection.
 - **Look:** character u8 (0 Max, 1 Monica), then u16 item numbers for armband, head, feet and clothes,
   then for the Ridepod they are in: arm, body, energy pack and legs, or four zeros on foot.
 - **Move:** map i16; x, y, z f32; turn u16 (65536 a full turn); motion u8 (0 stand, 1 walk, 2 run; below 64); motion flags u8.
@@ -29,7 +31,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 **Ghosts** (`ghosts.py`): a player's walk is recorded while they are here and kept when they leave, with the look and the made-up name
 but nothing of whose it was: at least 20 seconds and 400 units, at most three minutes, with stands cut to two seconds. Someone alone in
 a plaza sees up to three, each sent as a join of a ghost, states and a leave; they leave when another player comes. The welcome's walk
-number is the new recording's. The game keeps its last 30 and says them as Mine, so that nobody meets their own ghost. The newest 50 are
+number is the new recording's. The game keeps its last 30 and says them as Mine, so that nobody meets their own ghost. The newest 50 of each town are
 kept, in memory, or on the disk in the folder `HUB_WALKS` names (`HUB_KEEP_WALKS` for another number). `HUB_OWN_GHOSTS=1` shows players
 their own too, to test alone.
 

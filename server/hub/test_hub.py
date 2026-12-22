@@ -31,9 +31,9 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.clients.append(client)
         return client
 
-    async def join(self, look=LOOKS[0]) -> tuple[Client, bytes]:
+    async def join(self, look=LOOKS[0], town: int = 1) -> tuple[Client, bytes]:
         client = await self.connect()
-        client.hello(look)
+        client.hello(look, town=town)
         return client, await self.next(client)
 
     async def next(self, client: Client, kind: int | None = None) -> bytes:
@@ -86,6 +86,21 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
         await self.join()
         self.assertEqual(self.hub.plazas[1].players.keys(), set(range(hub.CAPACITY)))
+
+    async def test_towns_are_apart(self):
+        self.hurry()
+        self.hub.shelves[1].add(self.a_walk())
+        a, _ = await self.join(town=2)
+        b, _ = await self.join(town=3)
+        self.assertEqual(sorted(p.town for p in self.hub.plazas.values()), [2, 3])
+        b.move(1, 0, 0)
+        with self.assertRaises(TimeoutError):  # neither the other player nor another town's ghost
+            async with asyncio.timeout(0.5):
+                await a.receive()
+        for town in (0, hub.TOWNS + 1):
+            bad = await self.connect()
+            bad.hello(town=town)
+            await self.gone(bad)
 
     async def test_an_empty_plaza_goes(self):
         a, _ = await self.join()
@@ -156,7 +171,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_someone_alone_meets_ghosts_until_company_comes(self):
         self.hurry()
-        self.hub.shelf.add(self.a_walk())
+        self.hub.shelves[1].add(self.a_walk())
         a, _ = await self.join()
         card = await self.next(a, hub.S_JOIN)
         self.assertEqual((card[1], card[2:4], card[4], card[5:]), (7, b"\1\2", hub.GHOST, hub.LOOK.pack(*LOOKS[0])))
@@ -173,7 +188,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_nobody_meets_their_own_ghost(self):
         self.hurry()
-        self.hub.shelf.add(self.a_walk(b"mine"))
+        self.hub.shelves[1].add(self.a_walk(b"mine"))
         a, _ = await self.join()
         a.send(bytes([hub.C_MINE]) + b"abcd" + b"mine")
         with self.assertRaises(TimeoutError):
@@ -196,7 +211,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         a.close()
         idle.close()
         await asyncio.sleep(0.1)
-        self.assertEqual([w.number for w in self.hub.shelf.walks], [welcome[9:13]])
+        self.assertEqual([w.number for w in self.hub.shelves[1].walks], [welcome[9:13]])
 
     def test_pauses_are_cut_and_long_walks_end(self):
         recorder = ghosts.Recorder()

@@ -60,6 +60,8 @@ constexpr double kGestureSeconds = 2.0;
 constexpr float  kNameWithin = 550.0f;
 constexpr int    kLined = 1; // how many visitors have the game's dark line, and how near
 constexpr float  kLinedWithin = 160.0f;
+constexpr int    kShadows = 2; // the same for shadows
+constexpr float  kShadowsWithin = 200.0f;
 constexpr int    kLoadTicks = 20; // between two visitors' loads: each stops the game for a moment
 
 struct Hub {
@@ -73,7 +75,7 @@ struct Hub {
     Look                                            my_look;
     bool                                            riding = false;
     std::unique_ptr<Visitor>                        ridepod;
-    bool                                            joined = false; // the connection is wanted: the player is in Palm Brinks
+    int                                             joined = 0; // the town the connection is wanted for (TownOf); 0 for none
     double                                          beat_at = 0.0;
     bool                                            toggle = false; // the bottom screen's button
     std::string                                     my_name;
@@ -239,7 +241,7 @@ void Hear(std::span<const uint8_t> in) {
                 Clear();
                 g_hub.me = in[0];
                 g_hub.my_name = Name(in[1], in[2]);
-                CT_LOG_INFO(Menu, "hub: in plaza {} as player {}, {} online", in[4] | in[5] << 8, in[0], in[6] | in[7] << 8);
+                CT_LOG_INFO(Menu, "hub: town {}, in plaza {} as player {}, {} online", g_hub.joined, in[4] | in[5] << 8, in[0], in[6] | in[7] << 8);
                 RememberWalk(in.subspan(8));
             }
             break;
@@ -422,7 +424,20 @@ void DrawLabels(CScene *scene) {
     }
 }
 
-bool Showing(CScene *scene) { return g_hub.joined && scene != nullptr && scene->event_run == 0; }
+bool Showing(CScene *scene) { return g_hub.joined != 0 && scene != nullptr && scene->event_run == 0; }
+
+// The visitors on screen and how far they are from the player, squared, the nearest first.
+std::vector<std::pair<float, Visitor *>> Nearest(CScene *scene) {
+    const auto                              *player = scene->GetCharacter(scene->player_chara);
+    std::vector<std::pair<float, Visitor *>> shown;
+    for (auto &visitor : g_hub.slot) {
+        if (visitor && visitor->Shown()) {
+            shown.emplace_back(player != nullptr ? visitor->Away(player->position) : 0.0f, visitor.get());
+        }
+    }
+    std::ranges::sort(shown);
+    return shown;
+}
 
 std::optional<bool> &Setting() {
     static std::optional<bool> on;
@@ -446,16 +461,17 @@ void SetEnabled(bool on) {
 }
 
 void Watch() {
-    CScene    *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
-    const bool here = scene != nullptr && InPalmBrinks(scene->GetNowMapNo()) && Enabled();
-    if (g_hub.joined && !here) {
-        CT_LOG_INFO(Menu, "hub: left Palm Brinks");
+    CScene   *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
+    const int town = scene != nullptr && Enabled() ? TownOf(scene->GetNowMapNo()) : 0;
+    if (g_hub.joined != 0 && g_hub.joined != town) {
+        CT_LOG_INFO(Menu, "hub: left town {}", g_hub.joined);
         hub_link::Stop();
         Clear();
-        g_hub.joined = g_hub.riding = false;
+        g_hub.joined = 0;
+        g_hub.riding = false;
         g_hub.emote = -1;
     }
-    if (const double now = Now(); g_hub.joined && now - g_hub.beat_at > 2.0) {
+    if (const double now = Now(); g_hub.joined != 0 && now - g_hub.beat_at > 2.0) {
         g_hub.beat_at = now;
         hub_link::Beat();
     }
@@ -473,7 +489,7 @@ void TownStarts() {
 }
 
 void Gesture(CScene *scene) {
-    if (!g_hub.joined || scene == nullptr || g_hub.emote < 0 || Riding() || Now() > g_hub.emote_until - (kEmoteSeconds - kGestureSeconds)) {
+    if (g_hub.joined == 0 || scene == nullptr || g_hub.emote < 0 || Riding() || Now() > g_hub.emote_until - (kEmoteSeconds - kGestureSeconds)) {
         return;
     }
     auto     *player = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara));
@@ -488,15 +504,16 @@ void Gesture(CScene *scene) {
 }
 
 void Step(CScene *scene) {
-    if (scene == nullptr || !InPalmBrinks(scene->GetNowMapNo()) || !Enabled()) {
+    const int town = scene != nullptr && Enabled() ? TownOf(scene->GetNowMapNo()) : 0;
+    if (town == 0 || (g_hub.joined != 0 && g_hub.joined != town)) { // Watch leaves the last one first
         return;
     }
     const double now = Now();
     g_hub.tick++;
-    if (!g_hub.joined) {
-        g_hub.joined = true;
+    if (g_hub.joined == 0) {
+        g_hub.joined = town;
         g_hub.my_look = MyLook();
-        std::vector<uint8_t> hello{kHello, kVersion};
+        std::vector<uint8_t> hello{kHello, kVersion, static_cast<uint8_t>(town)};
         PutLook(hello, g_hub.my_look);
         hub_link::Start(Address(), hello);
     }
@@ -528,9 +545,12 @@ void Step(CScene *scene) {
 
 void DrawShadows(CScene *scene) {
     if (Showing(scene)) {
-        for (auto &visitor : g_hub.slot) {
-            if (visitor) {
+        // A shadow is a solid cast from the whole character: six cost the Thor's own driver five milliseconds.
+        int shadows = 0;
+        for (const auto &[away, visitor] : Nearest(scene)) {
+            if (shadows < kShadows && away < kShadowsWithin * kShadowsWithin && !visitor->Ghost()) {
                 visitor->DrawShadow();
+                shadows++;
             }
         }
         if (g_hub.ridepod) {
@@ -542,14 +562,7 @@ void DrawShadows(CScene *scene) {
 void Draw(CScene *scene) {
     if (Showing(scene)) {
         // The dark line only round the nearest: each lined character costs the GPU a millisecond, and from afar it hardly shows.
-        const auto                              *player = scene->GetCharacter(scene->player_chara);
-        std::vector<std::pair<float, Visitor *>> shown;
-        for (auto &visitor : g_hub.slot) {
-            if (visitor && visitor->Shown()) {
-                shown.emplace_back(player != nullptr ? visitor->Away(player->position) : 0.0f, visitor.get());
-            }
-        }
-        std::ranges::sort(shown);
+        auto       shown = Nearest(scene);
         const auto ghosts = std::ranges::stable_partition(shown, [](const auto &each) { return !each.second->Ghost(); });
         int        lined = 0;
         for (auto each = shown.begin(); each != ghosts.begin(); ++each) {

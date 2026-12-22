@@ -1,11 +1,12 @@
 # Online play (branch `online-ghost`)
 
-## The plan (decided by the user, 2026-12-22): others in the story's Palm Brinks
+## The plan (decided by the user, 2026-12-22): others in the story's towns
 
-It replaces a hub beside the story, planned earlier the same day. In their own game, players see others who are in Palm Brinks now.
+It replaces a hub beside the story, planned earlier the same day. In their own game, players see others who are in the same town now.
 
 - **Title menu:** **Online Features: On/Off**, on by default, and under it what being on means. Kept in `thor-settings.txt`, never in a save.
-- **Only in Palm Brinks** is there a connection. No server or no network: the game goes on as ever and says nothing.
+- **Only in five towns** is there a connection: Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab and Gundorada Workshop, with their houses. Not in the
+  towns the player builds (the user's choice), stations, trains, dungeons or the story's own copies of a town. No server or no network: the game goes on as ever and says nothing.
 - **Seeing and set phrases only.** Nobody can touch another's items, quests, villagers, time of day or saves. Others are walked through.
 - **Strangers:** no text anywhere. Names are made of the game's words ("Brave Porcuss"). Anyone can be hidden (to do). Players reach only
   the server, so they never see each other's addresses.
@@ -17,7 +18,7 @@ It replaces a hub beside the story, planned earlier the same day. In their own g
 
 ### Order
 
-1. **The title option, and the connection only in Palm Brinks** (done, below).
+1. **The title option, and the connection only in town** (done, below).
 2. **Chat:** the set phrases on the bottom screen, and names that keep clear of each other (done, below).
 3. **Ghosts:** the look, recording and playing (done, below).
 4. **Story saves:** cutscenes, doors, shops, changing characters, losing Wi-Fi.
@@ -49,6 +50,16 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - **Texture names:** models find textures by name in every block, and two Maxes' have the same names. `Load` sets the texture
   manager's `name_suffix` to the visitor's own, as retail does for monsters and menu characters. Without it a Ridepod's Max wore
   the next Max's shirt.
+
+### The towns
+
+- `TownOf` (`online_visitor.hpp`) gives a map's town by the game's own map numbers, houses included; the hello carries it. The hub keeps plazas and walks
+  apart by town (`HUB_WALKS/<town>/`). Going to another town is leaving and joining.
+- The future's towns can change with what the player has built, so a ghost may walk through what only this player has.
+- **Shadows** only for the two nearest within 200 units (`kShadows`): each is a solid cast from the whole character, and six took the Thor's own
+  driver five milliseconds a picture (Starlight Temple 43 FPS; 60 without).
+- On the Thor (2026-12-22, own driver): with six more players round the start of each new town 60 FPS (lowest 58), 10 to 11 ms; a recorded walk
+  came back as a ghost. Maps 101, 110 and 143 (houses) join their towns; 0, 16 and 22 join nothing. Doors in the new towns not tried.
 
 ### The title option and joining
 

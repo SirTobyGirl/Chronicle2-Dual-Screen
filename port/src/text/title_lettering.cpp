@@ -54,11 +54,11 @@ constexpr TitleLabel kPushStart[] = {
 
 // The port's own, in the same languages.
 constexpr std::array<std::string_view, 5> kOnline[] = {
-    {"Online Features: On",                                 "En ligne : oui",                                          "Online: Ein", "Online: Sì",                                                 "En línea: Sí"},
-    {"Online Features: Off",                                "En ligne : non",                                          "Online: Aus", "Online: No",                                                  "En línea: No" },
-    {"Others in Palm Brinks can see you now, and your ghost later", "À Palm Brinks, les autres te voient, et plus tard ton fantôme",
-     "In Palm Brinks sehen dich andere, später auch als Geist",                                                                               "A Palm Brinks gli altri ti vedono e, più tardi, vedono il tuo fantasma",
-     "En Palm Brinks otros te ven y, más tarde, ven a tu fantasma"                                                                                                                                                             },
+    {"Online Features: On",                                        "En ligne : oui",                                                         "Online: Ein", "Online: Sì",                                                                "En línea: Sí"},
+    {"Online Features: Off",                                       "En ligne : non",                                                         "Online: Aus", "Online: No",                                                                 "En línea: No" },
+    {"Others in some towns can see you now, and your ghost later", "Dans certaines villes, les autres te voient, et plus tard ton fantôme",
+     "In manchen Städten sehen dich andere, später auch als Geist",                                                                                       "In alcune città gli altri ti vedono e, più tardi, vedono il tuo fantasma",
+     "En algunas ciudades otros te ven y, más tarde, ven a tu fantasma"                                                                                                                                                                                  },
 };
 
 // The lettering is ChronicleTwoTitle, ChronicleTwoMessage fitted to the English title atlas's buttons
