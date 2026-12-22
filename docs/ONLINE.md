@@ -15,9 +15,9 @@ A place of its own beside the story: players run around Palm Brinks together, fo
 
 ### Order
 
-1. **Ghost test** (done) and **another player's look** (done): the two sections below.
+1. **Another player's character** in town, with a look of their own (done).
 2. **The server** (`server/hub`, written and tested on the PC; not deployed): joins, positions, emotes, names.
-3. **The game's side:** the connection, several visitors at once, names over heads, emotes, the title button, a hub session that
+3. **The game's side:** the connection and several visitors at once (done, below); names over heads, emotes, the title button, a hub session that
    cannot touch saves. Then a beta.
 4. **Fishing** together: the town code already starts fishing (`SUBGAME_FISHING`, `editloop.cpp`).
 5. **Ridepods:** nothing in the town code knows them; a test of its own first, as the ghost had.
@@ -28,30 +28,27 @@ A place of its own beside the story: players run around Palm Brinks together, fo
 A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened. Ten small messages a second each way;
 `server/hub/PROTOCOL.md` has them. TCP can stall for a moment on bad Wi-Fi: visitors are drawn a little in the past to cover it.
 
-## Step 1: `online_ghost.cpp`
+## The game's side
 
-- **The character:** `CCharacter2::Copy` copies the player's loaded body and hat into a 32 MiB arena of the ghost's own (mapped,
-  touched as used). What hung from the player hangs from the frame of the same name on the copy. The copy shares the player's
-  motions and pictures, so `ResourcesLive` is checked every tick and the ghost is made again when they were reloaded.
-- **Not a scene slot:** the scene's slots feed photos, talking and events. The ghost is stepped and drawn from
-  `EditStepChara`, `EditDrawShadowChara` and `EditDrawChara` with the same lighting as `CScene::DrawChara`.
-- **The stream:** a `Sample` every 3 ticks (ten a second): map, position, turn, motion set and number, flags, speed. Positions are
-  interpolated; a jump of more than 200 units, another map or a running event hides or snaps the ghost.
-- **To turn it on:** a file named `online-ghost-test` in the run directory (`files/` on the Thor) with `copy`, `max` or `monica`, then,
-  if wanted, five item numbers to wear by `CHARA_EQUIP_SLOT` (`max 0 0 113 119 260`). Without the file nothing runs.
+- **`online_visitor.cpp`**, one other player's character. `Load` follows `SetupMainUnit`'s town branch (body, clothes and shoes as
+  skins, hat or armband and ribbon as parts) with 4 MiB, parts and a texture block of the visitor's own. It is not in the scene's
+  slots, which feed photos, talking and events: `editctrl.cpp` steps and draws it beside them, lit as `CScene::DrawChara` does.
+- **Pictures:** the town's texture table gets 7 blocks and 168 textures beyond retail's 221 and 350. `TownStarts` drops the
+  visitors when the town makes its table anew, and they load again.
+- **Looks are checked** (`Checked`): an item number from another player is used only when it is an item of that kind for that
+  character; otherwise the usual clothes. No other file can be asked for.
+- **Movement:** visitors are drawn 0.3 seconds late and moved between the places heard. After standing still, the way to the next
+  place starts one message before it. Motions are sent as numbers of `kMotions`; Max and Monica share the names.
+- **`online_hub.cpp`** speaks `PROTOCOL.md`, sends the player's own moves ten times a second while they change, and loads one visitor
+  every 20 ticks. **`ChronicleTwoHub.java`** holds the TLS WebSocket on its own threads and connects again when it breaks.
+- **To turn it on:** a file `online-hub-test` in the run directory (`files/` on the Thor) with the hub's address. Plain `ws://` only to
+  127.0.0.1 (`adb reverse tcp:18080 tcp:18080`). Without the file nothing runs.
 
-### On the Thor (2026-12-21, Palm Brinks, scripted walk)
+### On the Thor (2026-12-22, Palm Brinks, seven walkers from `server/hub/walker.py`)
 
-- Made in 1.1 ms, 59 KiB for the body and hat. The street and the bridge ran at 53 to 60 FPS with both on screen; no crash.
-- **The hat's outline:** an outlined part is drawn through its `COutLineDraw`. `Copy` clones only outlines with a texture number, so
-  the hat's copy shared the player's object and only one of the two had a hat. The ghost keeps outlines of its own.
-
-## Step 2: a visitor with a look of their own
-
-- `Load` follows `SetupMainUnit`'s town branch (body, clothes and shoes as skins, hat or armband and ribbon as parts) with memory,
-  a read buffer and parts of the visitor's own. What to send for it: the character and four item numbers.
-- **Pictures:** the town's texture table gets 4 blocks and 64 textures beyond retail's 221 and 350; a visitor's go in block 221.
-  `TownStarts` drops the visitor when the town makes its table anew, and they load again.
-- **Motions** go by name: Max and Monica share the names, but the numbers may differ.
-- **On the Thor (2026-12-21):** Monica in 82 ms and 800 KiB, a differently dressed Max in 40 ms and 761 KiB, one time each, on the game
-  thread. That is two or three dropped frames when someone arrives; it should move to a worker or be spread out later.
+- **No outlines on visitors.** With them 7 visitors ran at 17 FPS: each outlined part is drawn to a target of its own and copied back,
+  and a tiled GPU pays for every switch. With `LoadPackNoLine` it is 60 FPS; stepping and drawing them takes the CPU 2.3 ms a tick.
+- A visitor loads in 43 to 84 ms on the game thread, once: two or three dropped frames when someone arrives.
+- Footsteps of visitors are off.
+- An earlier test copied the player's own character (`CCharacter2::Copy`). A copy of an outlined part shares its `COutLineDraw`, so only
+  one of the two showed a hat.

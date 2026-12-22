@@ -1,0 +1,275 @@
+#include "common.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <span>
+
+#include "actionchara.hpp"
+#include "character.hpp"
+#include "dataread.hpp"
+#include "gamedata.hpp"
+#include "log/log.hpp"
+#include "map.hpp"
+#include "mg_frame.hpp"
+#include "mg_texture.hpp"
+#include "mglib.hpp"
+#include "online_visitor.hpp"
+#include "platform/arena.hpp"
+#include "scene.hpp"
+#include "scenesnd.hpp"
+#include "userdata.hpp"
+
+namespace online {
+namespace {
+
+constexpr double kDelay = 0.3;                                                 // visitors are drawn this many seconds late, so that a late message is not seen
+constexpr double kPeriod = 0.1;                                                // between two moves of someone who is moving
+constexpr float  kJump = 200.0f;                                               // two places further apart than this are not walked between
+constexpr int    kQuadwords = (4 << 20) / static_cast<int>(sizeof(u_long128)); // more than the loader's 2.4 MiB for a town body
+
+// Files are read here, apart from the game's own loading, and used up before the next one.
+std::span<u8> ReadSpace() {
+    static const char     key = 0;
+    constexpr std::size_t kBytes = 16U << 20;
+    return {ArenaBlock(&key, kBytes), kBytes};
+}
+
+} // namespace
+
+Look Checked(Look look) {
+    const bool monica = look.chara == USER_CHARA_MONICA;
+    look.chara = monica ? USER_CHARA_MONICA : USER_CHARA_MAX;
+    int usual[6] = {};
+    GetCharaDefaultWeapon(look.chara, usual);
+    auto Check = [&](int &item, int type, int slot) {
+        const CDataCommon *common = item > 0 ? GetCommonItemData(item) : nullptr;
+        if (common == nullptr || common->type != type) {
+            item = usual[slot];
+        }
+    };
+    if (monica) {
+        Check(look.arm, ITEM_DATA_MONICA_MAGIC, CHARA_EQUIP_SUB);
+    } else {
+        look.arm = 0; // a town does not show Max's gun
+    }
+    Check(look.head, monica ? ITEM_DATA_MONICA_ACCESSORY : ITEM_DATA_MAX_HAT, CHARA_EQUIP_HEAD);
+    Check(look.feet, monica ? ITEM_DATA_MONICA_BOOTS : ITEM_DATA_MAX_SHOES, CHARA_EQUIP_FEET);
+    Check(look.clothes, monica ? ITEM_DATA_MONICA_CLOTHES : ITEM_DATA_MAX_CLOTHES, CHARA_EQUIP_CLOTHES);
+    return look;
+}
+
+Visitor::Visitor(int slot) : slot_(slot) {
+    static const std::array<char, kVisitors> keys{};
+    memory_.stSetBuffer(nullptr, 0);
+    memory_.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&keys[static_cast<std::size_t>(slot)], static_cast<std::size_t>(kQuadwords) * sizeof(u_long128))),
+                        kQuadwords);
+}
+
+Visitor::~Visitor() { Unload(); }
+
+void Visitor::SetLook(const Look &look) {
+    const Look checked = Checked(look);
+    if (checked != look_ || gave_up_) {
+        Unload();
+        look_ = checked;
+        gave_up_ = false;
+    }
+}
+
+void Visitor::Hear(const Move &move, double now) {
+    // Messages that arrive in a bunch are spread out again.
+    const double at = heard_.empty() ? now : std::clamp(heard_.back().at + kPeriod, now - kPeriod, now + kPeriod);
+    heard_.push_back({at, move});
+    if (heard_.size() > 32) {
+        heard_.pop_front();
+    }
+}
+
+void Visitor::Unload() {
+    loaded_ = false;
+    shown_ = false;
+    motion_ = -1;
+    for (auto &part : part_) {
+        part.reset();
+    }
+    memory_.stReset();
+}
+
+bool Visitor::Live() const {
+    return loaded_ && std::ranges::all_of(part_, [](const auto &part) { return !part || dc2::character::ResourcesLive(*part); });
+}
+
+// As SetupMainUnit does for a town: the body, clothes and shoes as skins, and what is worn hung on it.
+bool Visitor::Load() {
+    const auto start = std::chrono::steady_clock::now();
+    Unload();
+    gave_up_ = true;
+    const auto space = ReadSpace();
+    auto      *data = reinterpret_cast<u_int *>(space.data());
+    char       info[] = "info";
+    char       all[] = "";
+    const int  block = kVisitorTextureBlock + slot_;
+    auto       Read = [&](std::optional<std::string> path) {
+        return path && !path->empty() && LoadFile2(path->data(), space, nullptr, LOAD_FILE_READ) != 0;
+    };
+    auto Item = [&](int item) { return item > 0 && Read(ItemFilePath(item, 0)); };
+
+    mgTexManager.DeleteBlock(block);
+    const auto model = MainCharaModelName(look_.chara, 1);
+    if (GetCharaMemAllocPtr(&memory_, stacks_.data(), look_.chara, 1) == 0 || !model ||
+        !Read(dc2::character::ModelAssetPath("chara", *model, false))) {
+        CT_LOG_WARN(Menu, "hub: character {} did not load", look_.chara);
+        return false;
+    }
+    part_[0] = std::make_unique<CActionChara>();
+    CActionChara &body = *part_[0];
+    body.Initialize(nullptr);
+    // Without the dark line round them: the game draws each lined character apart and copies them back, two or three times
+    // each. Seven of those took the Thor from 60 frames a second to 17.
+    body.LoadPackNoLine(data, info, stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
+    if (body.GetFrame() == nullptr) {
+        CT_LOG_WARN(Menu, "hub: character {} has no body", look_.chara);
+        return false;
+    }
+    body.texture_block = block;
+    if (Item(look_.clothes)) {
+        body.LoadSkin(data, info, all, &stacks_[1], block);
+    }
+    if (Item(look_.feet)) {
+        body.LoadSkin(data, info, all, &stacks_[5], block);
+    }
+    std::size_t count = 1;
+    auto        Wear = [&](int item, mgCMemory &stack, const char *where) {
+        if (!Item(item)) {
+            return;
+        }
+        std::string place = where;
+        auto        part = std::make_unique<CActionChara>();
+        part->Initialize(nullptr);
+        part->LoadPackNoLine(data, info, &stack, &stack, &stack, block, &body);
+        if (body.SetRef(part.get(), place.data()) != 0) {
+            part_[count++] = std::move(part);
+        }
+    };
+    const bool monica = look_.chara == USER_CHARA_MONICA;
+    if (monica) {
+        Wear(look_.arm, stacks_[3], "wr");
+    }
+    Wear(look_.head, stacks_[4], monica ? "ac" : "hat");
+    body.move_type = ACTION_MOVE_HUMAN;
+    body.chara_type = monica ? ACTION_CHARA_MONICA : ACTION_CHARA_MAX;
+    // Not heard: seven others' footsteps, from bodies that are not the player's.
+    for (auto &part : part_) {
+        if (part) {
+            part->sound_info.se_volume = 0.0f;
+        }
+    }
+    loaded_ = true;
+    gave_up_ = false;
+    CT_LOG_INFO(Menu, "hub: visitor {} is character {} in {} {} {} {}, loaded in {:.1f} ms", slot_, look_.chara, look_.arm, look_.head, look_.feet, look_.clothes,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    return true;
+}
+
+void Visitor::Step(CScene *scene, double now) {
+    shown_ = false;
+    if (loaded_ && !Live()) {
+        Unload(); // the game let go of something it uses: load it again
+    }
+    if (!loaded_ || heard_.empty()) {
+        return;
+    }
+    const double then = now - kDelay;
+    while (heard_.size() > 1 && heard_[1].at <= then) {
+        heard_.pop_front();
+    }
+    const Heard &from = heard_.front();
+    if (from.at > then || from.move.map != scene->GetMainMapNo()) {
+        return;
+    }
+    Move  move = from.move;
+    float t = 0.0f;
+    if (heard_.size() > 1 && heard_[1].move.map == from.move.map) {
+        const Heard &to = heard_[1];
+        // After standing still there was a silence: the way to the next place starts one message before it.
+        const double start = std::max(from.at, to.at - kPeriod);
+        t = static_cast<float>(std::clamp((then - start) / std::max(to.at - start, 0.001), 0.0, 1.0));
+        float distance = 0.0f;
+        for (int i = 0; i < 3; i++) {
+            distance += (to.move.position[i] - from.move.position[i]) * (to.move.position[i] - from.move.position[i]);
+        }
+        if (std::sqrt(distance) < kJump) {
+            constexpr float kTurn = 2.0f * std::numbers::pi_v<float>;
+            for (int i = 0; i < 3; i++) {
+                move.position[i] += (to.move.position[i] - from.move.position[i]) * t;
+            }
+            move.turn += std::remainder(to.move.turn - from.move.turn, kTurn) * t;
+        }
+    }
+    CActionChara &body = *part_[0];
+    float         position[4] = {move.position[0], move.position[1], move.position[2], 1.0f};
+    float         rotation[4] = {0.0f, move.turn, 0.0f, 0.0f};
+    body.SetPosition(position);
+    body.SetRotation(rotation);
+    if (move.motion != motion_ && move.motion >= 0 && move.motion < static_cast<int>(kMotions.size())) {
+        std::string name = kMotions[static_cast<std::size_t>(move.motion)];
+        body.CCharacter2::SetMotion(name.data(), move.flags & (CHARA_MOTION_RESTART | CHARA_MOTION_HOLD));
+        motion_ = move.motion;
+    }
+    float feet[4];
+    if (body.GetEntryObjectPos(1, feet) != 0) {
+        body.SetFloor(feet[1]);
+    }
+    body.SetWind(scene->wind_power, scene->wind_dir);
+    body.Step();
+    shown_ = true;
+}
+
+// As CScene::DrawCharaShadow.
+void Visitor::DrawShadow() {
+    if (!shown_) {
+        return;
+    }
+    float light_dir[4][4];
+    float light_color[4][4];
+    mgGetLight(light_dir, light_color);
+    float direction[4] = {light_dir[0][0], std::max(0.8f, std::fabs(light_dir[1][0])), light_dir[2][0], 0.0f};
+    float position[4] = {0.0f, -10.0f, 0.0f, 0.0f};
+    float color[4] = {0.0f, 1.0f, 0.0f, 0.0f};
+    part_[0]->GetEntryObjectPos(1, position);
+    position[1] -= 20.0f;
+    mgSetDropShadowMatrix(direction, position, color);
+    part_[0]->DrawShadowDirect();
+}
+
+// As CScene::DrawChara for a character the scene holds.
+void Visitor::Draw(CScene *scene) {
+    if (!shown_) {
+        return;
+    }
+    CActionChara &body = *part_[0];
+    const int     lighting = mgActiveLighting(1, 1);
+    float         light_dir[4][4];
+    float         light_color[4][4];
+    float         ambient[4];
+    mgGetLight(light_dir, light_color);
+    mgGetAmbient(ambient);
+    scene->GetCharaLighting(light_color, ambient);
+    mgSetLight(light_dir, light_color);
+    mgSetAmbient(ambient);
+    CMap      *maps[4];
+    CFuncPoint points[2];
+    int        lights = 0;
+    const int  map_num = scene->GetActiveMap(maps, 4);
+    for (int i = 0; i < map_num && lights < 2; i++) {
+        lights += maps[i]->GetCharaLight(&body, &points[lights], 2 - lights, 0);
+    }
+    mgTexManager.ReloadTexture(kVisitorTextureBlock + slot_, static_cast<sceVif1Packet *>(nullptr));
+    body.DrawDirect();
+    mgActiveLighting(lighting, 0);
+}
+
+} // namespace online

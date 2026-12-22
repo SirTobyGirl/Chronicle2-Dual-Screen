@@ -23,7 +23,7 @@
 #include "mg_math.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
-#include "online_ghost.hpp"
+#include "online_hub.hpp"
 #include "padcontrol.hpp"
 #include "photo.hpp"
 #include "savedata.hpp"
@@ -1586,7 +1586,7 @@ void EditStepChara(CScene *scene) {
     scene->StepChara(EDIT_CHARA_SLOT_EXTRA + 1);
     scene->StepChara(EDIT_CHARA_SLOT_EXTRA + 2);
     scene->StepChara(EDIT_CHARA_SLOT_EXTRA + 3);
-    online::GhostStep(scene);
+    online::Step(scene);
 }
 
 void EditDrawShadowChara(CScene *scene) {
@@ -1597,7 +1597,7 @@ void EditDrawShadowChara(CScene *scene) {
     for (slot = EDIT_CHARA_SLOT_OTHER; slot < EDIT_CHARA_SLOT_OTHER_END; slot++) {
         scene->DrawCharaShadow(slot);
     }
-    online::GhostDrawShadow(scene);
+    online::DrawShadows(scene);
 }
 
 void EditDrawChara(CScene *scene) {
@@ -1610,7 +1610,7 @@ void EditDrawChara(CScene *scene) {
             scene->DrawChara(slot, 1);
         }
     }
-    online::GhostDraw(scene);
+    online::Draw(scene);
 }
 
 void EditDrawEffectChara(CScene *scene) {

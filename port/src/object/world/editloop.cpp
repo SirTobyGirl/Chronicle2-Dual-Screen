@@ -36,7 +36,8 @@
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
-#include "online_ghost.hpp"
+#include "online_hub.hpp"
+#include "online_visitor.hpp"
 #include "nd_meswin.hpp"
 #include "nowload.hpp"
 #include "object/world/data_packets.hpp"
@@ -610,7 +611,7 @@ void EditInit(INIT_LOOP_ARG arg) {
     WorkBuffer.stSetChildBuffer(*main_stack, main_stack->stAlloc64(10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16), 10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16);
     textures = &mgTexManager;
     online::TownStarts();
-    textures->SetTableBuffer(350 + online::kVisitorTextures, 221 + online::kVisitorTextureBlocks, &TotalDataBuff);
+    textures->SetTableBuffer(350 + online::kVisitorTextures, online::kVisitorTextureBlock + online::kVisitors, &TotalDataBuff);
     textures->Initialize(GetVramTopAddress(), -1);
     ConfigureDataPackets(dc2::world::DataPacketMode::Bootstrap);
 
