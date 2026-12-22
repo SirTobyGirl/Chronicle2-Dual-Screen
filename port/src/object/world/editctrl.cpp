@@ -1576,6 +1576,7 @@ static void LadderControl(CScene *scene, CPadControl *pad) {
 void EditStepChara(CScene *scene) {
     int slot = {};
 
+    online::Gesture(scene);
     scene->StepChara(scene->player_chara);
 
     for (slot = EDIT_CHARA_SLOT_OTHER; slot < EDIT_CHARA_SLOT_OTHER_END; slot++) {
@@ -1606,6 +1607,7 @@ void EditDrawChara(CScene *scene) {
     int slot = {};
 
     if (!online::Riding()) {
+        const online::PlainPlayer plain(scene);
         scene->DrawChara(scene->player_chara, 0);
     }
 

@@ -10,6 +10,7 @@
 #include <numbers>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "actionchara.hpp"
@@ -17,7 +18,9 @@
 #include "log/log.hpp"
 #include "mainloop.hpp"
 #include "online_hub.hpp"
+#include "online_label.hpp"
 #include "online_visitor.hpp"
+#include "online_words.hpp"
 #include "platform/hub_link.hpp"
 #include "platform/paths.hpp"
 #include "scene.hpp"
@@ -34,6 +37,7 @@ constexpr std::size_t kLookBytes = 17, kMoveBytes = 18, kCapacity = 8;
 enum FromGame : uint8_t {
     kHello = 1,
     kMove = 2,
+    kEmote = 3,
     kLook = 4
 };
 
@@ -42,12 +46,15 @@ enum ToGame : uint8_t {
     kJoin = 2,
     kLeave = 3,
     kState = 4,
+    kEmoted = 5,
     kRefused = 6
 };
 
 constexpr int    kSendTicks = 3;      // the town runs 30 ticks a second
 constexpr double kStillSeconds = 5.0; // someone who stands still says so this often
-constexpr int    kLoadTicks = 20;     // between two visitors' loads: each stops the game for a moment
+constexpr double kEmoteSeconds = 4.0;
+constexpr double kGestureSeconds = 2.0;
+constexpr int    kLoadTicks = 20; // between two visitors' loads: each stops the game for a moment
 
 struct Hub {
     std::array<std::unique_ptr<Visitor>, kVisitors> slot;
@@ -60,6 +67,10 @@ struct Hub {
     Look                                            my_look;
     bool                                            riding = false;
     std::unique_ptr<Visitor>                        ridepod;
+    bool                                            toggle = false; // the bottom screen's button
+    std::string                                     my_name;
+    int                                             emote = -1; // the player's own, and until when
+    double                                          emote_until = 0.0;
 
     Hub() { slot_of.fill(-1); }
 };
@@ -151,6 +162,11 @@ Look MyLook() {
     return Checked(look);
 }
 
+// "BRAVE WRENCH", from the two numbers of a name.
+std::string Name(uint8_t describing, uint8_t named) {
+    return std::string(kDescribing[describing % kDescribing.size()]) + " " + kNamed[named % kNamed.size()];
+}
+
 void Clear() {
     for (auto &visitor : g_hub.slot) {
         visitor.reset();
@@ -183,12 +199,14 @@ void Hear(std::span<const uint8_t> in) {
             if (in.size() == 8) {
                 Clear();
                 g_hub.me = in[0];
+                g_hub.my_name = Name(in[1], in[2]);
                 CT_LOG_INFO(Menu, "hub: in plaza {} as player {}, {} online", in[4] | in[5] << 8, in[0], in[6] | in[7] << 8);
             }
             break;
         case kJoin:
             if (in.size() == 3 + kLookBytes && in[0] < kCapacity && in[0] != g_hub.me) {
-                const int id = in[0];
+                const int         id = in[0];
+                const std::string name = Name(in[1], in[2]);
                 in = in.subspan(3);
                 const Look look = TakeLook(in);
                 if (Find(id) == nullptr) {
@@ -201,6 +219,7 @@ void Hear(std::span<const uint8_t> in) {
                     g_hub.slot_of[static_cast<std::size_t>(id)] = slot;
                 }
                 Find(id)->SetLook(look);
+                Find(id)->name = name;
             }
             break;
         case kLeave:
@@ -217,6 +236,14 @@ void Hear(std::span<const uint8_t> in) {
                     if (Visitor *visitor = Find(id)) {
                         visitor->Hear(move, now);
                     }
+                }
+            }
+            break;
+        case kEmoted:
+            if (in.size() == 2 && in[1] < kEmotes.size()) {
+                if (Visitor *visitor = Find(in[0])) {
+                    visitor->emote = in[1];
+                    visitor->emote_until = Now() + kEmoteSeconds;
                 }
             }
             break;
@@ -249,7 +276,8 @@ Move MyMove(CScene *scene) {
 // The player's own Ridepod. In and out with a press of the left stick, outdoors only: it does not fit through a door.
 void Drive(CScene *scene) {
     const bool outside = scene->active_map == 0;
-    if (outside && scene->event_run == 0 && GamePad__2.Down(PAD_L3) != 0) {
+    const bool asked = std::exchange(g_hub.toggle, false) || GamePad__2.Down(PAD_L3) != 0;
+    if (outside && scene->event_run == 0 && asked) {
         g_hub.riding = !g_hub.riding;
     }
     if (!outside) {
@@ -309,6 +337,43 @@ void Say(CScene *scene, double now) {
     }
 }
 
+void DrawLabels(CScene *scene) {
+    const double now = Now();
+    const auto  *player = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara));
+    if (player == nullptr) {
+        return;
+    }
+    const auto Words = [&](int emote, double until) {
+        return emote >= 0 && now < until ? std::string(kEmotes[static_cast<std::size_t>(emote)].words) : std::string();
+    };
+    std::vector<Label> labels;
+    for (std::size_t slot = 0; slot < g_hub.slot.size(); slot++) {
+        const Visitor *visitor = g_hub.slot[slot].get();
+        if (visitor == nullptr || !visitor->Shown()) {
+            continue;
+        }
+        Label label{.words = Words(visitor->emote, visitor->emote_until), .key = 0x4855420000ULL + (slot * 2)};
+        visitor->Top(label.top);
+        const float away = std::hypot(label.top[0] - player->position[0], label.top[1] - player->position[1], label.top[2] - player->position[2]);
+        if (away < 700.0f) {
+            label.name = visitor->name;
+        }
+        labels.push_back(std::move(label));
+    }
+    if (scene->CheckDrawChara(scene->player_chara) != 0) {
+        labels.push_back({
+            .words = Words(g_hub.emote, g_hub.emote_until),
+            .top = {player->position[0], player->position[1] + HeadHeight(Riding()), player->position[2], 1.0f},
+            .key = 0x4855420100ULL
+        });
+    }
+    std::erase_if(labels, [](Label &label) { return (label.name.empty() && label.words.empty()) || !Place(label); });
+    std::ranges::sort(labels, {}, &Label::depth); // the nearest last, over the others
+    for (const Label &label : labels) {
+        DrawLabel(label);
+    }
+}
+
 bool Showing(CScene *scene) { return !Address().empty() && scene != nullptr && scene->event_run == 0; }
 
 } // namespace
@@ -321,6 +386,38 @@ void TownStarts() {
     }
     if (g_hub.ridepod) {
         g_hub.ridepod->Unload();
+    }
+}
+
+void Gesture(CScene *scene) {
+    if (Address().empty() || scene == nullptr || g_hub.emote < 0 || Riding() || Now() > g_hub.emote_until - (kEmoteSeconds - kGestureSeconds)) {
+        return;
+    }
+    auto     *player = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara));
+    const int motion = kEmotes[static_cast<std::size_t>(g_hub.emote)].motion;
+    // Only in place of standing: whoever walks on goes on walking.
+    if (player == nullptr || motion < 0 || player->next_key == nullptr || std::strncmp(kMotions[0], player->next_key->name, sizeof player->next_key->name) != 0) {
+        return;
+    }
+    std::string name = kMotions[static_cast<std::size_t>(motion)];
+    player->CCharacter2::SetMotion(name.data(), 0);
+    player->SetStep(player->next_key->step);
+}
+
+PlainPlayer::PlainPlayer(CScene *scene) {
+    if (!InHub() || scene == nullptr) {
+        return;
+    }
+    for (auto *part = static_cast<CActionChara *>(scene->GetCharacter(scene->player_chara)); part != nullptr; part = part->next) {
+        for (COutLineDraw *line = part->outline; line != nullptr; line = line->next) {
+            widths_.emplace_back(line, std::exchange(line->width, 0.0f)); // no width: the part goes straight to the screen
+        }
+    }
+}
+
+PlainPlayer::~PlainPlayer() {
+    for (const auto &[line, width] : widths_) {
+        line->width = width;
     }
 }
 
@@ -384,10 +481,37 @@ void Draw(CScene *scene) {
     }
 }
 
+void DrawNames(CScene *scene) {
+    if (Showing(scene)) {
+        DrawLabels(scene);
+    }
+}
+
 bool InHub() { return !Address().empty(); }
 
 bool Riding() { return g_hub.riding && g_hub.ridepod && g_hub.ridepod->Loaded(); }
 
 float Speed() { return Riding() ? 1.6f : 1.0f; }
+
+float CameraDistance() { return Riding() ? 1.5f : 1.0f; }
+
+Status GetStatus() {
+    Status status;
+    status.connected = g_hub.me >= 0;
+    status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr; })) : 0;
+    status.name = g_hub.my_name;
+    return status;
+}
+
+void ToggleRidepod() { g_hub.toggle = true; }
+
+void Say(int emote) {
+    if (g_hub.me < 0 || emote < 0 || emote >= static_cast<int>(kEmotes.size()) || Now() < g_hub.emote_until - kEmoteSeconds + 1.0) {
+        return; // the hub passes on one a second
+    }
+    g_hub.emote = emote;
+    g_hub.emote_until = Now() + kEmoteSeconds;
+    hub_link::Send(std::array<uint8_t, 2>{kEmote, static_cast<uint8_t>(emote)});
+}
 
 } // namespace online

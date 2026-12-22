@@ -362,6 +362,12 @@ void Visitor::Place(CScene *scene, const Move &move) {
     shown_ = true;
 }
 
+void Visitor::Top(float out[4]) const {
+    std::copy_n(part_[0]->position, 3, out);
+    out[1] += HeadHeight(look_.Riding());
+    out[3] = 1.0f;
+}
+
 // As CScene::DrawCharaShadow.
 void Visitor::DrawShadow() {
     if (!shown_) {

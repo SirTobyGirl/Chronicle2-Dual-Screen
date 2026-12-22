@@ -12,6 +12,7 @@ import asyncio
 import base64
 import math
 import os
+import random
 import ssl
 import struct
 from urllib.parse import urlsplit
@@ -101,6 +102,7 @@ async def walk(args, number: int) -> None:
                 angle += speed / args.radius / 10
                 client.move(x0 + args.radius * math.sin(angle), y0, z0 + args.radius * math.cos(angle), angle + math.pi / 2, RUN, args.map)
                 await asyncio.sleep(0.1)
+            client.send(bytes([hub.C_EMOTE, random.randrange(12)]))
             for _ in range(20):
                 client.move(x0 + args.radius * math.sin(angle), y0, z0 + args.radius * math.cos(angle), angle + math.pi / 2, STAND, args.map)
                 await asyncio.sleep(0.1)

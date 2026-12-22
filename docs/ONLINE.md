@@ -56,8 +56,22 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - **The player's own** is a visitor too, slot 7, put where Max is with no delay. Max is not drawn, but goes on walking unseen inside it, so
   the town's controls, collision, doors and events are untouched. `online::Speed` makes him 1.6 times as fast.
 - Motions: standing, walking and running with the endings for legs or tracks, by what the legs have.
-- In and out with a press of the left stick (in the hub it no longer swaps Max and Monica); indoors the player is on foot.
+- In and out with the bottom screen's Ridepod button or a press of the left stick (in the hub it no longer swaps Max and Monica);
+  indoors the player is on foot.
+- The camera follows half as far off again (`online::CameraDistance`, through the port's camera-distance setting, which takes the
+  mouse wheel's place while riding); walls still pull it in.
 - A save without a Ridepod gets the first part of each kind.
+
+### Names and emotes
+
+- `online_words.hpp`: 32 describing words, 32 nouns, 12 emotes, all in the overlay font's capitals (it has no `!`). The hub sends only
+  numbers, so add words at the end.
+- `online_label.cpp` draws them, after the town and before the messages (`online::DrawNames` in `editloop.cpp`), the nearest last. Names
+  show within 700 units; an emote for four seconds. The 2D interpolation key moves them smoothly with their character.
+- They are drawn as triangles: the renderer takes a quad across the edge of the original 4:3 picture for part of a fade and carries it on
+  to the wide screen's edge (`FrameFlanks`), which smeared letters.
+- An emote's gesture (talking, or shaking the head) takes the place of standing for two seconds; walking or riding shows the words only.
+- Bottom screen, in the hub: the bar's three item buttons, no use in a town, are Emotes, Ridepod, and how many are here.
 
 ### On the Thor (2026-12-22, Palm Brinks, seven walkers from `server/hub/walker.py`)
 
@@ -67,4 +81,7 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - Footsteps of visitors are off.
 - An earlier test copied the player's own character (`CCharacter2::Copy`). A copy of an outlined part shares its `COutLineDraw`, so only
   one of the two showed a hat.
+- **No outline on the player either** (`online::PlainPlayer`). The outlines are eight passes over the whole picture. In 4 starts of 15 the
+  same work took the GPU 18.6 ms a picture instead of 11.7, for as long as the game ran: 42 FPS. Why the driver does so is not known. Nine
+  starts of the plain town without the hub did not show it. Without the outline 10 starts of 10 settled at 9 ms.
 - Eight on screen, four of them in Ridepods: 60 FPS. A Ridepod loads in 35 to 47 ms.

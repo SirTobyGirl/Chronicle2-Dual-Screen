@@ -3006,6 +3006,10 @@ int EditDrawCore() {
         MainScene->DrawLensFlare(0x9D, "f_work", "f_work2");
     }
 
+    if (NowTakePhoto() == 0 && (EditDrawFlag & std::to_underlying(EditDrawFlagBit::MenuOpening)) == 0) {
+        online::DrawNames(MainScene);
+    }
+
     sgDrawSubGameSystem();
 
     if (DebugFlag != 0 && DebugInfo.invent_debug == 1) {

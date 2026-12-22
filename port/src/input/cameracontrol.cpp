@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #define CAMERA_CONTROL_USE_RETAIL_ASSIGNMENT
 #include "cameracontrol.hpp"
@@ -480,6 +481,7 @@ int CCameraControl::Iam() {
 #include "input/camera_control_state.hpp"
 #include "mainloop.hpp"
 #include "mg_math.hpp"
+#include "online_hub.hpp"
 #include "photo.hpp"
 #include "platform/config.hpp"
 #include "platform/input.hpp"
@@ -580,9 +582,13 @@ void CCameraControl::MoveCamera(CPadControl *pad, float *player_rot, CCPoly *pol
         zoom_visit = visit;
     }
     if (zoom_owns) {
+        // The hub's Ridepod wants the camera further off: a set distance, which the wheel's zoom would otherwise go before.
+        static float hub_distance = 1.0f;
+        const float  hub_before = std::exchange(hub_distance, online::CameraDistance());
+        const bool   hub_left = hub_before != 1.0f && hub_distance == 1.0f;
         zoom.Read(*this, fresh ? look.zoom : 0,
-                  (fresh && look.zoom_reset) || control.rot_back, ConfigGet().mouse_zoom,
-                  ConfigGet().camera_distance);
+                  (fresh && look.zoom_reset) || control.rot_back || hub_left, ConfigGet().mouse_zoom && hub_distance == 1.0f,
+                  ConfigGet().camera_distance * hub_distance);
     }
     CameraCtrlParam *param = GetActiveParam();
     const float      rest_min_height = param->rest_min_height;

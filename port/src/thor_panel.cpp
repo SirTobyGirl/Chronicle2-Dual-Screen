@@ -17,6 +17,8 @@
 #include "gfx/gfx.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "online_hub.hpp"
+#include "online_words.hpp"
 #include "platform/config.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/face_buttons.hpp"
@@ -96,6 +98,7 @@ int g_party_press = -1; // the switch button a finger went down on
 
 constexpr int kPageInvent = 5;
 constexpr int kPageSettings = 6;
+constexpr int kPageEmotes = 7; // the hub's; no tab of its own
 
 std::vector<std::function<void()>> g_setting_jobs; // the Settings tab's changes, run by ProcessTick
 
@@ -1043,6 +1046,42 @@ bool TownTouch(int action, float x, float y) {
 // character is in play, so the items can be used and moved.
 bool SettingsTouch(int action, float x, float y);
 
+// In the hub the bar's three item buttons, which a town cannot use, are its own: emotes, the Ridepod and who is here.
+Box EmoteBox(int i) { return {50.0f + 390.0f * static_cast<float>(i % 3), 170.0f + 185.0f * static_cast<float>(i / 3), 360, 160}; }
+
+bool HubTouch(int action, float x, float y) {
+    static bool held = false; // the finger went down on one of these
+    const bool  bar = std::ranges::any_of(kSlot, [&](const Box &box) { return box.Contains(x, y); });
+    if (action == 0) {
+        held = bar || (g_page == kPageEmotes && TabAt(x, y) < 0);
+        return held;
+    }
+    if (!held) {
+        return false;
+    }
+    if (action != 1) {
+        return true;
+    }
+    held = false;
+    if (g_finger_moved) {
+        return true;
+    }
+    if (kSlot[0].Contains(x, y)) {
+        g_page = g_page == kPageEmotes ? -1 : kPageEmotes;
+    } else if (kSlot[1].Contains(x, y)) {
+        online::ToggleRidepod();
+        g_page = -1;
+    } else if (g_page == kPageEmotes) {
+        for (int i = 0; i < static_cast<int>(online::kEmotes.size()); i++) {
+            if (EmoteBox(i).Contains(x, y)) {
+                online::Say(i);
+                g_page = -1; // back to the town, to see it said
+            }
+        }
+    }
+    return true;
+}
+
 void HandleTouches(const Snapshot &now, bool items_live) {
     std::vector<TouchEvent> events;
     {
@@ -1108,6 +1147,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                     CloseMenu();
                 }
             }
+            continue;
+        }
+        if (online::InHub() && HubTouch(event.action, x, y)) {
             continue;
         }
         if (g_page == kPageSettings && SettingsTouch(event.action, x, y)) {
@@ -1737,6 +1779,57 @@ void IconLightbulb(const Pen &p) {
 using IconFn = void (*)(const Pen &);
 constexpr IconFn kTabIcon[kTabs] = {IconBackpack, IconMap, IconWeapons, IconPartyHat, IconRobot, IconLightbulb, IconCog};
 
+void DrawButton(const Box &box, const char *label, bool enabled);
+
+void IconSpeech(const Pen &p) {
+    p.Box(12, 18, 76, 48, p.c); // the bubble
+    p.Poly({
+               {26, 64},
+               {50, 64},
+               {24, 88}
+    },
+           p.c);
+    for (const float x : {32.0f, 50.0f, 68.0f}) {
+        p.Disc(x, 42, 6, kIconShade);
+    }
+}
+
+void DrawHubButtons() {
+    const online::Status status = online::GetStatus();
+    for (int i = 0; i < 3; i++) {
+        const Box &box = kSlot[i];
+        const bool on = (i == 0 && g_page == kPageEmotes) || (i == 1 && online::Riding());
+        Rect(box, on ? 0x5A : kPlate.r, on ? 0x3A : kPlate.g, on ? 0x1C : kPlate.b, 220);
+        if (i < 2) {
+            PressTint(box);
+        }
+        const Rgb edge = on ? kGoldBright : kGoldDim;
+        Frame(box, on ? 4.0f : 3.0f, edge.r, edge.g, edge.b);
+        const Rgb bg{kPlate.r, kPlate.g, kPlate.b};
+        if (i < 2) {
+            (i == 0 ? IconSpeech : IconRobot)({box.x + (box.w - 84.0f) / 2.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
+        } else {
+            char line[16];
+            std::snprintf(line, sizeof line, "%d / 8", status.here);
+            Text(status.connected ? "HERE" : "JOINING", box.x + (status.connected ? 34.0f : 10.0f), box.y + 22, 2);
+            Text(status.connected ? line : "...", box.x + 20, box.y + 62, 3);
+        }
+    }
+}
+
+void DrawEmotesPage() {
+    const online::Status status = online::GetStatus();
+    Plate({40, 30, 1160, 100});
+    Text("SAY SOMETHING", 70, 56, 5);
+    if (!status.name.empty()) {
+        const std::string line = "YOU ARE " + status.name;
+        Text(line.c_str(), 700, 66, 2);
+    }
+    for (int i = 0; i < static_cast<int>(online::kEmotes.size()); i++) {
+        DrawButton(EmoteBox(i), online::kEmotes[static_cast<size_t>(i)].words, status.connected);
+    }
+}
+
 void DrawBar(const Snapshot &now) {
     Rect(kBar, 0x1C, 0x10, 0x08);
     Rect({0, kBar.y, kWidth, 4}, kGold.r, kGold.g, kGold.b);
@@ -1765,6 +1858,10 @@ void DrawBar(const Snapshot &now) {
         if (!kTabUsable[i]) {
             Rect(box, 0, 0, 0, 150);
         }
+    }
+    if (online::InHub()) {
+        DrawHubButtons();
+        return;
     }
     for (int i = 0; i < 3; i++) {
         DrawSlotButton(kSlot[i], now.active[i], {true, i}, now, !CanAct());
@@ -3772,6 +3869,9 @@ void DrawPanel() {
                 break;
             case kPageSettings:
                 DrawSettingsPage();
+                break;
+            case kPageEmotes:
+                DrawEmotesPage();
                 break;
             default:
                 break;

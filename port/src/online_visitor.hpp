@@ -45,7 +45,7 @@ struct Move {
 };
 
 // The motions a town uses, by the number they are sent as (server/hub/PROTOCOL.md). Max and Monica share the names.
-inline constexpr std::array<const char *, 14> kMotions = {
+inline constexpr std::array<const char *, 16> kMotions = {
     "\x97\xA7\x82\xBF",                         // standing
     "\x95\xE0\x82\xAB",                         // walking
     "\x91\x96\x82\xE8",                         // running
@@ -60,9 +60,14 @@ inline constexpr std::array<const char *, 14> kMotions = {
     "\x8D\x7E\x82\xE8L",                        // a step down
     "\x82\xCC\x82\xDA\x82\xE8\x8A\xAE\x97\xB9", // off at the top
     "\x8D\x7E\x82\xE8\x8A\xAE\x97\xB9",         // off at the bottom
+    "\x89\xEF\x98\x62",                         // talking
+    "\x82\xBE\x82\xDF\x82\xBE\x82\xDF",         // shaking the head
 };
 
 // Another player's character in a town. It is not in the scene's slots, which feed photos, talking and events.
+// How far over the feet a name stands: just clear of the hat.
+constexpr float HeadHeight(bool riding) { return riding ? 60.0f : 31.0f; }
+
 class Visitor {
 public:
     explicit Visitor(int slot);
@@ -85,6 +90,15 @@ public:
     void Place(CScene *scene, const Move &move);
 
     void Hide() { shown_ = false; }
+
+    bool Shown() const { return shown_; }
+
+    // Just over the head, in the world.
+    void Top(float out[4]) const;
+
+    std::string name;
+    int         emote = -1; // kEmotes, until emote_until
+    double      emote_until = 0.0;
 
     void DrawShadow();
     void Draw(CScene *scene);
