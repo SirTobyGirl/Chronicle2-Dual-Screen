@@ -57,7 +57,9 @@
 #include "monster.hpp"
 #include "nd_meswin.hpp"
 #include "nowload.hpp"
+#include "online_visitor.hpp"
 #include "padcontrol.hpp"
+#include "partner.hpp"
 #include "photo.hpp"
 #include "pot.hpp"
 #include "prespr.hpp"
@@ -352,8 +354,11 @@ void memoryInit() {
 
     BuffWorkData.stReset();
     const bool roster_stress = dc2::debug::RosterStressEnabled();
-    mgTexManager.SetTableBuffer(roster_stress ? 0x1000 : 0x140,
-                                roster_stress ? static_cast<int>(MONSTER_TEXB_REFER_EXTRA) + MONSTER_REFER_MAX : MONSTER_TEXB_REFER_EXTRA, MainBuffer);
+    partner::DungeonStarts();
+    mgTexManager.SetTableBuffer((roster_stress ? 0x1000 : 0x140) + online::kVisitorTextures,
+                                std::max(roster_stress ? static_cast<int>(MONSTER_TEXB_REFER_EXTRA) + MONSTER_REFER_MAX : static_cast<int>(MONSTER_TEXB_REFER_EXTRA),
+                                         online::kVisitorTextureBlock + online::kBodies),
+                                MainBuffer);
     mgTexManager.Initialize(GetVramTopAddress(), -1);
     size = GetCharaMemAllocSize();
     BuffCharacter.stSetChildBuffer(*MainBuffer, MainBuffer->stAlloc64(size), size);
@@ -1350,6 +1355,7 @@ void DngMainDraw() {
     }
 
     TreasureBoxMan->DrawShadow(cam_pos);
+    partner::DrawShadow();
     mgEndDrawShadow(TEX_ShadowTexture, nullptr);
     {
         int           old = mgActiveLighting(1, 1);
@@ -1387,6 +1393,8 @@ void DngMainDraw() {
             tex_man->ReloadTexture(16, (sceVif1Packet *) nullptr);
             MainChara__2->DrawDirect();
         }
+
+        partner::Draw(DngMainScene);
 
         for (int c = 0; c < DNG_CHARA_EVENT_NUM; c++) {
             if (DngMainScene->CheckDrawChara(c + DNG_CHARA_SLOT_EVENT) && DngMainScene->GetType(SCENE_DATA_CHARA, c + DNG_CHARA_SLOT_EVENT) != SCENE_CHARA_TYPE_EFFECT) {
@@ -1869,6 +1877,12 @@ void DngStep() {
     }
 
     MainChara__2->StepEffect();
+
+    if (DngStatus.mode == DNG_STATUS_FIELD && !(BattleAreaScene->pause_flag & (DNG_PAUSE_PLAYER_STEP | DNG_PAUSE_MONSTER_AI | DNG_PAUSE_FIELD_STEP)) && DngMainScene->CheckDrawChara(0)) {
+        partner::Step(DngMainScene);
+    } else {
+        partner::Rest();
+    }
 
     if (DngUserData->active_chr_no == USER_CHARA_ROBO) {
         VoiceUnit.Step();

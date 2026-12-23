@@ -131,7 +131,8 @@ constexpr float HeadHeight(bool riding) { return riding ? 60.0f : 31.0f; }
 
 class Visitor {
 public:
-    explicit Visitor(int slot);
+    // battle: with a weapon and the motions of a dungeon, moved by Animate instead of what is heard (partner.cpp).
+    explicit Visitor(int slot, bool battle = false);
     ~Visitor();
     Visitor(const Visitor &) = delete;
     Visitor &operator=(const Visitor &) = delete;
@@ -152,6 +153,11 @@ public:
     void Step(CScene *scene, double now);
     // Puts the character straight where someone is: the player's own Ridepod, which nothing delays.
     void Place(CScene *scene, const Move &move);
+
+    // For someone who is moved here: a motion by its own name, and one step of it. False when the body has gone.
+    bool Animate(CScene *scene, const float position[4], float turn, const char *motion, int flags = 0);
+
+    CActionChara *Body() const { return part_[0].get(); }
 
     void Hide() { shown_ = false; }
 
@@ -201,6 +207,7 @@ private:
 
     int                                          slot_;
     Look                                         look_;
+    bool                                         battle_ = false;
     bool                                         ghost_ = false;
     bool                                         heard_too_ = false; // LoadSounds was done
     bool                                         loaded_ = false;

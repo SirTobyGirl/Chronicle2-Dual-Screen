@@ -1,5 +1,6 @@
 // clang-format off
 #include "platform/native_config.hpp"
+#include "partner.hpp"
 #include "profile.hpp"
 #include "log/game_output.hpp"
 // clang-format on
@@ -1999,7 +2000,9 @@ void CMonsterMan::CheckDamage() {
                 }
             }
 
-            area->practice_actions |= react->practice_actions;
+            if (!partner::Hit(prim)) {
+                area->practice_actions |= react->practice_actions;
+            }
             int melee = false;
 
             if (prim->param->kind == DAMAGE_KIND_MAX_MELEE || prim->param->kind == DAMAGE_KIND_MONICA_MELEE) {

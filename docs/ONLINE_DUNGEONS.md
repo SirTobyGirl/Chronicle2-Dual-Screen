@@ -1,6 +1,6 @@
 # Online in the dungeons: plan (2026-12-23)
 
-Nothing here is built. It follows docs/ONLINE.md: other people's looks, made-up names and set data only, never typed text, and everything also works, emptier,
+The partner is begun (branch `party`), the rest is not. It follows docs/ONLINE.md: other people's looks, made-up names and set data only, never typed text, and everything also works, emptier,
 without a connection. Floors are laid out at random for each player, so two players are never on the same floor: these features pass things from
 one player's floor to another's, not live play together.
 
@@ -28,11 +28,21 @@ one player's floor to another's, not live play together.
 - **Calling:** a button on the lower screen, in play only. They come beside the player for 45 seconds, follow, and fight what the player has locked on to (`target_no`),
   or stay close with no target. Nothing hurts them.
 - **Energy:** their own, not the player's ABS. Each attack uses some. At none they leave and rest until the next floor, so the next partner is called.
-- **Fighting:** the look is a `Visitor`. A hit is a `CColPrim` with a damage row of the game's (`SetDamage`), against monsters only, from a source that gives the player's
-  weapons no experience. Strength follows the player's own weapons, about a third of a hit, so that it helps and does not play the game for them.
+- **Fighting:** the look is a `Visitor`. A hit is a `CColPrim` with a damage row of the game's (`SetDamage`), against monsters only, see below for what a kill gives. Strength follows the player's own weapons, about a third of a hit, so that it helps and does not play the game for them.
 - **To find out, in this order:** a visitor's models fit in a dungeon's memory and picture table; the attack motions load beside the town's; frame rate with one in a
   fight (Standard, Turnip); a path round walls (the game's monsters have one; otherwise they reappear beside the player when left behind); what floors with a medal condition or a
   Max-only or Monica-only seal should do.
+
+### Built so far (2026-12-23, compiled only: not run yet)
+
+- `port/src/partner.cpp`: one partner with a battle body (`mainchr/`), the usual weapon of Max or Monica and their five blows, timed as the game's own scripts have them.
+  Follows, runs when left behind, comes out beside the player again when lost or stuck; goes for what the player has locked on to, or else the nearest
+  within 150 units. Moves by `MoveCheck` against the floor's own polygons, as the player does. Unseen in scenes and menus.
+- A blow is a `CColPrim` with a row of its own: monsters only, 35% of the player's first weapon, no elements. It wears nobody's weapon and is no act of the player's for the
+  floor's conditions (`partner::Hit`). **What it fells gives its experience to the player's first weapon** (changed from the plan: the last hit takes the experience,
+  so a partner that took it would rob the player).
+- The dungeon's texture table has the visitors' blocks too. A file `partner-test` in the run directory (`max` or `monica`) brings one, until the lower screen does.
+- Next: see it on the Thor (memory, frame rate, walls, looks), then energy, 45 seconds, the list in town and CALL.
 
 ## 3. SirTobyGirl as Flotsam
 
@@ -42,6 +52,8 @@ one player's floor to another's, not live play together.
 - The hub gives the look only as it does now (`KEPT`), so nobody else can pose as them. Their ghost is only where they have walked: Palm Brinks so far.
 
 ## Order
+
+The user chose the partner before the chests (2026-12-23).
 
 1. Chests: small, and gives dungeons life at once.
 2. One partner that follows and does not fight, to settle memory and frame rate. Then fighting, energy, the three places.
