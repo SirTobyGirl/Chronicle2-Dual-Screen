@@ -621,6 +621,8 @@ bool BetweenTicks(double fraction, Clock::time_point next_tick) {
     if (pair && pair_shown == 2) {
         return false;
     }
+#else
+    constexpr bool pair = false;
 #endif
 
 #ifdef __ANDROID__

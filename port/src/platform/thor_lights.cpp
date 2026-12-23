@@ -1,5 +1,7 @@
 #include "platform/thor_lights.hpp"
 
+#include "platform/thor_settings.hpp"
+
 #ifdef __ANDROID__
 
 #include <SDL3/SDL.h>
@@ -18,7 +20,6 @@
 #include <thread>
 
 #include "log/log.hpp"
-#include "platform/thor_settings.hpp"
 #include "thor_bridge.hpp"
 
 namespace thor_lights {
