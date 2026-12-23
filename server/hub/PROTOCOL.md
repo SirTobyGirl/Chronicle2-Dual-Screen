@@ -70,6 +70,11 @@ item of that kind for that character.
 site to Caddy, which gives TLS. The app is then built with `CHRONICLE_HUB_URL=wss://online.example.org/hub`. A `hub.env` beside the
 script (never in git) sets `HUB_OWN_NAMES`. Run it again to update.
 
+## How many play
+
+`days.py` keeps totals a day in the file `HUB_DAYS` names: players, visits, the most at once, minutes, and visits by place. No names and no addresses; how a player is
+counted once is at the top of it. Someone with a name of their own is not counted. On the server: `sudo python3 -B /opt/chronicle-hub/days.py`.
+
 ## Running it
 
 `python3 hub.py` listens on `127.0.0.1:18080`. `HUB_HOST`, `HUB_PORT`, `HUB_MAX_PLAYERS` (200), `HUB_PER_ADDRESS` (4) and

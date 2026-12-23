@@ -1,6 +1,7 @@
 """python3 -m unittest, in this folder."""
 
 import asyncio
+import hashlib
 import json
 import math
 import random
@@ -11,6 +12,7 @@ import urllib.request
 
 import ghosts
 import hub
+import days
 import scores
 import seed
 from walker import LOOKS, Client
@@ -205,6 +207,26 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         a, _ = await self.join(town=1)
         a.send(self.a_score(100))
         await self.gone(a)
+
+    async def test_the_days_are_counted_without_anyones_address(self):
+        path = self.enterContext(tempfile.TemporaryDirectory()) + "/days.json"
+        self.hub.days = days.Days(path)
+        self.hub.own_names = [hashlib.sha256(bytes(16)).hexdigest()]
+        a, _ = await self.join()
+        await self.join(town=hub.ROOM)
+        own = await self.connect()
+        own.hello(LOOKS[0], key=bytes(16))
+        await self.next(own)
+        a.close()
+        await asyncio.sleep(0.1)
+        with open(path) as kept:
+            text = kept.read()
+        (counts,) = json.loads(text).values()
+        self.assertEqual((counts["players"], counts["visits"], counts["most"], counts["places"]), (1, 2, 2, {"1": 1, str(hub.ROOM): 1}))
+        self.assertNotIn("127.0.0.1", text)
+        again = days.Days(path)
+        again.came("10.0.0.1", 1, 1)
+        self.assertEqual(again.today()["visits"], 3)
 
     def test_the_score_table(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -21,6 +21,7 @@ import sys
 import time
 from collections import Counter, deque
 
+from days import Days
 from ghosts import KEEP, Recorder, Shelf, Walk
 from scores import FASTEST, HEAD_START, Scores
 
@@ -297,12 +298,13 @@ class Plaza:
 
 
 class Hub:
-    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False, own_names: str = "", takes: str = "", scores: str = ""):
+    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False, own_names: str = "", takes: str = "", scores: str = "", days: str = ""):
         self.max_players = max_players
         self.per_address = per_address
         self.takes = takes
         self.stumbled = ""  # the last failure of a group
         self.scores = Scores(scores)
+        self.days = Days(days)
         self.trust_proxy = trust_proxy
         self.shelves = {town: Shelf(os.path.join(walks, str(town)) if walks else "", keep_walks) for town in range(1, TOWNS + 1)}
         self.own_names = own_names.split()  # the SHA-256 of each key, in the order of the game's kOwnNames
@@ -457,9 +459,13 @@ class Hub:
             if self.takes and player.own_name:
                 player.take = Take(self.takes, town, player.look)
             self.join(player, town)
+            if not player.own_name:  # the maker of it all is not counted
+                self.days.came(address, town, self.online())
             await self.listen(reader, writer, player)
         finally:
             if player:
+                if player.plaza and not player.own_name:
+                    self.days.went(time.monotonic() - player.came)
                 self.leave(player)
                 if player.take:
                     player.take.keep()
@@ -546,7 +552,7 @@ async def start(hub: Hub, host: str, port: int) -> asyncio.Server:
 async def main() -> None:
     env = os.environ.get
     hub = Hub(int(env("HUB_MAX_PLAYERS", "200")), int(env("HUB_PER_ADDRESS", "4")), env("HUB_TRUST_PROXY") == "1",
-              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1", env("HUB_OWN_NAMES", ""), env("HUB_TAKES", ""), env("HUB_SCORES", ""))
+              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1", env("HUB_OWN_NAMES", ""), env("HUB_TAKES", ""), env("HUB_SCORES", ""), env("HUB_DAYS", ""))
     server = await start(hub, env("HUB_HOST", "127.0.0.1"), int(env("HUB_PORT", "18080")))
     print("hub on http://{}:{}".format(*server.sockets[0].getsockname()), flush=True)
     async with server:

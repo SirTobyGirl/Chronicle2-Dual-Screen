@@ -5,7 +5,7 @@ After=network.target
 [Service]
 # /etc/chronicle-hub.env (mode 0600) can set what PROTOCOL.md lists, such as HUB_OWN_NAMES.
 EnvironmentFile=-/etc/chronicle-hub.env
-Environment=HUB_HOST=127.0.0.1 HUB_PORT=18080 HUB_TRUST_PROXY=1 HUB_WALKS=/var/lib/chronicle-hub HUB_SCORES=/var/lib/chronicle-hub/scores.json PYTHONDONTWRITEBYTECODE=1
+Environment=HUB_HOST=127.0.0.1 HUB_PORT=18080 HUB_TRUST_PROXY=1 HUB_WALKS=/var/lib/chronicle-hub HUB_SCORES=/var/lib/chronicle-hub/scores.json HUB_DAYS=/var/lib/chronicle-hub/days.json PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 /opt/chronicle-hub/hub.py
 DynamicUser=yes
 StateDirectory=chronicle-hub
