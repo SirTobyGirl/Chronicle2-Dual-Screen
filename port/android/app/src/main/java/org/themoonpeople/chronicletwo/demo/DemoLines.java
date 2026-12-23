@@ -39,6 +39,7 @@ public final class DemoLines {
         lines = 0;
         view(room);
         roomLines(room);
+        screen(room, now);
         for (Drop d : room.drops) if (d.alive) drop(d, now);
         for (int i = 0; i < DemoRoom.ENEMIES; i++) if (room.enemies[i].alive) enemy(room, i, now);
         monica(room, now);
@@ -50,7 +51,7 @@ public final class DemoLines {
         }
         if (room.locked && room.target >= 0) reticle(room.enemies[room.target], now);
         for (Note n : room.notes) if (n.life > 0) note(n);
-        hud(room, now);
+        if (room.stage == DemoRoom.Stage.PLAY) hud(room, now); else title(room, now);
     }
 
     // ---- the view ----
@@ -63,7 +64,7 @@ public final class DemoLines {
             eyeX += DemoRoom.sin(room.shake * 71) * room.shake * 2.2f;
             eyeY += DemoRoom.sin(room.shake * 97) * room.shake * 2.2f;
         }
-        float dx = room.x - eyeX, dy = 13 - eyeY, dz = room.z - eyeZ;
+        float dx = room.lookX - eyeX, dy = room.lookY - eyeY, dz = room.lookZ - eyeZ;
         float d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
         frontX = dx / d;
         frontY = dy / d;
@@ -144,14 +145,16 @@ public final class DemoLines {
             float glow = room.gates[side];
             for (int i = -5; i <= 5; i++) {
                 ink(0.20f, 0.42f, 0.72f, 0.34f);
-                boolean doorway = i == 0;
-                if (!doorway) wall(side, i * step, 0, i * step, 96);
+                // Behind the screen there is no pattern, only the wall's ends.
+                boolean behind = side == 0 && Math.abs(i * step) < DemoRoom.SCREEN_WIDE;
+                if (i != 0 && !behind) wall(side, i * step, 0, i * step, 96);
                 if (i == 5) continue;
                 ink(0.20f, 0.42f, 0.72f, 0.6f);
                 wall(side, i * step, 96, (i + 1) * step, 96);
                 ink(0.20f, 0.42f, 0.72f, 0.26f);
-                if (i != -1 && i != 0) wall(side, i * step, 48, (i + 1) * step, 48);
+                if (i != -1 && i != 0 && !behind && !(side == 0 && i == -2)) wall(side, i * step, 48, (i + 1) * step, 48);
             }
+            if (side == 0) continue; // the screen's
             // The doorway they come through.
             ink(0.55f + 0.4f * glow, 0.35f, 0.95f, 0.45f + 0.55f * glow);
             for (int k = 0; k <= (glow > 0 ? 2 : 0); k++) {
@@ -624,7 +627,7 @@ public final class DemoLines {
         }
         if (m.waveShown > 0 && m.act != Act.DEAD) {
             ink(0.85f, 0.75f, 1, Math.min(1, m.waveShown));
-            text(m.wave == 1 ? "HERE THEY COME" : "WAVE " + m.wave, 0, 0.42f, 0.10f, 0.5f);
+            text(m.wave == 1 ? "HERE THEY COME" : "WAVE " + m.wave, 0, -0.55f, 0.10f, 0.5f);
         }
         if (m.act == Act.DEAD) {
             float shown = Math.min(1, m.deadTime);
@@ -642,14 +645,119 @@ public final class DemoLines {
             text("A ATTACK   B LOCK ON   RB BLOCK   LB+A MAGIC   Y ITEM", 0, -0.74f, 0.038f, 0.5f);
             text("HOLD A TO CHARGE   STICK BACK + A TO FLIP AWAY", 0, -0.81f, 0.038f, 0.5f);
         }
-        if (setup >= 0) {
-            float y = -0.93f, width = 1.0f;
-            ink(0.35f, 0.75f, 0.8f, 0.5f);
-            box(-width / 2, y - 0.012f, width / 2, y + 0.012f);
-            ink(0.45f, 1, 0.95f, 1);
-            put(-width / 2, y, 1, -width / 2 + width * Math.min(1, setup), y, 1);
-            if (setupDone && (int) (now * 2) % 2 == 0) ink(1, 0.9f, 0.45f, 1); else ink(0.6f, 0.85f, 0.9f, 0.9f);
-            text(setupText, 0, y + 0.03f, 0.034f, 0.5f);
+        if (setupDone && (int) (now * 1.5f) % 3 != 2) {
+            ink(1, 0.9f, 0.45f, 1);
+            text(setupText, 0, -0.92f, 0.05f, 0.5f);
+        } else if (setup >= 0 && !setupDone) {
+            ink(0.5f, 0.75f, 0.8f, 0.6f);
+            text(percent(), 0.95f, -0.95f, 0.034f, 1);
+        }
+    }
+
+    private int percentSaid = -1;
+    private String percentText = "";
+
+    private String percent() {
+        int n = Math.round(setup * 100);
+        if (n != percentSaid) {
+            percentSaid = n;
+            percentText = n + "%";
+        }
+        return percentText;
+    }
+
+    // ---- the screen on the wall: the setup's log and how far it is, or the best score when there is no setup ----
+
+    /** The setup's last lines: line number n is at n modulo LOG. */
+    public static final int LOG = 32;
+    public final String[] log = new String[LOG];
+    public int logged;
+    private static final int SHOWN = 11;
+    private float typed; // letters of the newest line, as they appear
+    private int typing = -1;
+
+    private void screen(DemoRoom room, float now) {
+        float w = DemoRoom.SCREEN_WIDE, h = DemoRoom.SCREEN_HIGH, y = DemoRoom.SCREEN_Y;
+        for (int i = 0; i < 2; i++) {
+            ink(0.35f, 0.95f, 0.85f, i == 0 ? 0.9f : 0.35f);
+            float in = i * 1.6f;
+            panel(-w + in, -h + in, w - in, -h + in);
+            panel(w - in, -h + in, w - in, h - in);
+            panel(w - in, h - in, -w + in, h - in);
+            panel(-w + in, h - in, -w + in, -h + in);
+        }
+        if (setup < 0) {
+            ink(1, 0.85f, 0.4f, 0.95f);
+            wallText("BEST", 0, 16, 11, 0.5f, 99);
+            wallText(number(room.best), 0, -12, 22, 0.5f, 99);
+            ink(0.45f, 0.9f, 0.85f, 0.8f);
+            wallText("CAN YOU BEAT IT?", 0, -32, 6, 0.5f, 99);
+            return;
+        }
+        ink(0.55f, 1, 0.9f, 1);
+        wallText(setupDone ? "READY" : "SETTING UP", -w + 7, h - 14, 7, 0, 99);
+        wallText(percent(), w - 7, h - 14, 7, 1, 99);
+        // The bar, in blocks.
+        float left = -w + 7, right = w - 7, top = h - 19, low = h - 26;
+        ink(0.35f, 0.75f, 0.75f, 0.8f);
+        panel(left, top, right, top);
+        panel(right, top, right, low);
+        panel(right, low, left, low);
+        panel(left, low, left, top);
+        int blocks = 48;
+        float full = Math.min(1, setup) * blocks, each = (right - left - 2) / blocks;
+        for (int i = 0; i < blocks; i++) {
+            float bright = Math.min(1, full - i);
+            if (bright <= 0) break;
+            if (i == (int) full) bright *= 0.6f + 0.4f * DemoRoom.sin(now * 6);
+            ink(0.45f, 1, 0.8f, bright);
+            float x = left + 1 + i * each;
+            for (int k = 0; k < 3; k++) panel(x + each * (0.2f + 0.3f * k), low + 1, x + each * (0.2f + 0.3f * k), top - 1);
+        }
+        if (typing != logged) {
+            typing = logged;
+            typed = 0;
+        }
+        typed += 3;
+        for (int i = 0; i < SHOWN && i < logged && i < LOG; i++) {
+            String line = log[(logged - 1 - i) % LOG];
+            if (line == null) continue;
+            boolean step = line.startsWith(">");
+            float strong = 1 - i * 0.06f;
+            if (step) ink(1, 0.88f, 0.45f, strong); else ink(0.35f, 0.95f, 0.65f, strong * 0.9f);
+            wallText(line, -w + 7, -h + 6 + i * 5, 3.1f, 0, i == 0 ? (int) typed : 99);
+        }
+    }
+
+    private void panel(float x1, float y1, float x2, float y2) {
+        float z = DemoRoom.HALF - 1;
+        line(x1, y1 + DemoRoom.SCREEN_Y, z, x2, y2 + DemoRoom.SCREEN_Y, z);
+    }
+
+    private void wallText(String words, float x, float y, float high, float from, int most) {
+        float unit = high / 6;
+        int count = Math.min(words.length(), Math.min(most, 52));
+        float pen = x - words.length() * 5.6f * unit * from;
+        for (int i = 0; i < count; i++) {
+            char c = Character.toUpperCase(words.charAt(i));
+            String s = c < 128 ? STROKES[c] : null;
+            for (int k = 0; s != null && k + 3 < s.length(); k += 4) {
+                panel(pen + (s.charAt(k) - '0') * unit, y + (s.charAt(k + 1) - '0') * unit, pen + (s.charAt(k + 2) - '0') * unit, y + (s.charAt(k + 3) - '0') * unit);
+            }
+            pen += 5.6f * unit;
+        }
+    }
+
+    private void title(DemoRoom room, float now) {
+        if (room.stage != DemoRoom.Stage.TITLE) return;
+        float shown = Math.min(1, room.stageTime * 1.5f);
+        ink(1, 0.85f, 0.4f, shown);
+        text("THE WAITING ROOM", 0.34f, -0.58f, 0.115f, 0.5f);
+        ink(0.8f, 0.9f, 1, shown * 0.8f);
+        text("KEEP THEM OFF MONICA WHILE YOUR GAME IS MADE", 0.34f, -0.67f, 0.034f, 0.5f);
+        if ((int) (now * 2) % 3 != 2) {
+            ink(1, 1, 1, shown);
+            text("PRESS A TO START", 0.34f, -0.83f, 0.07f, 0.5f);
         }
     }
 
@@ -699,7 +807,7 @@ public final class DemoLines {
             "W0610102323303046", "X00460640", "Y062346232320", "Z064646000040", "000060646464040000046", "1152626201030",
             "206464643430303000040", "30646464040001343", "4060303434640", "546060603034343404000", "646060600004040434303", "706464610",
             "800060646464040000343", "943030306064646404000", ":21222425", ".2021", "-1333", "+13332224", "/0046", "x00440440",
-            "!20212326", "%004606054140", "'2426", "(361414121230", ")163434323210"
+            "!20212326", "%004606054140", "'2426", "_0040", ">05333301", ",2110", "=12323444", "#103630460242044", "(361414121230", ")163434323210"
         };
         for (String each : all) STROKES[each.charAt(0)] = each.substring(1);
     }

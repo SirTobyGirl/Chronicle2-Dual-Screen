@@ -32,6 +32,20 @@ public final class ChronicleTwoSetupService extends Service {
     static volatile String text = "";
     static volatile float fraction;
 
+    /** What it does, line by line, for the wall of the install demo: the newest is line logged - 1, and the last of them are kept. */
+    static final int LOG = 64;
+    private static final String[] LOG_LINES = new String[LOG];
+    static volatile int logged;
+
+    static synchronized String line(int number) {
+        return LOG_LINES[number % LOG];
+    }
+
+    private static synchronized void log(String line) {
+        LOG_LINES[logged % LOG] = line;
+        logged++;
+    }
+
     private static final String TAG = "ChronicleTwo";
     private static final String CHANNEL = "setup";
     private static final int PROGRESS = 1;
@@ -63,6 +77,9 @@ public final class ChronicleTwoSetupService extends Service {
 
     static void begin(Context context, Intent service) {
         state = State.RUNNING;
+        logged = 0;
+        log("> CHRONICLETWO FIRST SETUP");
+        log("> YOUR DISC STAYS ON THIS THOR");
         text = "Starting";
         fraction = 0;
         seen(context);
@@ -191,17 +208,23 @@ public final class ChronicleTwoSetupService extends Service {
 
             long start = System.currentTimeMillis();
             String lastStage = "";
+            String newest = "";
             // Test aid: --ei chronicle.import_jobs N (0 = the default, one worker).
             ChronicleTwoSetupActivity.nativeExtractBegin(copy.getAbsolutePath(), new File(runDir(), "data").getAbsolutePath(), jobs);
             while (true) {
-                Thread.sleep(500);
-                String[] answer = ChronicleTwoSetupActivity.nativeExtractPoll().split("\t", 3);
+                Thread.sleep(250);
+                String[] answer = ChronicleTwoSetupActivity.nativeExtractPoll().split("\t", 5);
                 if (answer[0].equals("running")) {
                     float fraction = answer.length > 1 ? Float.parseFloat(answer[1]) : 0;
                     String stage = answer.length > 2 ? answer[2] : "";
                     if (!stage.equals(lastStage)) {
                         Log.i(TAG, "setup: stage " + stage + " at " + (System.currentTimeMillis() - start) / 1000 + " s");
                         lastStage = stage;
+                        log("> " + stage.replace("…", ""));
+                    }
+                    if (answer.length > 4 && !answer[4].isEmpty() && !answer[4].equals(newest)) {
+                        newest = answer[4];
+                        log(answer[3] + "  " + newest);
                     }
                     long seconds = (System.currentTimeMillis() - start) / 1000;
                     show("Converting: " + stage + "  (" + Math.round(fraction * 100) + "%, "
@@ -219,6 +242,7 @@ public final class ChronicleTwoSetupService extends Service {
             if (image != null) copy.delete(); // now: the game's start ends this process (ChronicleTwoRestart.java)
             deleteTree(scratch);
             note("done");
+            log("> DONE. YOUR GAME IS READY");
             Log.i(TAG, "setup: game data ready after " + (System.currentTimeMillis() - start) / 1000 + " s");
             finish(State.DONE, "Dark Chronicle is ready", "Tap to play.");
         } catch (Exception e) {
@@ -242,9 +266,15 @@ public final class ChronicleTwoSetupService extends Service {
             final String[] failure = new String[1];
             Thread worker = new Thread(() -> failure[0] = ChronicleTwoSetupActivity.nativeCopyImage(source.getFd(), copy.getAbsolutePath()));
             worker.start();
+            log("> COPYING THE DISC IMAGE");
+            long told = 0;
             while (worker.isAlive()) {
                 worker.join(500);
                 long done = ChronicleTwoSetupActivity.nativeCopied();
+                if (done - told > 150_000_000) {
+                    told = done;
+                    log(String.format(java.util.Locale.ROOT, "COPIED %.2f OF %.2f GB", done / 1e9, size / 1e9));
+                }
                 show(String.format("Reading the disc image: %.1f of %.1f GB", done / 1e9, size / 1e9),
                         size > 0 ? (float) done / size : 0);
             }

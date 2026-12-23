@@ -68,6 +68,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
             buildScreen();
             watching = true;
             watch();
+            demo();
             return;
         }
         if (!nativeDataMissing(dataRoot().getAbsolutePath())) {
@@ -276,15 +277,10 @@ public final class ChronicleTwoSetupActivity extends Activity {
         choose = new Button(this);
         choose.setText("Choose disc image");
         choose.setTextSize(20);
-        choose.setOnClickListener(v -> pick());
+        choose.setOnClickListener(v -> {
+            if (ChronicleTwoSetupService.state == ChronicleTwoSetupService.State.RUNNING) demo(); else pick();
+        });
         layout.addView(choose, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        Button demo = new Button(this);
-        demo.setText("Play while you wait");
-        demo.setTextSize(20);
-        demo.setOnClickListener(v -> startActivity(new Intent(this, org.themoonpeople.chronicletwo.demo.ChronicleTwoDemoActivity.class)));
-        layout.addView(demo, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -358,7 +354,22 @@ public final class ChronicleTwoSetupActivity extends Activity {
         // So that a player who does something else meanwhile sees how far it is, and that it is done. It goes on without, too.
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 0);
+        } else {
+            demo();
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (ChronicleTwoSetupService.state == ChronicleTwoSetupService.State.RUNNING) demo(); // whatever the answer
+    }
+
+    /** Something to play until it is done (docs/INSTALL_DEMO.md); START there comes back here. */
+    private void demo() {
+        startActivity(new Intent(this, org.themoonpeople.chronicletwo.demo.ChronicleTwoDemoActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        overridePendingTransition(0, 0);
     }
 
     // ---- the import, as ChronicleTwoSetupService tells it ----
@@ -372,7 +383,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
         switch (ChronicleTwoSetupService.state) {
             case RUNNING:
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                choose.setEnabled(false);
+                choose.setText("Back to the waiting room");
                 progress.setVisibility(View.VISIBLE);
                 status.setTextColor(0xffaaaaaa);
                 status.setText(ChronicleTwoSetupService.text);

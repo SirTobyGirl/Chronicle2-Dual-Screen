@@ -118,7 +118,13 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
         tapped = kind;
     }
 
-    synchronized void setup(float part, String text, boolean done) {
+    private boolean opened;
+
+    synchronized void setup(float part, String text, boolean done, int logged, java.util.function.IntFunction<String> line) {
+        for (int i = Math.max(lines.logged, logged - DemoLines.LOG); i < logged; i++) lines.log[i % DemoLines.LOG] = line.apply(i);
+        lines.logged = logged;
+        if (!opened) room.open(part >= 0 && !done);
+        opened = true;
         lines.setup = part;
         lines.setupText = text;
         lines.setupDone = done;

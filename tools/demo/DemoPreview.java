@@ -25,6 +25,7 @@ public final class DemoPreview {
                 DemoLines lines = new DemoLines();
                 for (int run = 0; run < runs; run++) {
                     DemoRoom room = new DemoRoom(run);
+                    start(room);
                     Bot bot = new Bot(skill, run);
                     int ticks = 0;
                     while (room.act != Act.DEAD && ticks++ < 60 * 900) {
@@ -46,18 +47,35 @@ public final class DemoPreview {
         out.mkdirs();
         DemoRoom room = new DemoRoom(5);
         room.best = 12400;
+        room.open(true);
+        DemoRoom.Input none = new DemoRoom.Input();
         Bot bot = new Bot(0.8f, 1);
         DemoLines lines = new DemoLines();
         lines.setup = 0.43f;
-        lines.setupText = "SETTING UP: 43%";
+        String[] names = {"DUNGEON/ARTICLES/EFF01.CHR/C01TAME.CHR", "MAP/M06B/TEXTURE_012.PNG", "SND2/BGM_04.SOUND/BANK.JSON", "MAINCHR/C02_BASE.CHR/C02_BASE.MOT"};
         int next = 2;
         for (int tick = 1; next < args.length; tick++) {
-            room.tick(bot.think(room));
+            if (tick % 20 == 0) {
+                lines.log[lines.logged % DemoLines.LOG] = tick % 240 == 0 ? "> CONVERTING ASSETS IN PARALLEL" : (14000 + tick * 3) + "  " + names[tick / 20 % names.length];
+                lines.logged++;
+            }
+            none.attack = room.stage == DemoRoom.Stage.TITLE && room.stageTime > 3;
+            room.tick(room.stage == DemoRoom.Stage.PLAY ? bot.think(room) : none);
             lines.build(room, 16f / 9, tick / 60f); // every tick: the blade's trail needs it
             if (tick < Float.parseFloat(args[next]) * 60) continue;
             ImageIO.write(draw(lines, 1920, 1080), "png", new File(out, "demo-" + args[next] + ".png"));
             System.out.println(args[next] + ": " + room.act + " " + room.combo + " score " + room.score + " lines " + lines.lines);
             next++;
+        }
+    }
+
+    /** Past the start screen. */
+    private static void start(DemoRoom room) {
+        DemoRoom.Input in = new DemoRoom.Input();
+        room.open(false);
+        while (room.stage != DemoRoom.Stage.PLAY) {
+            in.attack = true;
+            room.tick(in);
         }
     }
 

@@ -87,6 +87,73 @@ public final class DemoRoom {
     // ---- the camera: a point it looks at and where from ----
 
     public float camYaw, camPitch = 0.30f, camDistance = 125, camX, camY, camZ;
+    public float lookX, lookY, lookZ;
+
+    // ---- before the fight: the setup's screen, which turns out to hang on the room's wall, then Monica and the start screen ----
+
+    public enum Stage { SCREEN, PULL, TITLE, PLAY }
+
+    public Stage stage = Stage.TITLE;
+    public float stageTime;
+    /** The screen on the north wall, 16 by 9: from its middle to its sides, and its middle's height. */
+    public static final float SCREEN_WIDE = 80, SCREEN_HIGH = 45, SCREEN_Y = 48;
+    private static final float SCREEN_LEAST = 7, PULL_TIME = 5.5f, BLEND_TIME = 1.4f;
+    private static final float TITLE_YAW = 2.25f;
+    private static final float[] AT_SCREEN = {0, SCREEN_Y, HALF - 122, 0, SCREEN_Y, HALF}; // where from, and at what
+    private static final float[] AT_TITLE = {30, 11, -45, 14.5f, 14, 2.5f};
+    private float blend; // from the start screen's view into the fight's
+
+    /** As the setup begins: its screen first. Without a setup the start screen is there at once. */
+    public void open(boolean setup) {
+        restart();
+        yaw = TITLE_YAW;
+        unhurt = 0; // she blinks while it lasts
+        stage = setup ? Stage.SCREEN : Stage.TITLE;
+        stageTime = 0;
+        look(setup ? 0 : 1);
+    }
+
+    private void look(float t) {
+        t = t * t * t * (t * (t * 6 - 15) + 10); // starts and ends at rest
+        camX = AT_SCREEN[0] + (AT_TITLE[0] - AT_SCREEN[0]) * t;
+        camY = AT_SCREEN[1] + (AT_TITLE[1] - AT_SCREEN[1]) * t;
+        camZ = AT_SCREEN[2] + (AT_TITLE[2] - AT_SCREEN[2]) * t;
+        lookX = AT_SCREEN[3] + (AT_TITLE[3] - AT_SCREEN[3]) * t;
+        lookY = AT_SCREEN[4] + (AT_TITLE[4] - AT_SCREEN[4]) * t;
+        lookZ = AT_SCREEN[5] + (AT_TITLE[5] - AT_SCREEN[5]) * t;
+    }
+
+    private void before(Input in) {
+        stageTime += STEP;
+        switch (stage) {
+            case SCREEN:
+                look(0);
+                if (stageTime > SCREEN_LEAST || (in.attack && stageTime > 1)) next(Stage.PULL);
+                break;
+            case PULL:
+                look(Math.min(1, stageTime / PULL_TIME));
+                if (stageTime > PULL_TIME || (in.attack && stageTime > 0.5f)) next(Stage.TITLE);
+                break;
+            default:
+                look(1);
+                camX += 1.6f * sin(stageTime * 0.5f); // never quite still
+                if (in.attack && stageTime > 0.3f) {
+                    restart();
+                    yaw = TITLE_YAW;
+                    next(Stage.PLAY);
+                    blend = 1;
+                    hear(WAVE);
+                }
+                break;
+        }
+        queued = false;
+        in.clearPresses();
+    }
+
+    private void next(Stage stage) {
+        this.stage = stage;
+        stageTime = 0;
+    }
 
     // ---- the others ----
 
@@ -130,7 +197,7 @@ public final class DemoRoom {
     public final Spark[] sparks = new Spark[SPARKS];
     public final Note[] notes = new Note[NOTES];
     public final Drop[] drops = new Drop[DROPS];
-    public final float[] gates = new float[4]; // how bright each doorway is: north, east, south, west
+    public final float[] gates = new float[4]; // how bright each doorway is: east, south and west; the north wall has the screen
 
     // ---- the score and the pace ----
 
@@ -187,6 +254,10 @@ public final class DemoRoom {
     // ---- one tick ----
 
     public void tick(Input in) {
+        if (stage != Stage.PLAY) {
+            before(in);
+            return;
+        }
         clock += act == Act.DEAD ? 0 : STEP;
         unhurt = Math.max(0, unhurt - STEP);
         shake = Math.max(0, shake - STEP * 3);
@@ -239,13 +310,13 @@ public final class DemoRoom {
         spawn = Math.max(0.45f, 2.0f - clock * 0.011f);
         for (Enemy e : enemies) {
             if (e.alive) continue;
-            int gate = random.nextInt(4);
+            int gate = 1 + random.nextInt(3);
             float along = (random.nextFloat() - 0.5f) * 40;
             e.alive = true;
             e.mood = Mood.IN;
             e.time = 0;
             e.x = gate == 1 ? HALF : gate == 3 ? -HALF : along;
-            e.z = gate == 0 ? HALF : gate == 2 ? -HALF : along;
+            e.z = gate == 2 ? -HALF : along;
             e.y = 9;
             e.yaw = angle(-e.x, -e.z);
             e.hp = 26 + clock * 0.12f;
@@ -694,6 +765,19 @@ public final class DemoRoom {
             camX = x + (camX - x) * t;
             camZ = z + (camZ - z) * t;
             camY += (1 - t) * 40;
+        }
+        lookX = x;
+        lookY = 13;
+        lookZ = z;
+        if (blend > 0) {
+            blend = Math.max(0, blend - STEP / BLEND_TIME);
+            float old = blend * blend * (3 - 2 * blend), now = 1 - old;
+            camX = camX * now + AT_TITLE[0] * old;
+            camY = camY * now + AT_TITLE[1] * old;
+            camZ = camZ * now + AT_TITLE[2] * old;
+            lookX = lookX * now + AT_TITLE[3] * old;
+            lookY = lookY * now + AT_TITLE[4] * old;
+            lookZ = lookZ * now + AT_TITLE[5] * old;
         }
     }
 

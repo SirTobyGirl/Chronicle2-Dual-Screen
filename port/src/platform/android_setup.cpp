@@ -233,7 +233,7 @@ extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleT
     });
 }
 
-// "running\t<fraction>\t<stage>", "done", or "failed\t<message>".
+// "running\t<fraction>\t<stage>\t<files made>\t<the newest's name>", "done", or "failed\t<message>".
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeExtractPoll(JNIEnv *env, jclass) {
     std::scoped_lock lock(g_lock);
@@ -241,7 +241,8 @@ Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeExtractPoll(
     if (g_worker.valid()) {
         if (g_worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             const auto status = kazarov::extract_status();
-            answer = std::format("running\t{}\t{}", std::clamp(status.fraction, 0.0f, 1.0f), std::string(status.stage));
+            answer = std::format("running\t{}\t{}\t{}", std::clamp(status.fraction, 0.0f, 1.0f), std::string(status.stage),
+                                 std::string(kazarov::extract_newest()));
             return env->NewStringUTF(answer.c_str());
         }
         g_failure = g_worker.get();

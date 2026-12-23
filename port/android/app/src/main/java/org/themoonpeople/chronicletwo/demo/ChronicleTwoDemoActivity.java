@@ -24,6 +24,8 @@ public final class ChronicleTwoDemoActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         game = new DemoView(this);
         setContentView(game);
+        // Before the first picture, so that it is the right one.
+        ChronicleTwoSetupStatus.read((part, text, done) -> game.setup(part, text, done, ChronicleTwoSetupStatus.logged(), ChronicleTwoSetupStatus::line));
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         fullscreen();
     }
@@ -37,9 +39,13 @@ public final class ChronicleTwoDemoActivity extends Activity {
     private final Runnable look = new Runnable() {
         @Override
         public void run() {
-            ChronicleTwoSetupStatus.read((part, text, done) -> game.setup(part, text, done));
+            if (ChronicleTwoSetupStatus.failed()) { // the setup screen says why, and lets the player choose again
+                finish();
+                return;
+            }
+            ChronicleTwoSetupStatus.read((part, text, done) -> game.setup(part, text, done, ChronicleTwoSetupStatus.logged(), ChronicleTwoSetupStatus::line));
             if (lower != null) lower.refresh();
-            ticks.postDelayed(this, 200);
+            ticks.postDelayed(this, 100);
         }
     };
 

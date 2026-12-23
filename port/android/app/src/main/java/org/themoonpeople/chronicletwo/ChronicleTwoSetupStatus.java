@@ -7,6 +7,19 @@ public final class ChronicleTwoSetupStatus {
         void status(float part, String text, boolean done);
     }
 
+    /** The setup's own log: how many lines there have been, and one of the last ones. */
+    public static int logged() {
+        return ChronicleTwoSetupService.logged;
+    }
+
+    public static String line(int number) {
+        return ChronicleTwoSetupService.line(number);
+    }
+
+    public static boolean failed() {
+        return ChronicleTwoSetupService.state == ChronicleTwoSetupService.State.FAILED;
+    }
+
     private ChronicleTwoSetupStatus() {
     }
 
