@@ -1,0 +1,2 @@
+Bombs and other throwable items can be thrown from the three item buttons.
+The missable photo list leaves out photos you have already taken.

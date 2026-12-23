@@ -229,6 +229,9 @@ struct IdeaList {
 
 IdeaList ReadIdeas();
 
+// Whether an idea or scoop has been photographed: in the idea book, among the carried photos, or marked in the scoop memo.
+bool HasPhoto(int photo_no);
+
 // The hour (0 to 24) the current map is lit for, or -1 when there is none.
 float MapHour();
 

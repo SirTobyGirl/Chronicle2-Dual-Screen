@@ -622,6 +622,7 @@ WeaponRef   g_d_weapon;
 int         g_d_bag = -1;
 Place       g_d_place;
 int         g_d_item_no = 0;
+int         g_d_spectrum_of = 0;        // the item it was Spectrumized from, when it was
 int         g_d_left = 0, g_d_cost = 0; // synthesis points the weapon has and the sphere uses
 int         g_d_total = 0;              // how many of the item are in the stack (throwing away)
 std::string g_d_name, g_d_name2;
@@ -757,6 +758,7 @@ void MenuTap(int row) {
         case ItemCommand::Spectrumize:
             g_d_bag = g_menu_place.index;
             g_d_item_no = g_menu_item_no;
+            g_d_spectrum_of = g_menu_spectrum_of;
             g_d_name = g_menu_name;
             g_d_limit = command.arg;
             g_d_count = 1;
@@ -765,6 +767,7 @@ void MenuTap(int row) {
         case ItemCommand::Discard:
             g_d_place = g_menu_place;
             g_d_item_no = g_menu_item_no;
+            g_d_spectrum_of = g_menu_spectrum_of;
             g_d_name = g_menu_name;
             g_d_total = g_menu_count;
             g_dialog = Dialog::Discard;
@@ -928,6 +931,7 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                     g_d_name = card.name;
                     g_d_name2 = card.builds[g_w_build].name;
                     g_d_item_no = card.builds[g_w_build].item_no;
+                    g_d_spectrum_of = 0;
                     g_dialog = Dialog::BuildUp;
                 }
                 break;
@@ -939,6 +943,7 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                         g_d_weapon = g_ws.weapons[weapon].ref;
                         g_d_bag = g_ws.spheres[g_w_src].bag;
                         g_d_item_no = g_ws.spheres[g_w_src].item_no;
+                        g_d_spectrum_of = g_ws.spheres[g_w_src].spectrum_of;
                         g_d_name = g_ws.spheres[g_w_src].name;
                         g_d_name2 = g_ws.weapons[weapon].name;
                         g_d_left = g_ws.weapons[weapon].points_left;
@@ -954,6 +959,7 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                     if (card.allowed) {
                         g_d_bag = card.bag;
                         g_d_item_no = card.item_no;
+                        g_d_spectrum_of = 0;
                         g_d_name = card.name;
                         g_d_limit = card.limit;
                         g_d_count = 1;
@@ -3203,7 +3209,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "OK", true);
     } else if (g_dialog == Dialog::Fuse) {
         Text("SYNTHESIZE?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 100, 3);
         std::snprintf(line, sizeof line, "INTO %.34s", g_d_name2.c_str());
@@ -3228,7 +3234,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "SYNTHESIZE", live);
     } else if (g_dialog == Dialog::BuildUp) {
         Text("BUILD UP?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 100, 3);
         std::snprintf(line, sizeof line, "BECOMES %.30s", g_d_name2.c_str());
@@ -3238,7 +3244,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "BUILD UP", live);
     } else if (g_dialog == Dialog::Discard) {
         Text("THROW AWAY?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 110, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 110, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 116, 3);
         std::snprintf(line, sizeof line, "ALL %d WILL BE LOST", g_d_total);
@@ -3247,7 +3253,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "THROW AWAY", live);
     } else {
         Text("SPECTRUMIZE?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 100, 3);
         Text("BECOMES A SYNTHSPHERE AT THE TOP OF THE LIST", tx + 90, kDialog.y + 140, 2);
@@ -3388,7 +3394,8 @@ std::string IdeaHint(const Idea &idea, const IdeaList &list) {
     return text;
 }
 
-// Photos worth a warning where the player stands: every scoop of the dungeon or area, and the ideas that can be lost for good.
+// Photos worth a warning where the player stands and not taken yet: every scoop of the dungeon or area, and the ideas that can be
+// lost for good.
 // The dungeons in the order the game numbers them; towns are matched by their map file's name, where it is known.
 const char *AlertArea(const Snapshot &now) {
     static const char *const kDungeon[7] = {"Underground Channel", "Rainbow Butterfly Wood", "Starlight Canyon", "Ocean's Roar Cave",
@@ -3410,7 +3417,7 @@ std::vector<const AlertRow *> AlertsHere(const Snapshot &now) {
         return found;
     }
     for (const AlertRow &row : AlertRows()) {
-        if (std::string(row.area).rfind(area, 0) == 0) {
+        if (std::string(row.area).rfind(area, 0) == 0 && !HasPhoto(row.photo_no)) {
             found.push_back(&row);
         }
     }
@@ -3466,6 +3473,10 @@ void DrawAlertBanner(const Snapshot &now) {
 void DrawAlertPopup() {
     const Snapshot now = ReadSnapshot();
     const auto     alerts = AlertsHere(now);
+    if (alerts.empty()) {
+        g_idea_popup = -1; // the last one was taken, or the player went elsewhere
+        return;
+    }
     Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
     const Box box{70, 90, 1100, 780};
     Rect(box, 0x1C, 0x10, 0x08);

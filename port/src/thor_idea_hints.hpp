@@ -25,6 +25,7 @@ const std::span<const NpcRow> NpcRows();
 
 // A photo worth a warning: a scoop (a photo of an enemy or moment) or an idea that can be lost for good.
 struct AlertRow {
+    int         photo_no; // the game's number for it (neta_id)
     const char *name;
     const char *area;
     bool        scoop;

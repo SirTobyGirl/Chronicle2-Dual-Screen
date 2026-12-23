@@ -565,8 +565,9 @@ the list marks missable (50 rows). A banner at the foot of the page counts the m
 a card with each one's trigger text. Dungeons are matched by number (0 to 6 = Underground Channel, Rainbow Butterfly Wood,
 Starlight Canyon, Ocean's Roar Cave, Mount Gundor, Moon Flower Palace, Zelmite Mines; number 1 confirmed on the Thor), Palm
 Brinks by its map name (`m01`); other towns are not matched yet. In Starlight Canyon the banner also says the time of day
-(`CMap::GetNowTime`) for the sun and moon photos. It does not know which scoops are already in the book (scoop names are not
-tied to scoop ids in the data read so far), so the banner shows even when they are all taken.
+(`CMap::GetNowTime`) for the sun and moon photos. Each row has the game's
+own photo number (`neta_id`, from `neta2.lst`; `PHOTO_NO` in the generator), and `thor::HasPhoto` leaves out what is in the idea
+book, among the carried photos or marked obtained in the scoop memo.
 
 ## Dungeon floors on the textured 3D map, bigger medal strip
 - The medal strip is a row of its own under the floor title (three 390x84 cells, size-4 text); the map view starts below it
@@ -1016,3 +1017,12 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   (`ChronicleTwoLights.java`). Rings switched off are never touched; unreadable settings leave the lights alone.
 - **On the Thor (2026-12-23):** the app reads those settings and writes the rings; a dungeon with Max gave blue on both, and leaving gave the player's colours back
   (by the log and the marker, not by eye). **To check by eye:** the colours and fades at low brightness, the warnings, and whether AYN's software writes over them.
+
+## Player reports of 2026-12-23: throwing, taken photos, orb icons (built, not run on the Thor yet)
+- **Throwables in the three active slots did nothing** (and food that can be thrown, such as the Poisonous Apple, went to the character instead).
+  `GetUsedItemAfterEffect` is true for every item with a record, so it never told them apart. A tap on a slot whose item has `ITEM_ACTION_THROW`
+  now chooses that slot (`DngStatus.active_item`) and sets `PAD_BTN_ACTION_SQUARE` for the tick: `ProcessTick` runs before `DngStep`, whose action script
+  then throws as for the real button (`UsedItemAction`, `ThrowItemObject`). Max and Monica only, not the Ridepod or the monster.
+- The bag menu's USE is offered only for what can be drunk, eaten or applied.
+- **Missable photos** already taken are no longer listed (see above).
+- **Spectrumized spheres** showed as a bag in the SYNTHESIZE? and THROW AWAY? dialogs: `g_d_spectrum_of` carries the source item to the icon.
