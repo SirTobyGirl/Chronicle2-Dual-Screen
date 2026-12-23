@@ -132,7 +132,8 @@ void Visitor::Hear(const Move &move, double now) {
 
 void Visitor::Unload() {
     fishing_ = 0;
-    rod_ = nullptr;
+    rod_ = dynamite_ = nullptr;
+    thrown_ = false;
     DropSounds();
     loaded_ = false;
     shown_ = false;
@@ -323,6 +324,17 @@ bool Visitor::LoadFlotsam() {
     body.texture_block = block;
     body.move_type = ACTION_MOVE_HUMAN;
     body.chara_type = ACTION_CHARA_MAX;
+    char stick[] = "item/dynamite.gltf";
+    if (battle_ && LoadFile2(stick, space, nullptr, LOAD_FILE_READ) != 0) {
+        part_[1] = std::make_unique<CActionChara>();
+        part_[1]->Initialize(nullptr);
+        part_[1]->LoadPackNoLine(reinterpret_cast<u_int *>(space.data()), info, stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
+        if (part_[1]->GetFrame() != nullptr) {
+            dynamite_ = part_[1].get();
+        } else {
+            part_[1].reset();
+        }
+    }
     return true;
 }
 
@@ -536,6 +548,17 @@ bool Visitor::Animate(CScene *scene, const float position[4], float turn, const 
     return true;
 }
 
+void Visitor::Throw(const float *at, float spin) {
+    thrown_ = at != nullptr && dynamite_ != nullptr && Live();
+    if (thrown_) {
+        float place[4] = {at[0], at[1], at[2], 1.0f};
+        float rotation[4] = {spin, part_[0]->rotation[1], 0.0f, 0.0f};
+        dynamite_->SetPosition(place);
+        dynamite_->SetRotation(rotation);
+        dynamite_->Step();
+    }
+}
+
 float Visitor::Away(const float from[4]) const {
     float away = 0.0f;
     for (int i = 0; i < 3; i++) {
@@ -641,6 +664,9 @@ void Visitor::Draw(CScene *scene, bool lined) {
         }
     }
     body.DrawDirect();
+    if (thrown_) {
+        dynamite_->DrawDirect();
+    }
     for (const auto &[line, width] : widths) {
         line->width = width;
     }

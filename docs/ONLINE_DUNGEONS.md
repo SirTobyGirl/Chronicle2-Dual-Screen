@@ -1,6 +1,6 @@
 # Online in the dungeons: plan (2026-12-23)
 
-The partner and the chests are built (branch `party`), Flotsam is not. It follows docs/ONLINE.md: other people's looks, made-up names and set data only, never typed text, and everything also works, emptier,
+The partner and the chests are built (branch `party`), Flotsam too (branch `pc-online`). It follows docs/ONLINE.md: other people's looks, made-up names and set data only, never typed text, and everything also works, emptier,
 without a connection. Floors are laid out at random for each player, so two players are never on the same floor: these features pass things from
 one player's floor to another's, not live play together.
 
@@ -64,7 +64,6 @@ one player's floor to another's, not live play together.
   the partners' page: who is within 550 units (`online::People`), ADD, REMOVE. In a dungeon Max's card has a PARTNERS button to the same page with CALL and SEND BACK.
 - Energy instead of a fixed 45 seconds: 100, 1.1 a second and 3 a blow, so by the figures about 40 seconds of fighting or 90 of walking along. Full again on the next floor.
   One partner at a time; calling another sends the first away. Kept in memory only, so leaving the dungeon rests them too.
-- Flotsam comes as Max until his dynamite is made.
 - Next: see it on the Thor: memory, frame rate, walls, looks, the page's layout, whether the energy feels right.
 
 ## 3. SirTobyGirl as Flotsam
@@ -73,6 +72,11 @@ one player's floor to another's, not live play together.
 - Called in a dungeon he looks and fights as Flotsam. Energy as for the others, but a throw costs more and does more.
 - Fights with dynamite: Flotsam's motions are already loaded in town (`online_visitor.cpp`), and explosions are damage kind `DAMAGE_KIND_ITEM`. Harms monsters only.
 - The hub gives the look only as it does now (`KEPT`), so nobody else can pose as them. Their ghost is only where they have walked: Palm Brinks so far.
+
+**Built (2026-12-24, `partner.cpp`, `Visitor::Throw`).** From 100 away he lights a stick (`ignite`) and throws it (`item/dynamite.gltf`) at where the monster stands, so one that
+walks off can be missed. It goes off there or at the first wall: the game's own explosion effect with size 0 (no harm of its own) and a `CColPrim` of the partner's kind, 28 wide,
+against monsters only. A throw is 4 of the partner's blows in one (a third more than the player's weapon) and costs 11 energy instead of 3; one every 2.6 s. A full 100 is about seven.
+Seen on the PC, headless: with energy held full, 11 of 12 throws hit and a Himarra of 55 life fell. `partner-test` takes `flotsam`.
 
 ## Order
 

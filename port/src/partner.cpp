@@ -7,6 +7,7 @@
 #include <fstream>
 #include <memory>
 #include <numbers>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -45,6 +46,15 @@ constexpr float kRadius = 13.0f; // of a blow
 constexpr int   kStuck = 45;     // steps without getting on
 // Being there costs a little and every blow more: a hundred is about forty seconds of fighting, or a minute and a half of walking along.
 constexpr float kStay = 1.1f / 30.0f, kBlowCost = 3.0f;
+
+// Flotsam throws dynamite from further off: a throw costs more than a blow, does more, and hurts all that stand round where it goes off.
+constexpr float kThrow = 100.0f; // from here
+constexpr float kFlight = 6.0f;  // of the stick, and its fall
+constexpr float kDrop = 0.35f;
+constexpr float kBlast = 28.0f; // as wide as the explosion looks
+constexpr float kBlastPower = 4.0f, kThrowCost = 11.0f;
+constexpr int   kFuse = 45;      // steps in the air at most
+constexpr int   kThrowRest = 26; // before the next
 
 constexpr const char *kStand = "\x97\xA7\x82\xBF";
 constexpr const char *kReady = "\x83o\x83g\x83\x8B\x97\xA7\x82\xBF";
@@ -93,6 +103,12 @@ constexpr std::array<Blow, 5> kMax = {
       0.30f, 0.40f, 0.95f, 1.2f}}
 };
 
+// His motions, from the scene he is taken from: he has no others.
+constexpr const char *kFlotsamStand = "\x89\xEF\x98\x62\x97\x70\x97\xA7\x82\xBF";
+constexpr const char *kFlotsamReady = "\x8D\x5C\x82\xA6\x32";
+constexpr const char *kFlotsamWalking = "\x94\x9A\x92\x65\x95\xE0\x82\xAB";
+constexpr Blow        kLight = {"\x89\xCE\x95\x74\x82\xAF", 0.75f, 0.9f, 0.95f, kBlastPower};
+
 struct Partner {
     std::unique_ptr<online::Visitor> body;
     float                            position[4] = {};
@@ -104,6 +120,8 @@ struct Partner {
     bool                             struck = false;
     int                              rest = 0; // steps before the next combo
     int                              stuck = 0;
+    int                              fuse = 0; // steps the dynamite in the air has left; 0 without one
+    float                            stick[4] = {}, flight[3] = {};
     MoveCheckInfo                    check{};
 };
 
@@ -175,23 +193,31 @@ int Choose(const CActionChara &player, const float beside[4]) {
     return found;
 }
 
-// A move against the floor and the walls, as CActionChara::RunScript makes the player's. Returns how far it got.
-float Go(CScene *scene, float x, float z) {
+// The floor and the walls round a place.
+int Walls(CScene *scene, const float at[4], CCPoly (&polys)[128]) {
     CMap *map = scene->GetMap(scene->active_map);
     if (map == nullptr) {
-        return 0.0f;
+        return -1;
     }
-    float(&at)[4] = g_partner.position;
     mgVu0FBOX box{};
     for (int i = 0; i < 3; i++) {
         box.max[i] = at[i] + 40.0f;
         box.min[i] = at[i] - 40.0f;
     }
     box.max[3] = box.min[3] = 1.0f;
+    return map->GetColPoly(polys, box, 128);
+}
+
+// A move against the floor and the walls, as CActionChara::RunScript makes the player's. Returns how far it got.
+float Go(CScene *scene, float x, float z) {
+    float(&at)[4] = g_partner.position;
     static CCPoly polys[128];
-    const int     count = map->GetColPoly(polys, box, 128);
-    float         velocity[4] = {x, g_partner.fall, z, 0.0f};
-    float         reached[4] = {at[0], at[1], at[2], 1.0f};
+    const int     count = Walls(scene, at, polys);
+    if (count < 0) {
+        return 0.0f;
+    }
+    float velocity[4] = {x, g_partner.fall, z, 0.0f};
+    float reached[4] = {at[0], at[1], at[2], 1.0f};
     g_partner.check.radius = 7.0f;
     MoveCheck(at, velocity, reached, &g_partner.check, polys, count, 1);
     g_partner.fall = g_partner.check.landed != 0 ? 0.0f : std::max(g_partner.fall - 0.5f, -3.5f);
@@ -232,7 +258,7 @@ DAMAGE_PARAM &Row() {
     return row;
 }
 
-void Strike(float power) {
+void Strike(float x, float y, float z, float radius, float power) {
     CBattleCharaInfo *player = GetBattleCharaInfo();
     CColPrim         *prim = player != nullptr ? ColPrimMan.GetPrim() : nullptr;
     if (prim == nullptr) {
@@ -249,11 +275,66 @@ void Strike(float power) {
     prim->status = 0;
     prim->attacker = player->chr_no;
     prim->life = 3;
-    float at[4] = {g_partner.position[0] + (kReach * std::sin(g_partner.turn)), g_partner.position[1] + 10.0f, g_partner.position[2] + (kReach * std::cos(g_partner.turn)), 1.0f};
-    prim->SetCoord(at, kRadius);
+    float at[4] = {x, y, z, 1.0f};
+    prim->SetCoord(at, radius);
 }
 
-// Test aid: a file partner-test in the run directory, max or monica, has one come along who was never met.
+// Out of his hand, to come down where the monster stands now.
+void Toss(const CActiveMonster &monster) {
+    const float hand[3] = {g_partner.position[0] + (6.0f * std::sin(g_partner.turn)), g_partner.position[1] + 16.0f, g_partner.position[2] + (6.0f * std::cos(g_partner.turn))};
+    const float x = monster.position[0] - hand[0], y = monster.position[1] + 6.0f - hand[1], z = monster.position[2] - hand[2];
+    const float steps = std::max(std::ceil(std::hypot(x, z) / kFlight), 4.0f);
+    g_partner.flight[0] = x / steps;
+    g_partner.flight[1] = (y / steps) + (0.5f * kDrop * (steps + 1.0f));
+    g_partner.flight[2] = z / steps;
+    std::copy_n(hand, 3, g_partner.stick);
+    g_partner.stick[3] = 1.0f;
+    g_partner.fuse = std::min(static_cast<int>(steps), kFuse);
+    CT_LOG_DEBUG(Menu, "partner: throws at {} {:.0f} away, life {}", monster.tbl != nullptr ? monster.tbl->name : "?", std::hypot(x, z), monster.life);
+}
+
+// The game's own explosion, its sound too, with no harm in it (size 0: bomb_explosion.luau): the harm is Strike's, for monsters only.
+void Explode() {
+    g_partner.fuse = 0;
+    CT_LOG_DEBUG(Menu, "partner: explodes at {:.0f} {:.0f} {:.0f}", g_partner.stick[0], g_partner.stick[1], g_partner.stick[2]);
+    Strike(g_partner.stick[0], g_partner.stick[1], g_partner.stick[2], kBlast, kBlastPower);
+    if (FxScriptMan != nullptr) {
+        char  name[] = "\x94\x9A\x94\xAD";
+        float at[4] = {g_partner.stick[0], g_partner.stick[1], g_partner.stick[2], 1.0f};
+        FxScriptMan->CreateEffSpt(name, 0, -1);
+        FxScriptMan->SetScriptVect1(at, -1, -1);
+        FxScriptMan->SetValue(0, 0, -1, -1);
+    }
+}
+
+// One step of the dynamite in the air: it goes off where it was to land, or on the first wall or floor.
+void Fly(CScene *scene) {
+    if (g_partner.fuse <= 0) {
+        g_partner.body->Throw(nullptr, 0.0f);
+        return;
+    }
+    static CCPoly polys[128];
+    float(&at)[4] = g_partner.stick;
+    float         velocity[4] = {g_partner.flight[0], g_partner.flight[1], g_partner.flight[2], 0.0f};
+    float         reached[4] = {at[0] + velocity[0], at[1] + velocity[1], at[2] + velocity[2], 1.0f};
+    const float   wanted = std::hypot(velocity[0], velocity[2]);
+    MoveCheckInfo check{};
+    check.radius = 2.0f;
+    if (const int count = Walls(scene, at, polys); count > 0) {
+        MoveCheck(at, velocity, reached, &check, polys, count, 1);
+    }
+    const bool stopped = check.landed != 0 || Flat(at, reached) < wanted * 0.5f;
+    std::copy_n(reached, 3, at);
+    g_partner.flight[1] -= kDrop;
+    if (--g_partner.fuse == 0 || stopped) {
+        Explode();
+        g_partner.body->Throw(nullptr, 0.0f);
+    } else {
+        g_partner.body->Throw(at, static_cast<float>(g_partner.fuse) * 0.6f);
+    }
+}
+
+// Test aid: a file partner-test in the run directory, max, monica or flotsam, has one come along who was never met.
 void Ask() {
     if (std::exchange(g_asked, true)) {
         return;
@@ -263,7 +344,8 @@ void Ask() {
     if (in >> who) {
         Read();
         g_cards.assign(1, {
-                              {.name = "TESTER", .chara = who == "max" ? USER_CHARA_MAX : USER_CHARA_MONICA},
+                              {.name = "TESTER", .chara = who == "max" ? USER_CHARA_MAX : who == "flotsam" ? online::kFlotsam
+                                                                                                           : USER_CHARA_MONICA},
                               kFull
         });
         Call(0);
@@ -286,10 +368,7 @@ bool Attend() {
     }
     if (!g_partner.body) {
         const online::Person &who = g_cards[static_cast<std::size_t>(g_called)].who;
-        online::Look          look{.chara = who.chara, .arm = who.arm, .head = who.head, .feet = who.feet, .clothes = who.clothes};
-        if (look.chara == online::kFlotsam) {
-            look = {.chara = USER_CHARA_MAX}; // until he has his dynamite here
-        }
+        const online::Look    look{.chara = who.chara, .arm = who.arm, .head = who.head, .feet = who.feet, .clothes = who.clothes};
         g_partner.body = std::make_unique<online::Visitor>(0, true);
         g_partner.body->SetLook(look);
     }
@@ -387,8 +466,10 @@ void Step(CScene *scene) {
         Beside(*player);
     }
     CActionChara &body = *g_partner.body->Body();
-    const auto   &blows = body.chara_type == ACTION_CHARA_MONICA ? kMonica : kMax;
-    const char   *motion = kStand;
+    const bool    flotsam = g_partner.body->Wears().chara == online::kFlotsam;
+    const auto    blows = flotsam ? std::span<const Blow>(&kLight, 1) : std::span<const Blow>(body.chara_type == ACTION_CHARA_MONICA ? kMonica : kMax);
+    const char   *ready = flotsam ? kFlotsamReady : kReady, *walking = flotsam ? kFlotsamWalking : kWalking, *running = flotsam ? kFlotsamWalking : kRunning;
+    const char   *motion = flotsam ? kFlotsamStand : kStand;
     float         ahead = 0.0f, toward = g_partner.turn;
     int           flags = 0;
 
@@ -407,11 +488,15 @@ void Step(CScene *scene) {
         }
         if (part >= blow.from && !g_partner.struck) {
             g_partner.struck = true;
-            Strike(blow.power);
-            if (g_called >= 0) {
-                g_cards[static_cast<std::size_t>(g_called)].energy -= kBlowCost;
+            if (!flotsam) {
+                Strike(g_partner.position[0] + (kReach * std::sin(g_partner.turn)), g_partner.position[1] + 10.0f, g_partner.position[2] + (kReach * std::cos(g_partner.turn)), kRadius, blow.power);
+            } else if (monster != nullptr) {
+                Toss(*monster);
             }
-            ahead = 3.0f;
+            if (g_called >= 0) {
+                g_cards[static_cast<std::size_t>(g_called)].energy -= flotsam ? kThrowCost : kBlowCost;
+            }
+            ahead = flotsam ? 0.0f : 3.0f;
         }
         if (part >= blow.next || (g_partner.struck && body.CCharacter2::CheckMotionEnd() != 0)) {
             const bool on = monster != nullptr && g_partner.blow + 1 < static_cast<int>(blows.size()) &&
@@ -423,17 +508,17 @@ void Step(CScene *scene) {
                 flags = CHARA_MOTION_RESTART;
             } else {
                 g_partner.blow = -1;
-                g_partner.rest = 14;
+                g_partner.rest = flotsam ? kThrowRest : 14;
             }
         }
     } else if (monster != nullptr) {
         toward = std::atan2(monster->position[0] - g_partner.position[0], monster->position[2] - g_partner.position[2]);
-        if (Flat(monster->position, g_partner.position) > kReach + monster->GetBodyWidth()) {
+        if (Flat(monster->position, g_partner.position) > (flotsam ? kThrow : kReach) + monster->GetBodyWidth()) {
             ahead = kRun;
-            motion = kRunning;
+            motion = running;
         } else {
-            motion = kReady;
-            if (g_partner.rest == 0) {
+            motion = ready;
+            if (g_partner.rest == 0 && g_partner.fuse == 0) {
                 g_partner.blow = 0;
                 g_partner.struck = false;
                 motion = blows[0].motion;
@@ -445,7 +530,7 @@ void Step(CScene *scene) {
         if (away > kNear) {
             toward = std::atan2(player->position[0] - g_partner.position[0], player->position[2] - g_partner.position[2]);
             ahead = away > kFar ? kRun : kWalk;
-            motion = away > kFar ? kRunning : kWalking;
+            motion = away > kFar ? running : walking;
         }
     }
     g_partner.turn = Turned(g_partner.turn, toward, 0.28f);
@@ -455,7 +540,11 @@ void Step(CScene *scene) {
     if (g_partner.stuck > kStuck) {
         Beside(*player);
     }
+    if (flotsam && body.next_key != nullptr && motion == kFlotsamWalking) {
+        body.SetStep(body.next_key->step * (ahead > kWalk ? 1.8f : 1.0f)); // he has no run: his walk, hurried
+    }
     g_partner.body->Animate(scene, g_partner.position, g_partner.turn, motion, flags);
+    Fly(scene);
 }
 
 void DrawShadow() {

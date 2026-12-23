@@ -175,6 +175,9 @@ public:
     // For someone who is moved here: a motion by its own name, and one step of it. False when the body has gone.
     bool Animate(CScene *scene, const float position[4], float turn, const char *motion, int flags = 0);
 
+    // For the same: Flotsam's stick of dynamite in the air, drawn with him; nullptr when there is none.
+    void Throw(const float *at, float spin);
+
     CActionChara *Body() const { return part_[0].get(); }
 
     const Look &Wears() const { return look_; }
@@ -246,9 +249,11 @@ private:
     mgCMemory                                    memory_;
     std::array<mgCMemory, CHARA_MEM_STACK_NUM>   stacks_;
     mgCMemory                                    fishing_memory_;
-    int                                          fishing_ = 0;   // 1 loaded, -1 does not load
-    CActionChara                                *rod_ = nullptr; // one of part_
-    std::array<std::unique_ptr<CActionChara>, 7> part_;          // the body and what it wears; or the Ridepod's legs and all on them
+    int                                          fishing_ = 0;        // 1 loaded, -1 does not load
+    CActionChara                                *rod_ = nullptr;      // one of part_
+    CActionChara                                *dynamite_ = nullptr; // another, on nobody
+    bool                                         thrown_ = false;
+    std::array<std::unique_ptr<CActionChara>, 7> part_; // the body and what it wears; or the Ridepod's legs and all on them
 
     bool Live() const;
     bool LoadPerson();
