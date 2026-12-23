@@ -57,6 +57,8 @@ constexpr std::array<std::string_view, 10> kBug = {".g.....g.", "..g...g..", "..
 constexpr std::array<std::string_view, 10> kUp = {"....yy...", "...yyy...", "...yy....", "..yyy....", "wyyyyyyy.", "wyyyyyyy.", "wyyyyyyy.", "wyyyyyy..", "wyyyyyy..", "........."};
 constexpr std::array<std::string_view, 10> kDown = {".........", "wrrrrrr..", "wrrrrrr..", "wrrrrrrr.", "wrrrrrrr.", "wrrrrrrr.", "..rrr....", "...rr....", "...rrr...", "....rr..."};
 
+constexpr std::array<std::string_view, 10> kGem = {".........", "..ccccc..", ".cwwcccb.", "cwwcccbbb", "bbbbbbbbb", ".cwccbbb.", "..cwcbb..", "...ccb...", "....c....", "........."};
+
 // A flair's pixels, in the size of a letter; nothing for one this build does not know.
 const std::array<std::string_view, 10> *Icon(int flair) {
     switch (flair) {
@@ -66,6 +68,8 @@ const std::array<std::string_view, 10> *Icon(int flair) {
             return &kUp;
         case kThumbsDown:
             return &kDown;
+        case kDiamond:
+            return &kGem;
         default:
             return nullptr;
     }
@@ -83,6 +87,10 @@ Colour Ink(char ink) {
             return {0x18, 0x60, 0x20}; // between its wings
         case 'y':
             return {0xFF, 0xD0, 0x48}; // a thumb up
+        case 'c':
+            return {0x78, 0xE8, 0xFF}; // a diamond
+        case 'b':
+            return {0x28, 0x90, 0xE0}; // its shaded side
         case 'r':
             return {0xF0, 0x58, 0x48}; // and down
         default:

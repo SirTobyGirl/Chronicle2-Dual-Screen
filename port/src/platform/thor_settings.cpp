@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <utility>
 
 #include "log/log.hpp"
 #include "online_words.hpp"
@@ -292,6 +293,25 @@ void SetOnline(bool on) {
     Write("online", on ? "on" : "off");
 }
 
+void Season() {
+    static bool done = false;
+    if (std::exchange(done, true)) {
+        return;
+    }
+    std::tm end{};
+    end.tm_year = 2027 - 1900;
+    end.tm_mday = 2; // the first moment of 2 January 2027, by the device's clock
+    end.tm_isdst = -1;
+    if (std::time(nullptr) >= std::mktime(&end) || HasFlair(online::kDiamond)) {
+        return;
+    }
+    std::ofstream(FlairMark(online::kDiamond)).flush();
+    // Shown until the player picks another.
+    std::ofstream(RunDir() / "flair-newest", std::ios::trunc) << online::kDiamond;
+    g_flairs.read = 0;
+    CT_LOG_INFO(Menu, "flair: the season's diamond");
+}
+
 } // namespace thor_settings
 
 #else
@@ -358,6 +378,8 @@ bool HasFlair(int) {
 }
 
 void StepFlair(int) {}
+
+void Season() {}
 
 } // namespace thor_settings
 

@@ -61,5 +61,7 @@ std::vector<uint8_t> OnlineKey();
 int  OnlineFlair();
 bool HasFlair(int flair);
 void StepFlair(int direction);
+// The player is in a town or a dungeon: until the season ends that earns the diamond, which is theirs to keep.
+void Season();
 
 } // namespace thor_settings
