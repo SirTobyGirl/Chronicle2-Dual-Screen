@@ -1,4 +1,4 @@
-# The install demo (plan, nothing built)
+# The install demo
 
 Something to play in the ten minutes the first setup takes (`ANDROID_THOR.md`, "Memory again"): a small wireframe room with the game's own
 way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is released first.
@@ -24,6 +24,14 @@ way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is
 - It must not be why a setup fails: a fixed small amount of memory, a low frame rate if need be, and back to the plain bar when Android reports low memory.
 - It has to run before the game's data exists (from the setup screen) and from the title menu, so it is written once, apart from the game's loops.
 - Nothing from the disc in the app or in git.
+
+## Built so far (branch `install-demo`, 2026-12-23)
+- Step 1: the room, offline, in Java (`port/android/.../demo/`): `DemoRoom` has the rules and `DemoLines` the drawing, neither with any Android in it, so
+  `tools/demo/run.sh play` (simple players of some skill) and `shots` (pictures) run on a PC. `DemoView` draws with OpenGL ES 2, `DemoSound` makes the
+  sounds, `DemoLower` is the lower screen, `ChronicleTwoDemoActivity` holds them. "Play while you wait" on the setup screen opens it; START leaves.
+- Hers are the game's: 180 units a second, 108 locked on, the five hits with their lunges and windows, the leap at 40 to 100 units, the charge, the flip.
+- Measured on the Thor with no setup running: 138 MB for the whole app, 2% of the GPU at its lowest clock, about a tenth of one core.
+- Not yet: played by a person, or played during a whole setup.
 
 ## Order
 1. The room alone, offline: Monica, one enemy, the score. Fun as bare lines, or it stops here.

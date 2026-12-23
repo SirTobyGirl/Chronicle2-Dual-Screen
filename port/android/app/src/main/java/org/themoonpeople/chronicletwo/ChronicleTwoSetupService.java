@@ -47,6 +47,11 @@ public final class ChronicleTwoSetupService extends Service {
     private String notedStep = "";
     private long noted;
 
+    /** How far it is as one number: the copy is about a tenth of the time. */
+    static float whole() {
+        return text.startsWith("Converting") ? 0.1f + 0.9f * fraction : 0.1f * fraction;
+    }
+
     static Intent picked(Context context, Uri image) {
         return new Intent(context, ChronicleTwoSetupService.class).setData(image);
     }

@@ -280,6 +280,13 @@ public final class ChronicleTwoSetupActivity extends Activity {
         layout.addView(choose, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        Button demo = new Button(this);
+        demo.setText("Play while you wait");
+        demo.setTextSize(20);
+        demo.setOnClickListener(v -> startActivity(new Intent(this, org.themoonpeople.chronicletwo.demo.ChronicleTwoDemoActivity.class)));
+        layout.addView(demo, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);
         progress.setVisibility(View.GONE);

@@ -41,6 +41,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Something to play meanwhile (docs/INSTALL_DEMO.md). -->
+        <activity
+            android:name=".demo.ChronicleTwoDemoActivity"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.ChronicleTwo"
+            android:configChanges="orientation|keyboard|keyboardHidden|screenSize|smallestScreenSize|uiMode|density|layoutDirection|locale|navigation|screenLayout|touchscreen"
+            android:exported="false" />
         <service
             android:name=".ChronicleTwoSetupService"
             android:foregroundServiceType="dataSync"
