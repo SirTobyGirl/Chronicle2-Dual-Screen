@@ -321,6 +321,10 @@ foreach(source IN LISTS NATIVE_SOURCES)
     endif()
 endforeach()
 
+# The online hub (server/hub) a desktop build joins. Empty: the title menu has no Online Features.
+set(CT_HUB_URL "$ENV{CHRONICLE_HUB_URL}" CACHE STRING "The hub's address, wss://host/path")
+set_property(SOURCE ${PORT_DIR}/platform/hub_link_desktop.cpp APPEND PROPERTY COMPILE_DEFINITIONS "CT_HUB_URL=\"${CT_HUB_URL}\"")
+
 # Every native game, adapter, executable and test compiles with all Clang diagnostics enabled.
 add_library(ct_options INTERFACE)
 target_compile_definitions(ct_options INTERFACE ${PORT_DEFINITIONS})
@@ -446,7 +450,7 @@ function(ct_link_game target)
     target_link_options(${target} PRIVATE ${CT_LINK_OPTIONS})
     if(WIN32)
         # The Rust host UI uses Windows input, theme, OpenGL and desktop-composition APIs.
-        target_link_libraries(${target} PRIVATE imm32 uxtheme opengl32 dwmapi)
+        target_link_libraries(${target} PRIVATE imm32 uxtheme opengl32 dwmapi winhttp)
     elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         target_link_libraries(${target} PRIVATE "-framework UIKit" "-framework Metal" "-framework QuartzCore" "-framework CoreMotion" "-framework CoreGraphics" "-framework IOSurface" "-framework Foundation" "-framework GameController" "-framework CoreHaptics" "-framework UniformTypeIdentifiers")
     endif()

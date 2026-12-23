@@ -58,6 +58,7 @@
 #include "monster.hpp"
 #include "nd_meswin.hpp"
 #include "nowload.hpp"
+#include "online_menu.hpp"
 #include "online_visitor.hpp"
 #include "padcontrol.hpp"
 #include "partner.hpp"
@@ -1687,6 +1688,7 @@ void DngMainDraw() {
 
     if (DngStatus.mode == DNG_STATUS_FIELD && !NowTakePhoto()) {
         fallen_chests::DrawNames(DngMainScene);
+        online_menu::Draw();
     }
 
     EdEventDraw();

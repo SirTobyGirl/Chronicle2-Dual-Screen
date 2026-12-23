@@ -166,7 +166,7 @@ std::vector<std::vector<uint8_t>> Receive(bool &lost) {
 
 } // namespace hub_link
 
-#else
+#elif !defined(_WIN32) && !defined(__linux__) // those have hub_link_desktop.cpp
 
 namespace hub_link {
 

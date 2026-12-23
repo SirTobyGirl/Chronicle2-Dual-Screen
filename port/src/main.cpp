@@ -17,10 +17,11 @@
 // SDLActivity calls SDL_main in libmain.so: SDL_main.h renames main to it.
 #include <SDL3/SDL_main.h>
 
-#include "fallen_chests.hpp"
-#include "online_hub.hpp"
 #include "thor_panel.hpp"
 #endif
+#include "fallen_chests.hpp"
+#include "online_hub.hpp"
+#include "online_menu.hpp"
 #ifdef SDL_PLATFORM_IOS
 // main stays this file's own entry point (and the of the game's), so SDL must not rename it.
 #define SDL_MAIN_HANDLED
@@ -341,12 +342,13 @@ void PumpHost() {
     DisplayPump();
     InputPoll();
     InputScriptApply(mgPortFrameCount());
+    online_menu::Poll();
 
     // SetFrameLayout recreates frame targets; it must not run inside a tick's recording.
     if (!gfx::InFrame()) {
-#ifdef __ANDROID__
         online::Watch();
         fallen_chests::Watch();
+#ifdef __ANDROID__
         thor_lights::Tick();
         thor::ProcessSettings(); // the Thor's Settings tab: before the layout and render scale below read the config
 #endif

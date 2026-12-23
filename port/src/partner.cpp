@@ -107,7 +107,7 @@ struct Partner {
     MoveCheckInfo                    check{};
 };
 
-Partner           g_partner;
+Partner          &g_partner = *new Partner; // never destroyed: as the app exits, the memory it draws from may already be gone
 std::vector<Card> g_cards;
 bool              g_read = false;  // the file has been
 int               g_called = -1;   // whose card is here, or to come

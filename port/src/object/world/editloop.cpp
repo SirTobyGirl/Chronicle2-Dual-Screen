@@ -37,6 +37,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "online_hub.hpp"
+#include "online_menu.hpp"
 #include "online_visitor.hpp"
 #include "nd_meswin.hpp"
 #include "nowload.hpp"
@@ -3008,6 +3009,7 @@ int EditDrawCore() {
 
     if (NowTakePhoto() == 0 && (EditDrawFlag & std::to_underlying(EditDrawFlagBit::MenuOpening)) == 0) {
         online::DrawNames(MainScene);
+        online_menu::Draw();
     }
 
     sgDrawSubGameSystem();

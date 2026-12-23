@@ -286,4 +286,32 @@ void DrawLabel(const Label &label) {
     }
 }
 
+void DrawPanel(const std::vector<std::vector<std::pair<std::string, int>>> &rows, int columns) {
+    constexpr Colour          kLooks[] = {{0xFF, 0xFF, 0xFF}, {0xFF, 0xD0, 0x30}, {0x90, 0x90, 0x90}};
+    constexpr int             kGap = 8, kBetween = 1; // in font pixels
+    const gfx::LogicalMapping ui = gfx::GetPresentationMapping(true);
+    if (ui.scale_x <= 0.0f || ui.scale_y <= 0.0f || rows.empty()) {
+        return;
+    }
+    const int        pixel = OverlayPixelSize(gfx::GetPresentationMapping(false)) + 1;
+    std::vector<int> wide(static_cast<std::size_t>(std::max(columns, 1)), 0);
+    for (std::size_t row = 1; row < rows.size(); row++) {
+        for (std::size_t i = 0; i < rows[row].size() && i < wide.size(); i++) {
+            wide[i] = std::max(wide[i], Width(rows[row][i].first));
+        }
+    }
+    const int        step = (kFontHeight + (2 * kSpace) + kBetween) * pixel;
+    const int        left = static_cast<int>(ui.pixel_width) / 12;
+    int              y = (static_cast<int>(ui.pixel_height) * 9 / 10) - (step * static_cast<int>(rows.size()));
+    gfx::InterpKey   key = 0x6F6E6D656E750000; // none of the labels'
+    for (std::size_t row = 0; row < rows.size(); row++, y += step) {
+        int x = left;
+        for (std::size_t i = 0; i < rows[row].size(); i++) {
+            const auto &[words, look] = rows[row][i];
+            Line(words, ui, pixel, x, y, ++key, kLooks[look]);
+            x += ((row == 0 ? Width(words) : wide[std::min(i, wide.size() - 1)]) + kGap) * pixel;
+        }
+    }
+}
+
 } // namespace online
