@@ -42,7 +42,12 @@ one player's floor to another's, not live play together.
   floor's conditions (`partner::Hit`). **What it fells gives its experience to the player's first weapon** (changed from the plan: the last hit takes the experience,
   so a partner that took it would rob the player).
 - The dungeon's texture table has the visitors' blocks too. A file `partner-test` in the run directory (`max` or `monica`) brings one, until the lower screen does.
-- Next: see it on the Thor (memory, frame rate, walls, looks), then energy, 45 seconds, the list in town and CALL.
+- The list: `partner::Cards`, three at most, in `partners.txt` beside `config.json` (looks and made-up name, no account or address). In town the Party tab is
+  the partners' page: who is within 550 units (`online::People`), ADD, REMOVE. In a dungeon Max's card has a PARTNERS button to the same page with CALL and SEND BACK.
+- Energy instead of a fixed 45 seconds: 100, 1.1 a second and 3 a blow, so by the figures about 40 seconds of fighting or 90 of walking along. Full again on the next floor.
+  One partner at a time; calling another sends the first away. Kept in memory only, so leaving the dungeon rests them too.
+- Flotsam comes as Max until his dynamite is made.
+- Next: see it on the Thor: memory, frame rate, walls, looks, the page's layout, whether the energy feels right.
 
 ## 3. SirTobyGirl as Flotsam
 

@@ -674,6 +674,22 @@ Status GetStatus() {
     return status;
 }
 
+std::vector<Person> People(std::size_t most) {
+    std::vector<Person> people;
+    CScene             *scene = InHub() && GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
+    if (scene == nullptr || !Showing(scene)) {
+        return people;
+    }
+    for (const auto &[away, visitor] : Nearest(scene)) {
+        if (people.size() >= most || away > kNameWithin * kNameWithin) {
+            break;
+        }
+        const Look &look = visitor->Wears();
+        people.push_back({visitor->name, visitor->known, visitor->Ghost(), look.chara, look.arm, look.head, look.feet, look.clothes});
+    }
+    return people;
+}
+
 const std::vector<Group> &Groups() {
     static double asked = 0.0;
     if (const double now = Now(); InHub() && now - asked > 2.0) {

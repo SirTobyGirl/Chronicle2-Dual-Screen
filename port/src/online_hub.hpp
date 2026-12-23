@@ -50,6 +50,17 @@ struct Status {
 
 Status GetStatus();
 
+// Who is within sight in town, the nearest first, players and ghosts: to be kept as a partner for the dungeons (partner.hpp).
+struct Person {
+    std::string name;
+    bool        known = false; // by a name of their own
+    bool        ghost = false;
+    int         chara = 0; // and what they wear, as in Look
+    int         arm = 0, head = 0, feet = 0, clothes = 0;
+};
+
+std::vector<Person> People(std::size_t most);
+
 // The town's plazas, to meet a friend in: players only, ghosts make way. Asked for again while this is called.
 struct Group {
     int number;

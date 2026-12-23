@@ -159,6 +159,8 @@ public:
 
     CActionChara *Body() const { return part_[0].get(); }
 
+    const Look &Wears() const { return look_; }
+
     void Hide() { shown_ = false; }
 
     bool Shown() const { return shown_; }

@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <numbers>
+#include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "actionchara.hpp"
 #include "colprim.hpp"
@@ -39,6 +43,8 @@ constexpr float kReach = 15.0f;  // from their skin to the monster's, to strike
 constexpr float kShare = 0.35f;  // of what the player's own blow would do
 constexpr float kRadius = 13.0f; // of a blow
 constexpr int   kStuck = 45;     // steps without getting on
+// Being there costs a little and every blow more: a hundred is about forty seconds of fighting, or a minute and a half of walking along.
+constexpr float kStay = 1.1f / 30.0f, kBlowCost = 3.0f;
 
 constexpr const char *kStand = "\x97\xA7\x82\xBF";
 constexpr const char *kReady = "\x83o\x83g\x83\x8B\x97\xA7\x82\xBF";
@@ -101,8 +107,37 @@ struct Partner {
     MoveCheckInfo                    check{};
 };
 
-Partner g_partner;
-bool    g_asked = false; // the test file was looked for on this floor
+Partner           g_partner;
+std::vector<Card> g_cards;
+bool              g_read = false;  // the file has been
+int               g_called = -1;   // whose card is here, or to come
+int               g_floor = -1;    // the stage and floor they are on
+bool              g_asked = false; // the test file was looked for on this floor
+
+std::filesystem::path File() { return PathsSaveRoot() / ".." / "partners.txt"; }
+
+// A line each: character, armband, head, feet, clothes, whether the name is their own, and the name.
+void Read() {
+    if (std::exchange(g_read, true)) {
+        return;
+    }
+    std::ifstream in(File());
+    for (std::string line; g_cards.size() < kKept && std::getline(in, line);) {
+        std::istringstream words(line);
+        online::Person     who;
+        if (words >> who.chara >> who.arm >> who.head >> who.feet >> who.clothes >> who.known && std::getline(words >> std::ws, who.name) && who.name.size() <= 32) {
+            g_cards.push_back({who, kFull});
+        }
+    }
+}
+
+void Write() {
+    std::ofstream out(File(), std::ios::trunc);
+    for (const Card &card : g_cards) {
+        const online::Person &who = card.who;
+        out << who.chara << ' ' << who.arm << ' ' << who.head << ' ' << who.feet << ' ' << who.clothes << ' ' << who.known << ' ' << who.name << '\n';
+    }
+}
 
 float Flat(const float a[4], const float b[4]) { return std::hypot(a[0] - b[0], a[2] - b[2]); }
 
@@ -218,25 +253,109 @@ void Strike(float power) {
     prim->SetCoord(at, kRadius);
 }
 
-// Test aid until the lower screen has it: a file partner-test in the run directory says who comes along: max or monica.
+// Test aid: a file partner-test in the run directory, max or monica, has one come along who was never met.
 void Ask() {
-    if (g_asked) {
+    if (std::exchange(g_asked, true)) {
         return;
     }
-    g_asked = true;
     std::ifstream in(PathsSaveRoot() / ".." / "partner-test");
     std::string   who;
-    if (!(in >> who)) {
-        return;
+    if (in >> who) {
+        Read();
+        g_cards.assign(1, {
+                              {.name = "TESTER", .chara = who == "max" ? USER_CHARA_MAX : USER_CHARA_MONICA},
+                              kFull
+        });
+        Call(0);
     }
-    g_partner.body = std::make_unique<online::Visitor>(0, true);
-    g_partner.body->SetLook({.chara = who == "max" ? USER_CHARA_MAX : USER_CHARA_MONICA});
+}
+
+// Whoever is called comes, and whoever is not goes, fading. Whether somebody is there to be moved.
+bool Attend() {
+    if (g_called < 0) {
+        if (g_partner.body) {
+            g_partner.body->Go();
+            if (g_partner.body->Gone()) {
+                g_partner = {};
+            }
+        }
+        return g_partner.body != nullptr;
+    }
+    if (g_partner.body && g_partner.body->Going()) {
+        g_partner = {}; // the one before
+    }
+    if (!g_partner.body) {
+        const online::Person &who = g_cards[static_cast<std::size_t>(g_called)].who;
+        online::Look          look{.chara = who.chara, .arm = who.arm, .head = who.head, .feet = who.feet, .clothes = who.clothes};
+        if (look.chara == online::kFlotsam) {
+            look = {.chara = USER_CHARA_MAX}; // until he has his dynamite here
+        }
+        g_partner.body = std::make_unique<online::Visitor>(0, true);
+        g_partner.body->SetLook(look);
+    }
+    if (g_partner.body->WantsLoad() && !g_partner.body->Load()) {
+        g_partner = {};
+        g_called = -1;
+        return false;
+    }
+    return g_partner.body->Loaded();
+}
+
+// Rested on every new floor.
+void Floor() {
+    CSaveDataDungeon *dungeon = DngSaveDataDungeon;
+    const int         floor = dungeon != nullptr ? (dungeon->stage_id * 1000) + dungeon->floor_id[dungeon->stage_id] : -1;
+    if (std::exchange(g_floor, floor) != floor) {
+        for (Card &card : g_cards) {
+            card.energy = kFull;
+        }
+        g_partner.placed = false;
+    }
 }
 
 } // namespace
 
+const std::vector<Card> &Cards() {
+    Read();
+    return g_cards;
+}
+
+bool Keep(const online::Person &who) {
+    Read();
+    if (g_cards.size() >= kKept || std::ranges::any_of(g_cards, [&](const Card &card) { return card.who.name == who.name; })) {
+        return false;
+    }
+    g_cards.push_back({who, kFull});
+    Write();
+    return true;
+}
+
+void Drop(std::size_t card) {
+    if (card < g_cards.size()) {
+        g_called = g_called == static_cast<int>(card) ? -1 : g_called > static_cast<int>(card) ? g_called - 1
+                                                                                               : g_called;
+        g_cards.erase(g_cards.begin() + static_cast<std::ptrdiff_t>(card));
+        Write();
+    }
+}
+
+void Call(std::size_t card) {
+    if (card < g_cards.size() && g_cards[card].energy > 0.0f && g_called != static_cast<int>(card)) {
+        if (g_partner.body) {
+            g_partner.body->Go(); // another one: this one's place is taken at the next step
+        }
+        g_called = static_cast<int>(card);
+    }
+}
+
+void SendBack() { g_called = -1; }
+
+int Called() { return g_called; }
+
 void DungeonStarts() {
     g_partner = {};
+    g_called = -1;
+    g_floor = -1;
     g_asked = false;
 }
 
@@ -251,12 +370,18 @@ bool Hit(const CColPrim *prim) { return prim != nullptr && prim->param == &Row()
 
 void Step(CScene *scene) {
     Ask();
+    Floor();
     auto *player = static_cast<CActionChara *>(scene->GetCharacter(0));
-    if (!g_partner.body || player == nullptr) {
+    if (player == nullptr || !Attend()) {
         return;
     }
-    if (g_partner.body->WantsLoad() && !g_partner.body->Load()) {
-        return;
+    if (g_called >= 0) {
+        float &energy = g_cards[static_cast<std::size_t>(g_called)].energy;
+        energy -= kStay;
+        if (energy <= 0.0f) {
+            energy = 0.0f;
+            g_called = -1;
+        }
     }
     if (!g_partner.placed || Flat(g_partner.position, player->position) > kLost || std::fabs(g_partner.position[1] - player->position[1]) > 120.0f) {
         Beside(*player);
@@ -283,6 +408,9 @@ void Step(CScene *scene) {
         if (part >= blow.from && !g_partner.struck) {
             g_partner.struck = true;
             Strike(blow.power);
+            if (g_called >= 0) {
+                g_cards[static_cast<std::size_t>(g_called)].energy -= kBlowCost;
+            }
             ahead = 3.0f;
         }
         if (part >= blow.next || (g_partner.struck && body.CCharacter2::CheckMotionEnd() != 0)) {
