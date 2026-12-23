@@ -4029,8 +4029,8 @@ void DrawGroupsPage() {
         DrawButton(box, "", here || !full);
         Text(title.c_str(), box.x + 24, box.y + 24, 4);
         char line[40];
-        std::snprintf(line, sizeof line, "%d / %d  %s", group.players, online::kGroupSize, here ? "YOU ARE HERE: SEE WHO" : full ? "FULL"
-                                                                                                                                 : "TAP TO JOIN");
+        std::snprintf(line, sizeof line, "%d / %d  %s", group.players, online::kGroupSize, here ? "HERE: SEE WHO" : full ? "FULL"
+                                                                                                                         : "TAP TO JOIN");
         Text(line, box.x + 24, box.y + 84, 2);
     }
 }
