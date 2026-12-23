@@ -267,7 +267,7 @@ class Plaza:
             here = {g.walk.number for g in self.ghosts.values()}
             known = self.known()
             twice = {w.number for w in shelf.walks if w.name in known}
-            beside = [(m[0], m[1], m[3]) for p in self.players.values() if p.move and (m := MOVE.unpack(p.move))]
+            beside = [(m[0], m[1], m[3]) for p in self.players.values() if p.move and (m := MOVE.unpack_from(p.move))]
             if found := shelf.pick(here | mine | twice, set(self.shown), beside):
                 walk, begin = found
                 ghost = Ghost(next(n for n in range(CAPACITY - 1, -1, -1) if n not in self.ghosts and n not in self.players), walk, now - begin)
@@ -295,6 +295,7 @@ class Hub:
         self.max_players = max_players
         self.per_address = per_address
         self.takes = takes
+        self.stumbled = ""  # the last failure of a group
         self.scores = Scores(scores)
         self.trust_proxy = trust_proxy
         self.shelves = {town: Shelf(os.path.join(walks, str(town)) if walks else "", keep_walks) for town in range(1, TOWNS + 1)}
@@ -359,8 +360,13 @@ class Hub:
         while True:
             await asyncio.sleep(TICK)
             for plaza in list(self.plazas.values()):
-                plaza.tick()
-                plaza.haunt(self.shelves[plaza.town], time.monotonic())
+                try:
+                    plaza.tick()
+                    plaza.haunt(self.shelves[plaza.town], time.monotonic())
+                except Exception as error:  # one group must not stop the others, nor itself for good
+                    if self.stumbled != repr(error):  # once, not ten times a second
+                        self.stumbled = repr(error)
+                        print(f"a group failed: {error!r}", file=sys.stderr, flush=True)
 
     # ---- connections ----
 

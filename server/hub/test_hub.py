@@ -155,6 +155,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((again.steps, again.number), (walk.steps, walk.number))
             self.hub.shelves[hub.ROOM].add(walk)
         a, _ = await self.join(town=hub.ROOM)
+        a.send(bytes([hub.C_SCENE]) + self.a_scene())  # ghosts are picked by where the players are
         await asyncio.sleep(1.2)
         plaza = self.hub.groups(hub.ROOM)[0]
         self.assertEqual(len(plaza.ghosts), 2)
@@ -163,6 +164,22 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             await self.join(town=hub.ROOM)
             await asyncio.sleep(0.4)
             self.assertEqual(len(plaza.ghosts), left)
+        b, _ = await self.join(town=hub.ROOM)  # and with all that the fights go on
+        for x in range(5):
+            a.send(bytes([hub.C_SCENE]) + self.a_scene(x + 10.0))
+            while (scene := await self.next(b, hub.S_SCENE))[1] != 0 or hub.MOVE.unpack_from(scene, 2)[1] != x + 10.0:
+                pass
+        self.assertEqual(self.hub.stumbled, "")
+
+    async def test_a_failing_group_does_not_stop_the_rest(self):
+        a, _ = await self.join(town=1)
+        b, _ = await self.join(town=1)
+        c, _ = await self.join(town=2)
+        self.hub.groups(2)[0].haunt = None  # cannot be called
+        await asyncio.sleep(0.3)
+        a.move(1, 2, 3)
+        await self.next(b, hub.S_STATE)
+        self.assertIn("NoneType", self.hub.stumbled)
 
     async def test_scores_are_the_waiting_rooms_only(self):
         a, _ = await self.join(town=1)
