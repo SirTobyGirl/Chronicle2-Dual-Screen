@@ -23,8 +23,8 @@ No PC is needed: everything is set up on the Thor.
    and install it.
 3. Open **Dark Chronicle** and choose which face buttons your Thor has (white, black or coloured), so the game's
    button prompts match them.
-4. Tap **Choose disc image** and pick the ISO. The game data is converted on the Thor, once, in about ten minutes, with something to play meanwhile. Keep
-   the app open while it works.
+4. Tap **Choose disc image** and pick the ISO. The game data is converted on the Thor, once, in about ten minutes, with something to play meanwhile.
+   It carries on if you open another app or turn the screen off.
 5. The game starts. New versions download from GitHub and install themselves when you open the app, before you start
    playing.
 
