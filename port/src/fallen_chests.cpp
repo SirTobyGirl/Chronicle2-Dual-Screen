@@ -58,7 +58,8 @@ struct Found {
     int         item = 0;
     std::string name;
     bool        gold = false;
-    int         slot = -1; // of the game's boxes, once placed
+    int         slot = -1;    // of the game's boxes, once placed
+    bool        near = false; // a test's
     float       top[4] = {};
 };
 
@@ -72,6 +73,8 @@ struct State {
     Floor               here;
     bool                asked = false; // on this floor
     std::vector<Found>  chests;
+    int                 fall = 0; // a test's: steps until the player falls, once
+    bool                fell = false;
     int                 tries = 0;
     int                 settle = 0;   // steps left to wait for the floor's own boxes
     std::optional<Left> left;         // not yet heard by the hub
@@ -136,10 +139,15 @@ Floor Here() {
     return {dungeon->stage_id, dungeon->floor_id[dungeon->stage_id]};
 }
 
+// What may be thrown away or put in a Gift Capsule: ITEM_ATTRIBUTE_TRUSH says that, not that it is rubbish. So nothing of the story.
+bool Common(const CDataCommon *common) {
+    return common != nullptr && (common->attribute & ITEM_ATTRIBUTE_TRUSH) != 0 && (common->attribute & ITEM_ATTRIBUTE_UNIQUE) == 0;
+}
+
 // Things to use, eat, throw and make things from. Not what makes someone stronger for good: a copy of it costs nobody anything.
 bool Plain(int item) {
     const CDataCommon *common = item > 0 ? GetCommonItemData(item) : nullptr;
-    if (common == nullptr || (common->attribute & (ITEM_ATTRIBUTE_UNIQUE | ITEM_ATTRIBUTE_TRUSH)) != 0) {
+    if (!Common(common)) {
         return false;
     }
     switch (item) {
@@ -156,7 +164,7 @@ bool Plain(int item) {
 
 bool Rare(int item) {
     const CDataCommon *common = item > 0 ? GetCommonItemData(item) : nullptr;
-    return common != nullptr && (common->attribute & ITEM_ATTRIBUTE_UNIQUE) == 0 && item != ITEM_ID_FISHING_ROD && item != ITEM_ID_LURE_ROD &&
+    return Common(common) && item != ITEM_ID_FISHING_ROD && item != ITEM_ID_LURE_ROD &&
            common->type >= ITEM_DATA_MAX_MELEE && common->type <= ITEM_DATA_MONICA_BOOTS;
 }
 
@@ -233,15 +241,22 @@ void Talk(uint8_t kind, const std::vector<uint8_t> &message, Floor about) {
     g_state.since = g_state.beat = Now();
 }
 
-// A file "fallen-chests-test" in the run directory: a line "ITEM RARE" for each chest, in place of the hub's.
+// A file "fallen-chests-test" in the run directory: a line "ITEM RARE" for each chest, in place of the hub's and before the player's feet.
+// "fall" on the first line has the player fall four seconds later.
 bool Pretend() {
     std::ifstream in(File("fallen-chests-test"));
     int           item = 0, rare = 0;
     bool          any = false;
+    if (in.peek() == 'f') {
+        std::string word;
+        in >> word;
+        any = true;
+        g_state.fall = std::exchange(g_state.fell, true) ? 0 : 120;
+    }
     for (uint32_t id = 1; in >> item >> rare; id++) {
         any = true;
-        if (const int inside = Contents(id, item, rare); inside != 0) {
-            g_state.chests.push_back({.id = id, .item = inside, .name = "BRAVE TESTER"});
+        if (const int inside = Contents(id, item, rare); inside != 0 && g_state.chests.size() < kMost) { // more in one place overrun the game's own collision list
+            g_state.chests.push_back({.id = id, .item = inside, .name = "BRAVE TESTER", .near = true});
         }
     }
     return any;
@@ -252,6 +267,13 @@ bool HasBoxes() {
     return std::ranges::any_of(TreasureBoxMan->box, [](const CTreasureBox &box) { return box.state != TREASURE_BOX_STATE_NONE && (box.flags & TREASURE_BOX_FLAG_MIMIC) == 0; });
 }
 
+bool Stands(const Found &chest) {
+    CTreasureBox &box = TreasureBoxMan->box[chest.slot];
+    float         at[4];
+    box.GetPosition(at);
+    return box.state == TREASURE_BOX_STATE_UNOPENED && box.item[0] == chest.item && at[0] == chest.top[0] && at[2] == chest.top[2];
+}
+
 // One place looked at: true when the chest stands or never will.
 bool Place(Found &chest, const float player[4]) {
     const auto slot = std::ranges::find_if(TreasureBoxMan->box, [](const CTreasureBox &box) { return box.state == TREASURE_BOX_STATE_NONE; });
@@ -259,7 +281,10 @@ bool Place(Found &chest, const float player[4]) {
         return true;
     }
     float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    if (!SearchMapFlatPosition(at, &AutoMapGen) || std::hypot(at[0] - player[0], at[2] - player[2]) < kFromPlayer || !TreasureBoxMan->CheckArea(at, 60.0f) || !CheckObjectPutArea(at)) {
+    if (chest.near) {
+        std::copy_n(player, 3, at);
+        at[chest.id % 2 == 0 ? 0 : 2] += 26.0f;
+    } else if (!SearchMapFlatPosition(at, &AutoMapGen) || std::hypot(at[0] - player[0], at[2] - player[2]) < kFromPlayer || !TreasureBoxMan->CheckArea(at, 60.0f) || !CheckObjectPutArea(at)) {
         return false;
     }
     chest.slot = static_cast<int>(slot - std::begin(TreasureBoxMan->box));
@@ -335,8 +360,16 @@ void Step(CScene *scene) {
         return;
     }
     CBattleCharaInfo *info = GetBattleCharaInfo();
-    if (info != nullptr && info->GetNowHp_i() > 0) {
-        g_state.down = false;
+    if (info == nullptr || info->GetNowHp_i() <= 0) {
+        return;
+    }
+    if (std::exchange(g_state.down, false)) {
+        // The game may have begun the floor anew, with other boxes: what stood there and was not opened is put down again.
+        for (Found &chest : g_state.chests) {
+            if (chest.slot >= 0 && !Stands(chest)) {
+                chest.slot = -1;
+            }
+        }
     }
     if (const Floor here = Here(); here != g_state.here) {
         g_state.here = here;
@@ -354,16 +387,15 @@ void Step(CScene *scene) {
         }
     }
     std::erase_if(g_state.chests, [&](Found &chest) {
-        if (chest.slot < 0) {
-            return false;
-        }
-        const CTreasureBox &box = TreasureBoxMan->box[chest.slot];
-        if (box.state == TREASURE_BOX_STATE_UNOPENED && box.item[0] == chest.item) {
+        if (chest.slot < 0 || Stands(chest)) {
             return false;
         }
         Remember(chest.id);
         return true;
     });
+    if (g_state.fall > 0 && --g_state.fall == 0) {
+        info->SetHpRate(0.0f);
+    }
     const auto next = std::ranges::find_if(g_state.chests, [](const Found &chest) { return chest.slot < 0; });
     if (next != g_state.chests.end()) {
         const bool done = Place(*next, player->position);

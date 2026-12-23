@@ -20,19 +20,23 @@ one player's floor to another's, not live play together.
 - **Medals and saves:** an opened chest gives an ordinary item, so saves stay the game's. Not on boss floors, in events, or in Spheda.
 - **To find out:** the item kinds that count as plain; whether a chest beside the floor's own upsets its medal or its count of boxes.
 
-### Built so far (2026-12-23, compiled and the hub's tests passed: not run in the game yet)
+### Built so far (2026-12-23, run on the Thor with test saves and a hub on the PC)
 
 - `port/src/fallen_chests.cpp` and `server/hub/chests.py`; messages in `server/hub/PROTOCOL.md`. One short connection for each question, over the towns' own link.
 - **Changed from the plan:** the hub does not know which items are allowed, only that the numbers are small; the finder's game decides. A chest carries a plain item and perhaps a rare one, and the
   finder's game rolls for the rare one from the chest's number and a number of the device's own, so going in and out does not roll again.
-- **Plain:** georama materials, recovery, throwing and powders, not unique or rubbish, and not what strengthens for good (Fruit of Eden, Level Up Powder, Potato Pie, Witch Parfait).
+- **Plain:** georama materials, recovery, throwing and powders with `ITEM_ATTRIBUTE_TRUSH` (it means "may be thrown away", not rubbish) and not unique, and not what strengthens for good (Fruit of Eden, Level Up Powder, Potato Pie, Witch Parfait).
   **Rare:** weapons (not rods) and clothes. A weapon is passed over when its first parameter is more than 1.25 times that of the finder's in the same hand.
 - **A fall** counts in `IsRunDeadEvent`'s branch, which Resurrection Powder never reaches; Max and Monica only. Told to the hub in the next dungeon if there was no time.
 - **Found out:** nothing of a floor's medals counts boxes, only mimics. Boss floors have no box table, so a floor without the game's own boxes gets and takes none.
 - `fallen-chests.txt` beside `config.json` holds the device's number and the last 30 chests that were the player's own or are opened. A file `fallen-chests-test` there, with
-  a line `ITEM RARE` for each chest, stands in for the hub.
+  a line `ITEM RARE` for each chest (two at most, at the player's feet), stands in for the hub; `fall` on its first line has the player fall.
 - An older hub closes the connection and the floor stays as it is, so **the live hub must be updated before any of it is seen**.
-- Next: see it on the Thor: a chest's place, opening it with a full bag, the name over it, a fall, and the town's connection afterwards.
+- **Seen on the Thor:** two chests from the hub placed on Rainbow Butterfly Wood 1, one opened (name over it, item got, remembered), a fall that left a chest, the player's own
+  not offered again, 60 FPS, and the town's connection as before. Game Over there goes on with the same floor and the same boxes.
+- **Chests must stay 60 apart:** `PickupCollision` gives each box the whole of the 128 places left, so many within 40 units of the player overrun the list and crash
+  (seen with sixty in one place). It is the original's; the floor's own boxes are 60 apart too.
+- Next: opening one with a full bag, a walk to a chest the hub sent, other dungeons, and the live hub's update.
 
 ## 2. A partner in the dungeon
 
