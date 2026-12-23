@@ -51,5 +51,5 @@ way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is
 ## Order
 1. The room alone, offline: Monica, one enemy, the score. Fun as bare lines, or it stops here.
 2. The Extras entry. Built.
-3. Ghosts, the high scores, neighbours. Built, tried on the Thor with a hub on the PC and recorded fights (`tools/demo/run.sh scenes`); the live hub does not have it yet.
+3. Ghosts, the high scores, neighbours. Built, tried on the Thor with a hub on the PC and recorded fights (`tools/demo/run.sh scenes`). Live and released as build 1369 (2026-12-23).
 4. Detail that grows.
