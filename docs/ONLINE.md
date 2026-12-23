@@ -1,5 +1,7 @@
 # Online play (branch `online-ghost`)
 
+See also docs/ONLINE_DUNGEONS.md, the plan for the dungeons.
+
 ## The plan (decided by the user, 2026-12-22): others in the story's towns
 
 It replaces a hub beside the story, planned earlier the same day. In their own game, players see others who are in the same town now.

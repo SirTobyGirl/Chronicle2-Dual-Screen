@@ -1,0 +1,46 @@
+# Online in the dungeons: plan (2026-12-23)
+
+Nothing here is built. It follows docs/ONLINE.md: other people's looks, made-up names and set data only, never typed text, and everything also works, emptier,
+without a connection. Floors are laid out at random for each player, so two players are never on the same floor: these features pass things from
+one player's floor to another's, not live play together.
+
+## 1. Fallen adventurers' chests
+
+- **Leaving one:** when the player dies (`IsRunDeadEvent`, dng_main.cpp) the game picks one item of the bag at random and sends dungeon, floor, item number,
+  count and the made-up name. The player loses nothing.
+- **Only plain items:** things to use, eat, throw and make things from, one of each. Never key or story items, weapons, clothes, Ridepod parts, badges, photos or coins.
+  Both ends check: the hub refuses numbers outside its list, the game looks the item up again before it makes a chest.
+- **Finding one:** entering a floor asks the hub once for its chests. At most two, not the player's own, none opened before. The game's own
+  `CTreasureBoxManager::PutTreasureBox` puts it where the floor has room (`CheckArea`, 24 slots, the floor's own first), so opening, the map mark and the bag's limits are the
+  game's. The name stands over it, as in town.
+- **Hub:** a request over HTTP or a short connection, no plaza. Keeps the newest 30 a floor for 14 days: numbers, a name and a date, nothing of whose. A few a day from
+  one connection.
+- **Medals and saves:** an opened chest gives an ordinary item, so saves stay the game's. Not on boss floors, in events, or in Spheda.
+- **To find out:** the item kinds that count as plain; whether a chest beside the floor's own upsets its medal or its count of boxes.
+
+## 2. A partner in the dungeon
+
+- **Who:** someone met in town. A tap on them (or in a list on the lower screen) makes a copy of their look and name a partner; three can be kept, in a file of the
+  Thor's, never in a save. They play on; the partner is a copy that the game moves.
+- **Calling:** a button on the lower screen, in play only. They come beside the player for 45 seconds, follow, and fight what the player has locked on to (`target_no`),
+  or stay close with no target. Nothing hurts them.
+- **Energy:** their own, not the player's ABS. Each attack uses some. At none they leave and rest until the next floor, so the next partner is called.
+- **Fighting:** the look is a `Visitor`. A hit is a `CColPrim` with a damage row of the game's (`SetDamage`), against monsters only, from a source that gives the player's
+  weapons no experience. Strength follows the player's own weapons, about a third of a hit, so that it helps and does not play the game for them.
+- **To find out, in this order:** a visitor's models fit in a dungeon's memory and picture table; the attack motions load beside the town's; frame rate with one in a
+  fight (Standard, Turnip); a path round walls (the game's monsters have one; otherwise they reappear beside the player when left behind); what floors with a medal condition or a
+  Max-only or Monica-only seal should do.
+
+## 3. SirTobyGirl as Flotsam
+
+- Met rarely: in a town when the person is there or as a ghost, or once in a while on a floor (about one in thirty), standing by. Coming close, they join for that floor, free of energy.
+- Fights with dynamite: Flotsam's motions are already loaded in town (`online_visitor.cpp`), and explosions are damage kind `DAMAGE_KIND_ITEM`. Harms monsters only.
+- The hub keeps the rate and gives the look only as it does now (`KEPT`), so nobody else can pose as them.
+
+## Order
+
+1. Chests: small, and gives dungeons life at once.
+2. One partner that follows and does not fight, to settle memory and frame rate. Then fighting, energy, the three places.
+3. Flotsam and dynamite, on top of the partner.
+
+Each is tried with test saves and pretend players first, then with the Thor and the Pixel.
