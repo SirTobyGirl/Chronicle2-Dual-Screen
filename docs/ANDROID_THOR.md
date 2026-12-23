@@ -1002,7 +1002,7 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   drawn and fought. The cull mode and front face are set again after each `vkCmdBindPipeline` (`draw.cpp`). `invariant gl_Position` and 24-bit depth did
   not help. Checked with `--frames 3000 --screenshot` on the same scripted walk: the own driver's image now matches Turnip's.
 
-## Stick lights (2026-12-23, branch thor-lights; not run on the Thor yet)
+## Stick lights (2026-12-23, branch thor-lights)
 
 - **How they are set:** `/sys/class/sn3112l/led/brightness` (left) and `sn3112r` (right), which any app may write: `1-R:G:B`, each 0 to 255 already multiplied by the
   brightness. Found in AYN's OdinSettings.apk. One write for the whole text (the shell's `echo`, not its `printf`), line ending or not. Reading them gives an I/O error.
@@ -1014,4 +1014,5 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   A pulse takes 1.8 s: nothing flashes. Settings > Stick Lights: Off, Warnings, Full (`lights=` in `thor-settings.txt`; Full as it comes).
 - **The player's colours come back** at `onPause` and at exit; after a crash the marker `lights-in-use` has them put back at the next start
   (`ChronicleTwoLights.java`). Rings switched off are never touched; unreadable settings leave the lights alone.
-- **To check:** that the app may read those settings, the look of a fade at low brightness, and whether AYN's software writes over them.
+- **On the Thor (2026-12-23):** the app reads those settings and writes the rings; a dungeon with Max gave blue on both, and leaving gave the player's colours back
+  (by the log and the marker, not by eye). **To check by eye:** the colours and fades at low brightness, the warnings, and whether AYN's software writes over them.
