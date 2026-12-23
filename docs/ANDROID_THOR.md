@@ -1060,3 +1060,15 @@ online play with US data.
 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DPLATFORM=PC -DCT_LTO=off
 -DCT_BUILD_TESTS=OFF`, then `ninja`. It had been broken by the frame pacing (`present.cpp`) and the stick lights
 (`thor_lights.cpp`) and builds again.
+
+## Turning parts on the lower map
+
+An anime point (`CObjAnime`) names a part, a piece and mostly a **frame** inside the piece, and the game turns that frame
+alone about its own origin. The map used to turn the whole piece, and without end: in the locomotive (`s08`) the gauge
+needles took the engine cab round with them. `thor_mapbake.cpp` now bakes such a frame as a model of its own, and follows
+the point's mode: loop, repeat, back and forth, or stop at the end. Clock hands, frames that look at the player and ones that
+tremble stay still, as before.
+
+Compared before and after on the PC (`--jump town:N`): 72 maps with turning parts, 64 of which gave a model, all with the
+same number of triangles as before. In `s08` 144 of 5231 turn, where 3365 did. Maps whose main piece used to turn (`s09`,
+`s37`, `d04b01`, `g03` and others) open zoomed out further, as their size is now measured with that piece in it.

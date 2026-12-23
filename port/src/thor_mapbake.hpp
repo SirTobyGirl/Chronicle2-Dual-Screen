@@ -44,11 +44,21 @@ struct Placement {
     float m[12] = {};
 };
 
-// A piece the scene turns: its euler angles (radians) are param at the start and grow by speed every game tick, as the
-// game's own CObjAnime loop mode does.
+// Something the scene turns, a whole piece or one frame of it (a gauge's needle): its euler angles (radians) are param at the
+// start and change by speed every game tick, as the game's own CObjAnime does.
 struct Spinner {
+    enum Mode {
+        Loop,    // on and on
+        Hold,    // until `span` ticks are over, then it stays
+        Repeat,  // `span` ticks, then from the start again
+        PingPong // `span` ticks there and as many back
+    } mode = Loop;
+
     float param[3] = {0, 0, 0};
     float speed[3] = {0, 0, 0};
+    float span = 0;
+
+    void Angles(float ticks, float out[3]) const;
 };
 
 struct Mark {

@@ -615,8 +615,9 @@ void AppendSpinners(TownModel &model) {
                 continue;
             }
             const mapbake::Spinner &spin = baked->spinners[static_cast<size_t>(instance.spinner)];
-            float                   turn[12];
-            EulerRotation(spin.param[0] + spin.speed[0] * ticks, spin.param[1] + spin.speed[1] * ticks, spin.param[2] + spin.speed[2] * ticks, turn);
+            float                   angles[3], turn[12];
+            spin.Angles(ticks, angles);
+            EulerRotation(angles[0], angles[1], angles[2], turn);
             float local[12], world[12];
             mapbake::Multiply(instance.m, turn, local);
             mapbake::Multiply(placement.m, local, world);

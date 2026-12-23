@@ -5,14 +5,17 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <compare>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
+#include "funcpoint.hpp"
 #include "log/log.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/vfs.hpp"
@@ -34,6 +37,25 @@ void Multiply(const float a[12], const float b[12], float out[12]) {
         r[row * 4 + 3] = a[row * 4] * b[3] + a[row * 4 + 1] * b[7] + a[row * 4 + 2] * b[11] + a[row * 4 + 3];
     }
     std::memcpy(out, r, sizeof r);
+}
+
+void Spinner::Angles(float ticks, float out[3]) const {
+    switch (mode) {
+        case Loop:
+            break;
+        case Hold:
+            ticks = std::min(ticks, span);
+            break;
+        case Repeat:
+            ticks = span > 0.0f ? std::fmod(ticks, span) : 0.0f;
+            break;
+        case PingPong:
+            ticks = span > 0.0f ? span - std::abs(std::fmod(ticks, span * 2.0f) - span) : 0.0f;
+            break;
+    }
+    for (int i = 0; i < 3; i++) {
+        out[i] = param[i] + speed[i] * ticks;
+    }
 }
 
 int Baked::PartIndex(const std::string &name) const {
@@ -293,14 +315,60 @@ struct Gltf {
         return true;
     }
 
-    // Every triangle of the model, in the model's own space (the nodes' transforms applied). `texture_of` registers a texture path.
+    // The node of that name, looked for as the game does (mgCFrame::SearchFrame: names end at "--"), or -1. `parent` becomes the
+    // transform it hangs from.
+    int FindNode(const std::string &name, M4 &parent) const {
+        if (!doc.contains("scenes") || !doc.contains("nodes")) {
+            return -1;
+        }
+        const std::string wanted = name.substr(0, name.find("--"));
+        auto              Search = [&](auto &&self, int node_index, const M4 &above) -> int {
+            const Json       &node = doc["nodes"][node_index];
+            const std::string own = node.value("name", "");
+            if (own.substr(0, own.find("--")) == wanted) {
+                parent = above;
+                return node_index;
+            }
+            if (node.contains("children")) {
+                const M4 world = Mul(above, NodeMatrix(node));
+                for (const Json &child : node["children"]) {
+                    if (const int found = self(self, child.get<int>(), world); found >= 0) {
+                        return found;
+                    }
+                }
+            }
+            return -1;
+        };
+        for (const Json &root : doc["scenes"][doc.value("scene", 0)]["nodes"]) {
+            if (const int found = Search(Search, root.get<int>(), M4()); found >= 0) {
+                return found;
+            }
+        }
+        return -1;
+    }
+
+    bool Holds(int node_index, int wanted) const {
+        const Json &node = doc["nodes"][node_index];
+        if (!node.contains("children")) {
+            return false;
+        }
+        return std::any_of(node["children"].begin(), node["children"].end(),
+                           [&](const Json &child) { return child.get<int>() == wanted || Holds(child.get<int>(), wanted); });
+    }
+
+    // Every triangle of the model, in the model's own space (the nodes' transforms applied), without the nodes in `cuts` and what
+    // hangs from them. With `only` a node, that one and what hangs from it instead, about its own origin. `texture_of` registers a
+    // texture path.
     template <class F>
-    void Triangles(std::vector<RawTri> &out, F &&texture_of) const {
+    void Triangles(std::vector<RawTri> &out, F &&texture_of, int only = -1, const std::vector<int> &cuts = {}) const {
         if (!doc.contains("scenes") || !doc.contains("nodes")) {
             return;
         }
         const Json &scene = doc["scenes"][doc.value("scene", 0)];
         auto        Walk = [&](auto &&self, int node_index, const M4 &parent) -> void {
+            if (std::find(cuts.begin(), cuts.end(), node_index) != cuts.end()) {
+                return;
+            }
             const Json &node = doc["nodes"][node_index];
             const M4    world = Mul(parent, NodeMatrix(node));
             if (node.contains("mesh")) {
@@ -406,11 +474,64 @@ struct Gltf {
                 }
             }
         };
+        if (only >= 0) {
+            const M4 own = NodeMatrix(doc["nodes"][only]);
+            M4       back;
+            for (int i = 0; i < 3; i++) {
+                back.m[i * 4 + 3] = -own.m[i * 4 + 3];
+            }
+            Walk(Walk, only, back);
+            return;
+        }
         for (const Json &root : scene["nodes"]) {
             Walk(Walk, root.get<int>(), M4());
         }
     }
 };
+
+// What an anime point does to the angles, or nothing if it leaves them alone here: the hands of a clock, what looks at the player
+// and what trembles stay as they were built.
+std::optional<Spinner> MakeSpinner(const Json &anime) {
+    // The game keeps these in degrees (CObjAnime::SetParam turns them into radians for the frame).
+    constexpr float kRadians = 3.14159265f / 180.0f;
+    const char     *axes[3][3] = {
+        {"param_x", "speed_x", "end_x"},
+        {"param_y", "speed_y", "end_y"},
+        {"param_z", "speed_z", "end_z"}
+    };
+    Spinner s;
+    float   span = -1.0f; // until the first axis is past its end, which stops all three (CheckOver)
+    for (int i = 0; i < 3; i++) {
+        const float param = anime.value(axes[i][0], 0.0f), speed = anime.value(axes[i][1], 0.0f), end = anime.value(axes[i][2], 0.0f);
+        s.param[i] = param * kRadians;
+        s.speed[i] = speed * kRadians;
+        if (speed != 0.0f) {
+            const float ticks = std::max(0.0f, (end - param) / speed);
+            span = span < 0.0f ? ticks : std::min(span, ticks);
+        }
+    }
+    if (span < 0.0f) {
+        return std::nullopt;
+    }
+    s.span = span;
+    switch (anime.value("mode", 0)) {
+        case OBJ_ANIME_MODE_LOOP:
+            s.mode = Spinner::Loop;
+            break;
+        case OBJ_ANIME_MODE_STOP:
+            s.mode = Spinner::Hold;
+            break;
+        case OBJ_ANIME_MODE_REPEAT:
+            s.mode = Spinner::Repeat;
+            break;
+        case OBJ_ANIME_MODE_PINGPONG:
+            s.mode = Spinner::PingPong;
+            break;
+        default:
+            return std::nullopt;
+    }
+    return s;
+}
 
 // A light beam: pure white across the face and faded away at one end. The game adds these to the picture behind them; drawn
 // here they would be solid bars across the map (the shafts of light in Rainbow Butterfly Wood).
@@ -482,13 +603,13 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
         }
     }
 
-    // What the scene turns: anime points name a part and one of its pieces.
-    std::map<std::pair<std::string, std::string>, const Json *> spin_by_piece;
-    auto                                                        CollectSpins = [&](const Json &points, const std::string *part_name) {
+    // What the scene turns: anime points name a part, one of its pieces and mostly a frame of that piece, which then turns alone.
+    std::map<std::pair<std::string, std::string>, std::map<std::string, const Json *>> spin_by_piece;
+    auto                                                                               CollectSpins = [&](const Json &points, const std::string *part_name) {
         for (const Json &point : points) {
             if (point.value("type", "") == "anime" && point.contains("anime") && point["anime"].value("kind", 0) == 2) {
                 const Json &a = point["anime"];
-                spin_by_piece[{part_name ? *part_name : a.value("parts_name", ""), a.value("piece_name", "")}] = &a;
+                spin_by_piece[{part_name ? *part_name : a.value("parts_name", ""), a.value("piece_name", "")}][a.value("frame_name", "")] = &a;
             }
         }
     };
@@ -498,16 +619,26 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
 
     auto baked = std::make_shared<Baked>();
     baked->map = name;
-    std::vector<std::string>   model_paths;
-    std::map<std::string, int> model_index;
-    auto                       ModelOf = [&](const std::string &path) {
-        const auto found = model_index.find(path);
-        if (found != model_index.end()) {
-            return found->second;
+
+    struct Wanted {
+        std::string      path;
+        int              only = -1; // one node of it
+        std::vector<int> cuts;      // or all but these
+        auto             operator<=>(const Wanted &) const = default;
+    };
+
+    std::vector<Wanted>   model_list;
+    std::map<Wanted, int> model_index;
+    auto                  ModelOf = [&](const Wanted &model) {
+        const auto [entry, added] = model_index.try_emplace(model, static_cast<int>(model_list.size()));
+        if (added) {
+            model_list.push_back(model);
         }
-        model_paths.push_back(path);
-        model_index[path] = static_cast<int>(model_paths.size()) - 1;
-        return static_cast<int>(model_paths.size()) - 1;
+        return entry->second;
+    };
+    auto AddSpinner = [&](const Spinner &s) {
+        baked->spinners.push_back(s);
+        return static_cast<int>(baked->spinners.size()) - 1;
     };
 
     // The map's own floor model: map/.../<name>.gltf outside the model packs.
@@ -524,7 +655,7 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
         Part part;
         part.name = "__floor__";
         Instance instance;
-        instance.model = ModelOf(*floor);
+        instance.model = ModelOf({*floor, -1, {}});
         const M4 identity;
         To34(identity, instance.m);
         part.instances.push_back(instance);
@@ -553,23 +684,55 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
             if (model.empty()) {
                 continue;
             }
+            const M4 own = EulerMatrix(piece["rotation"], piece["scale"], piece["position"]);
             Instance instance;
-            instance.model = ModelOf(model);
-            To34(EulerMatrix(piece["rotation"], piece["scale"], piece["position"]), instance.m);
+            Wanted   rest{model, -1, {}};
+            To34(own, instance.m);
             const auto spin = spin_by_piece.find({pname, piece.value("name", "")});
             if (spin != spin_by_piece.end()) {
-                Spinner s;
-                // The game keeps these in degrees (CObjAnime::SetParam turns them into radians for the frame).
-                constexpr float kRadians = 3.14159265f / 180.0f;
-                s.param[0] = spin->second->value("param_x", 0.0f) * kRadians;
-                s.param[1] = spin->second->value("param_y", 0.0f) * kRadians;
-                s.param[2] = spin->second->value("param_z", 0.0f) * kRadians;
-                s.speed[0] = spin->second->value("speed_x", 0.0f) * kRadians;
-                s.speed[1] = spin->second->value("speed_y", 0.0f) * kRadians;
-                s.speed[2] = spin->second->value("speed_z", 0.0f) * kRadians;
-                baked->spinners.push_back(s);
-                instance.spinner = static_cast<int>(baked->spinners.size()) - 1;
+                struct Turning {
+                    Spinner spinner;
+                    M4      parent;
+                };
+
+                std::map<int, Turning> turning; // by node
+                Gltf                   g;
+                const bool             loaded = g.Load(files, model);
+                for (const auto &[frame, anime] : spin->second) {
+                    const std::optional<Spinner> s = MakeSpinner(*anime);
+                    if (!s) {
+                        continue;
+                    }
+                    M4        parent;
+                    const int node = loaded && !frame.empty() ? g.FindNode(frame, parent) : -1;
+                    if (node >= 0) {
+                        turning[node] = {*s, parent};
+                    } else if (instance.spinner < 0) {
+                        instance.spinner = AddSpinner(*s); // no such frame: the game turns the piece
+                    }
+                }
+                if (instance.spinner >= 0) {
+                    turning.clear(); // the whole piece turns, and its frames with it
+                }
+                for (const auto &[node, turn] : turning) {
+                    // One that hangs from another goes round with that.
+                    if (std::any_of(turning.begin(), turning.end(), [&, inner = node](const auto &other) { return g.Holds(other.first, inner); })) {
+                        continue;
+                    }
+                    rest.cuts.push_back(node);
+                    const M4 local = NodeMatrix(g.doc["nodes"][node]);
+                    M4       place;
+                    for (int i = 0; i < 3; i++) {
+                        place.m[i * 4 + 3] = local.m[i * 4 + 3];
+                    }
+                    Instance frame;
+                    frame.model = ModelOf({model, node, {}});
+                    frame.spinner = AddSpinner(turn.spinner);
+                    To34(Mul(Mul(own, turn.parent), place), frame.m);
+                    part.instances.push_back(frame);
+                }
             }
+            instance.model = ModelOf(rest);
             part.instances.push_back(instance);
         }
         if (!part.instances.empty()) {
@@ -592,11 +755,11 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
         texture_index[path] = static_cast<int>(textures.size()) - 1;
         return static_cast<int>(textures.size()) - 1;
     };
-    std::vector<RawModel> raw(model_paths.size());
-    for (size_t i = 0; i < model_paths.size(); i++) {
+    std::vector<RawModel> raw(model_list.size());
+    for (size_t i = 0; i < model_list.size(); i++) {
         Gltf g;
-        if (g.Load(files, model_paths[i])) {
-            g.Triangles(raw[i].tris, TextureOf);
+        if (g.Load(files, model_list[i].path)) {
+            g.Triangles(raw[i].tris, TextureOf, model_list[i].only, model_list[i].cuts);
         }
     }
 

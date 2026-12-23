@@ -2,3 +2,4 @@ Bombs and other throwable items can be thrown from the three item buttons.
 The missable photo list leaves out photos you have already taken.
 Someone who falls in a dungeon leaves a chest there for others to find, and you may find theirs.
 The US version, Dark Cloud 2, now works as well as the PAL one: choose your own disc image during setup.
+Fixed: the map on the lower screen no longer spins around inside the locomotive, and in other places with moving parts.
