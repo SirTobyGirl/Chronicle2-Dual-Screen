@@ -1,4 +1,5 @@
 #include "common.h"
+
 #include "online_menu.hpp"
 
 #ifdef __ANDROID__
@@ -58,7 +59,8 @@ bool     g_key = false;  // T, as it was last time
 uint16_t g_held = 0;
 int      g_page = kSay;
 int      g_at = 0;
-int      g_unseen = 0; // polls since the game last came to draw it
+bool     g_who = false; // over the groups, who is in the player's own
+int      g_unseen = 0;  // polls since the game last came to draw it
 
 constexpr int kUnseen = 10; // then a menu, a scene or a loading screen is in its place, and has the pad
 
@@ -77,16 +79,31 @@ std::vector<Item> Items(int page) {
         if (online::RidepodOffer() == online::Ride::Ready) {
             items.push_back({online::Riding() ? "LEAVE THE RIDEPOD" : "RIDEPOD", [] { online::ToggleRidepod(); }, true});
         }
+    } else if (page == kGroups && g_who) {
+        for (const online::Member &member : online::Members()) {
+            items.push_back({std::format("{}{}: {}", member.name, member.you ? " (YOU)" : "", member.place.empty() ? "SOMEWHERE IN TOWN" : member.place), {}, false});
+        }
+        items.push_back({"BACK", [] {
+                             g_who = false;
+                             g_at = 0;
+                         },
+                         false});
     } else if (page == kGroups) {
         const online::Status status = online::GetStatus();
         for (const online::Group &group : online::Groups()) {
             const bool here = group.number == status.group;
             const bool full = group.players >= online::kGroupSize;
-            Item       item{std::format("GROUP {}: {} / {}{}", group.number, group.players, online::kGroupSize, here ? "  YOU ARE HERE" : full ? "  FULL"
-                                                                                                                                               : ""),
+            Item       item{std::format("GROUP {}: {} / {}{}", group.number, group.players, online::kGroupSize, here ? "  YOU ARE HERE: SEE WHO" : full ? "  FULL"
+                                                                                                                                                        : ""),
                             {},
                       true};
-            if (!here && !full) {
+            if (here) {
+                item.act = [] {
+                    g_who = true;
+                    g_at = 0;
+                };
+                item.closes = false;
+            } else if (!full) {
                 item.act = [number = group.number] { online::ChangeGroup(number); };
             }
             items.push_back(std::move(item));
@@ -131,6 +148,7 @@ void Turn(int direction) {
         g_page = (g_page + direction + kPages) % kPages;
     } while (!Offered(g_page));
     g_at = 0;
+    g_who = false;
 }
 
 // The left stick as a D-pad, for the menu alone.
@@ -146,6 +164,10 @@ uint16_t Buttons(const InputPadState &pad) {
 }
 
 void Move(uint16_t pressed) {
+    if ((pressed & kInputCircle) != 0 && std::exchange(g_who, false)) {
+        g_at = 0;
+        return;
+    }
     if ((pressed & (kInputCircle | kInputTriangle | kInputStart)) != 0) {
         g_open = false;
         return;
@@ -199,6 +221,7 @@ void Poll() {
         g_open = !g_open;
         g_page = Offered(kSay) ? kSay : kPartners;
         g_at = 0;
+        g_who = false;
     } else if (g_open) {
         Move(pressed);
     }

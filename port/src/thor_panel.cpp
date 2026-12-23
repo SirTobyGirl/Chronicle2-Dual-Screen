@@ -1070,7 +1070,7 @@ bool TownTouch(int action, float x, float y) {
 // actions for the game for ProcessTick. Called from the draw, so the tabs answer in a town or a menu too. items_live: the
 // character is in play, so the items can be used and moved.
 bool        SettingsTouch(int action, float x, float y);
-extern bool g_setting_online, g_setting_groups;
+extern bool g_setting_online, g_setting_groups, g_setting_who;
 
 // In a town, where the bar's three item buttons are no use: Chat and how many are here while others can be, and the Ridepod's
 // between them once Max has one. Without it Chat has that place too.
@@ -1126,6 +1126,7 @@ bool HubTouch(int action, float x, float y) {
         const bool open = g_page == kPageSettings && g_setting_groups;
         g_page = open ? -1 : kPageSettings;
         g_setting_online = g_setting_groups = !open;
+        g_setting_who = false;
     } else if (g_page == kPageChat) {
         for (int i = 0; i < static_cast<int>(online::kEmotes.size()); i++) {
             if (PhraseBox(i).Contains(x, y)) {
@@ -3766,6 +3767,7 @@ constexpr int kOnlineRow = static_cast<int>(SettingRow::Online);
 constexpr Box kSettingOther{790, 36, 400, 68};
 bool          g_setting_online = false; // the second page is open
 bool          g_setting_groups = false; // and over it the town's groups
+bool          g_setting_who = false;    // and over those, who is in the player's own
 
 constexpr int kGroupsShown = 14; // and the button for a new one
 
@@ -4027,20 +4029,39 @@ void DrawGroupsPage() {
         DrawButton(box, "", here || !full);
         Text(title.c_str(), box.x + 24, box.y + 24, 4);
         char line[40];
-        std::snprintf(line, sizeof line, "%d / %d  %s", group.players, online::kGroupSize, here ? "YOU ARE HERE" : full ? "FULL"
-                                                                                                                        : "TAP TO JOIN");
+        std::snprintf(line, sizeof line, "%d / %d  %s", group.players, online::kGroupSize, here ? "YOU ARE HERE: SEE WHO" : full ? "FULL"
+                                                                                                                                 : "TAP TO JOIN");
         Text(line, box.x + 24, box.y + 84, 2);
+    }
+}
+
+// Who is in the player's own group, and where: so that friends in one town find each other.
+void DrawMembersPage() {
+    const std::vector<online::Member> members = online::Members();
+    for (std::size_t i = 0; i < members.size(); i++) {
+        const online::Member &member = members[i];
+        const Box             box{40, 134.0f + (90.0f * static_cast<float>(i)), 1160, 80};
+        Plate(box, member.you ? kGoldBright : kGoldDim, 200);
+        Text((member.name + (member.you ? " (YOU)" : "")).c_str(), box.x + 24, box.y + 26, 3);
+        Text(member.place.empty() ? "SOMEWHERE IN TOWN" : member.place.c_str(), box.x + 600, box.y + 26, 3);
     }
 }
 
 void DrawSettingsPage() {
     g_setting_groups = g_setting_groups && g_setting_online && online::InHub();
+    g_setting_who = g_setting_who && g_setting_groups;
     Plate({40, 30, 1160, 80});
-    Text(g_setting_groups ? "CHANGE GROUP" : g_setting_online ? "ONLINE SETTINGS"
-                                                              : "SETTINGS",
-         70, 48, 5);
+    const std::string title = g_setting_who      ? "GROUP " + std::to_string(online::GetStatus().group)
+                              : g_setting_groups ? "CHANGE GROUP"
+                              : g_setting_online ? "ONLINE SETTINGS"
+                                                 : "SETTINGS";
+    Text(title.c_str(), 70, 48, 5);
     if (online::Available()) {
         DrawButton(kSettingOther, g_setting_online ? "BACK" : "ONLINE SETTINGS", true);
+    }
+    if (g_setting_who) {
+        DrawMembersPage();
+        return;
     }
     if (g_setting_groups) {
         DrawGroupsPage();
@@ -4072,6 +4093,9 @@ bool SettingsTouch(int action, float x, float y) {
     auto hit = [&]() {
         if (online::Available() && kSettingOther.Contains(x, y)) {
             return kSettingRows * 3;
+        }
+        if (g_setting_who) {
+            return -1;
         }
         if (g_setting_groups) {
             const int shown = std::min(static_cast<int>(online::Groups().size()), kGroupsShown);
@@ -4105,14 +4129,16 @@ bool SettingsTouch(int action, float x, float y) {
         g_setting_press = hit();
     } else if (action == 1) {
         if (g_setting_press == kSettingRows * 3 && hit() == g_setting_press) {
-            if (!std::exchange(g_setting_groups, false)) {
+            if (!std::exchange(g_setting_who, false) && !std::exchange(g_setting_groups, false)) {
                 g_setting_online = !g_setting_online;
             }
         } else if (g_setting_press > kSettingRows * 3 && hit() == g_setting_press) {
             const std::vector<online::Group> &groups = online::Groups();
             const auto                        i = static_cast<std::size_t>(g_setting_press - (kSettingRows * 3) - 1);
             const bool                        fresh = i >= std::min(groups.size(), static_cast<std::size_t>(kGroupsShown));
-            if (!fresh || online::GetStatus().here > 1) {
+            if (!fresh && groups[i].number == online::GetStatus().group) {
+                g_setting_who = true;
+            } else if (!fresh || online::GetStatus().here > 1) {
                 online::ChangeGroup(fresh ? 0 : groups[i].number);
             }
         } else if (g_setting_press >= 0 && hit() == g_setting_press) {

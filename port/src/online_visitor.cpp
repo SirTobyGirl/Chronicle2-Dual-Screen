@@ -121,6 +121,7 @@ void Visitor::SetLook(const Look &look, bool ghost) {
 }
 
 void Visitor::Hear(const Move &move, double now) {
+    map_ = District(move.map, move.position[0], move.position[2]);
     // Messages that arrive in a bunch are spread out again.
     const double at = heard_.empty() ? now : std::clamp(heard_.back().at + kPeriod, now - kPeriod, now + kPeriod);
     heard_.push_back({at, move});

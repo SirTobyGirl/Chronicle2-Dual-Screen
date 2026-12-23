@@ -68,6 +68,15 @@ struct Group {
     int players;
 };
 
+// The players of this group, ghosts left out: the player first, then the others by name.
+struct Member {
+    std::string name;
+    std::string place; // the game's name for where they are; empty until they have been heard from
+    bool        you = false;
+};
+
+std::vector<Member> Members();
+
 inline constexpr int      kGroupSize = 8;
 const std::vector<Group> &Groups();
 void                      ChangeGroup(int number); // 0 for a new one
