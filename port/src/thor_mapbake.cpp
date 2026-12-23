@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <compare>
 #include <cstring>
@@ -234,11 +235,62 @@ struct RawTri {
     float uv[3][2];
     int   texture; // index into the baker's texture list, or -1
     bool  fades;   // a corner's own alpha is nothing
+    int   light;   // the sheet of added light it belongs to (RawModel::lights), or -1
 };
 
 struct RawModel {
     std::vector<RawTri> tris;
+    int                 lights = 0; // sheets the game adds to what is behind them
 };
+
+// How a frame is mixed with what is behind it, from the flags after "--" in its name (read as mgSetFrameAttr does).
+enum class Mix {
+    Unsaid,
+    Plain,
+    Add,
+    Subtract
+};
+
+Mix MixOf(const std::string &name) {
+    const size_t marker = name.find("--");
+    if (marker == std::string::npos) {
+        return Mix::Unsaid;
+    }
+    const auto Lower = [&](size_t at) { return at < name.size() ? static_cast<char>(std::tolower(static_cast<unsigned char>(name[at]))) : '\0'; };
+    for (size_t i = marker + 2; i < name.size(); i++) {
+        switch (Lower(i)) {
+            case 'a': {
+                const char first = Lower(i + 1), second = Lower(i + 2);
+                if (first == 'p' && second == 'p') {
+                    return Mix::Add;
+                }
+                if (first == 'n' && second == 'n') {
+                    return Mix::Subtract;
+                }
+                if (first == 'o' && second == 'f') {
+                    return Mix::Plain;
+                }
+                i += 2;
+                break;
+            }
+            case 'z':
+                i += Lower(i + 1) == 'p' ? 2 : 1;
+                break;
+            case 'c':
+            case 'n':
+            case 'f':
+            case 's':
+            case 'm':
+            case 'b':
+            case 'o':
+                i++;
+                break;
+            default:
+                break;
+        }
+    }
+    return Mix::Unsaid;
+}
 
 struct Gltf {
     Json                 doc;
@@ -358,20 +410,22 @@ struct Gltf {
 
     // Every triangle of the model, in the model's own space (the nodes' transforms applied), without the nodes in `cuts` and what
     // hangs from them. With `only` a node, that one and what hangs from it instead, about its own origin. `texture_of` registers a
-    // texture path.
+    // texture path. A frame passes its way of mixing on to what hangs from it; frames that darken what is behind them are left out.
     template <class F>
-    void Triangles(std::vector<RawTri> &out, F &&texture_of, int only = -1, const std::vector<int> &cuts = {}) const {
+    void Triangles(RawModel &model, F &&texture_of, int only = -1, const std::vector<int> &cuts = {}) const {
         if (!doc.contains("scenes") || !doc.contains("nodes")) {
             return;
         }
         const Json &scene = doc["scenes"][doc.value("scene", 0)];
-        auto        Walk = [&](auto &&self, int node_index, const M4 &parent) -> void {
+        auto        Walk = [&](auto &&self, int node_index, const M4 &parent, Mix above) -> void {
             if (std::find(cuts.begin(), cuts.end(), node_index) != cuts.end()) {
                 return;
             }
             const Json &node = doc["nodes"][node_index];
             const M4    world = Mul(parent, NodeMatrix(node));
-            if (node.contains("mesh")) {
+            const Mix   own = MixOf(node.value("name", ""));
+            const Mix   mix = own == Mix::Unsaid ? above : own;
+            if (node.contains("mesh") && mix != Mix::Subtract) {
                 for (const Json &prim : doc["meshes"][node["mesh"].get<int>()]["primitives"]) {
                     const int mode = prim.value("mode", 4);
                     if (mode != 4 && mode != 5 && mode != 6) {
@@ -437,8 +491,10 @@ struct Gltf {
                     if (alpha < 0.3) {
                         continue;
                     }
+                    const int light = mix == Mix::Add ? model.lights++ : -1;
                     for (const auto &t : tris) {
                         RawTri r;
+                        r.light = light;
                         r.texture = texture;
                         r.fades = false;
                         bool ok = true;
@@ -464,13 +520,13 @@ struct Gltf {
                         if (std::sqrt(cx * cx + cy * cy + cz * cz) / 2.0f < 0.5f) {
                             continue; // too small to show on a map
                         }
-                        out.push_back(r);
+                        model.tris.push_back(r);
                     }
                 }
             }
             if (node.contains("children")) {
                 for (const Json &child : node["children"]) {
-                    self(self, child.get<int>(), world);
+                    self(self, child.get<int>(), world, mix);
                 }
             }
         };
@@ -480,11 +536,11 @@ struct Gltf {
             for (int i = 0; i < 3; i++) {
                 back.m[i * 4 + 3] = -own.m[i * 4 + 3];
             }
-            Walk(Walk, only, back);
+            Walk(Walk, only, back, Mix::Unsaid);
             return;
         }
         for (const Json &root : scene["nodes"]) {
-            Walk(Walk, root.get<int>(), M4());
+            Walk(Walk, root.get<int>(), M4(), Mix::Unsaid);
         }
     }
 };
@@ -547,6 +603,25 @@ bool IsLightBeam(const RawTri &t, const Texture &picture) {
     };
     return White(t.uv[0][0], t.uv[0][1]) && White(t.uv[1][0], t.uv[1][1]) && White(t.uv[2][0], t.uv[2][1]) &&
            White((t.uv[0][0] + t.uv[1][0] + t.uv[2][0]) / 3.0f, (t.uv[0][1] + t.uv[1][1] + t.uv[2][1]) / 3.0f);
+}
+
+// Whether a face of added light has black in its picture, looked for at its corners, along its edges and in its middle. Black adds
+// nothing in the game, but drawn here it would cover what is behind.
+bool ShowsBlack(const RawTri &t, const Texture &picture) {
+    constexpr int kSteps = 4;
+    for (int i = 0; i <= kSteps; i++) {
+        for (int j = 0; i + j <= kSteps; j++) {
+            const float    a = static_cast<float>(i) / kSteps, b = static_cast<float>(j) / kSteps, c = 1.0f - a - b;
+            const float    u = a * t.uv[0][0] + b * t.uv[1][0] + c * t.uv[2][0], v = a * t.uv[0][1] + b * t.uv[1][1] + c * t.uv[2][1];
+            const auto     x = std::min(picture.width - 1, static_cast<uint32_t>((u - std::floor(u)) * static_cast<float>(picture.width)));
+            const auto     y = std::min(picture.height - 1, static_cast<uint32_t>((v - std::floor(v)) * static_cast<float>(picture.height)));
+            const uint8_t *texel = &picture.rgba[(static_cast<size_t>(y) * picture.width + x) * 4];
+            if (texel[3] >= 16 && std::max(texel[0], std::max(texel[1], texel[2])) <= 16) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 std::shared_ptr<const Baked> BakeMap(const std::string &name) {
@@ -759,7 +834,7 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     for (size_t i = 0; i < model_list.size(); i++) {
         Gltf g;
         if (g.Load(files, model_list[i].path)) {
-            g.Triangles(raw[i].tris, TextureOf, model_list[i].only, model_list[i].cuts);
+            g.Triangles(raw[i], TextureOf, model_list[i].only, model_list[i].cuts);
         }
     }
 
@@ -794,14 +869,27 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
         baked->textures[i].rgba = std::move(rgba);
     }
     baked->models.resize(raw.size());
-    size_t beams = 0;
+    size_t beams = 0, glows = 0;
     for (size_t i = 0; i < raw.size(); i++) {
+        // Sheets of added light that fade to black (a lamp's glow on the floor) are left out whole; water and waterfalls, added too
+        // but without black, stay.
+        std::vector<int> faces(static_cast<size_t>(raw[i].lights)), black(static_cast<size_t>(raw[i].lights));
+        for (const RawTri &t : raw[i].tris) {
+            if (t.light >= 0 && t.texture >= 0 && static_cast<size_t>(t.texture) < baked->textures.size() && baked->textures[static_cast<size_t>(t.texture)].width != 0) {
+                faces[static_cast<size_t>(t.light)]++;
+                black[static_cast<size_t>(t.light)] += ShowsBlack(t, baked->textures[static_cast<size_t>(t.texture)]) ? 1 : 0;
+            }
+        }
         for (const RawTri &t : raw[i].tris) {
             if (t.texture < 0 || static_cast<size_t>(t.texture) >= baked->textures.size() || baked->textures[static_cast<size_t>(t.texture)].width == 0) {
                 continue; // no picture to show (collision hulls and helper planes)
             }
             if (IsLightBeam(t, baked->textures[static_cast<size_t>(t.texture)])) {
                 beams++;
+                continue;
+            }
+            if (t.light >= 0 && black[static_cast<size_t>(t.light)] * 3 >= faces[static_cast<size_t>(t.light)]) {
+                glows++;
                 continue;
             }
             for (int k = 0; k < 3; k++) {
@@ -852,8 +940,8 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     for (const Model &m : baked->models) {
         triangles += m.verts.size() / 3;
     }
-    CT_LOG_INFO(Menu, "thor: baked map {}: {} models ({} triangles), {} parts, {} placed, {} textures, {} spinners, {} light beam triangles left out", name, baked->models.size(),
-                triangles, baked->parts.size(), baked->placements.size(), textures.size(), baked->spinners.size(), beams);
+    CT_LOG_INFO(Menu, "thor: baked map {}: {} models ({} triangles), {} parts, {} placed, {} textures, {} spinners, {} light beam and {} glow triangles left out", name, baked->models.size(),
+                triangles, baked->parts.size(), baked->placements.size(), textures.size(), baked->spinners.size(), beams, glows);
     return baked;
 }
 

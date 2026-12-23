@@ -4,3 +4,4 @@ Someone who falls in a dungeon leaves a chest there for others to find, and you 
 The US version, Dark Cloud 2, now works as well as the PAL one: choose your own disc image during setup.
 Fixed: the map on the lower screen no longer spins around inside the locomotive, and in other places with moving parts.
 Cloud saves are now on the save screen: pick "Cloud save", choose a folder, and saves you make there stay in step with it. Other saves stay on your device. Saves you already sync become cloud saves.
+The lower map no longer shows black squares where lamps light the floor.

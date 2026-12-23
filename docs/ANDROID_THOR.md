@@ -1093,4 +1093,16 @@ Replaces the rule of "Save sync" above that every save is sent. The folder and t
   here moves to the next free number. An overwrite is refused if a sync has replaced that save since it was listed.
 - **Checked on the PC:** 8 new tests in `save_slots_test.cpp`; the screens headless, with a stand-in for the picker; and
   `ChronicleTwoSaveSync.java` on a desktop JVM with stand-ins for Android's classes and real folders (choosing, both directions,
-  two games on one number, offline, another folder, off, coming from an older build). **Not yet run on the Thor or with Google Drive.**
+  two games on one number, offline, another folder, off, coming from an older build). Then on the Thor, in
+  the test app with the US disc and a folder on the device: choosing the folder, a new cloud save, an overwrite, a save added from
+  outside, a load, and a save of the device that stayed out of the folder. **Not yet run with Google Drive, nor the move from an
+  older build on real saves.**
+- **US disc on the Thor:** converted there through the setup screen in 7 min 54 s, 85960 entries as on the PC; title, dungeon and town start.
+
+## Glows on the lower map (2026-12-23)
+
+A lamp's light on the floor showed as a black square: the game adds that sheet to what is behind it (`app` after `--` in the frame's
+name, read by `mgSetFrameAttr`), and the lower map draws only solid faces. The baker now leaves such a sheet out when at least a
+third of its faces show black in their picture; water, waves and waterfalls are marked `app` too but have no black, so they stay.
+Sheets that darken what is behind (`ann`) are left out. The mark passes to the frames below. Compared on the PC, old and new, on 128 maps:
+39 look different, and the 15 that changed most were looked at: the black squares are gone and floors and furniture stay.
