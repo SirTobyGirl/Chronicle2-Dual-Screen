@@ -31,7 +31,11 @@ way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is
   sounds, `DemoLower` is the lower screen, `ChronicleTwoDemoActivity` holds them. "Play while you wait" on the setup screen opens it; START leaves.
 - Hers are the game's: 180 units a second, 108 locked on, the five hits with their lunges and windows, the leap at 40 to 100 units, the charge, the flip.
 - Measured on the Thor with no setup running: 138 MB for the whole app, 2% of the GPU at its lowest clock, about a tenth of one core.
-- Not yet: played by a person, or played during a whole setup.
+- **The opening** (`DemoRoom.Stage`): choosing the disc goes straight in. The setup's bar and log fill the screen, the camera draws back from what turns out to
+  be a screen on the north wall, and comes to Monica and the start screen; A skips. The log names the files as the converter makes them
+  (`extract_newest`, `patches/kazarov-android-extract.patch`). In the fight the wall goes on showing it, and says when the game is ready; START goes there.
+- A whole setup with the demo played by scripted presses, memory as on an 8 GB Thor (2026-12-23): 522 s against 517 without, one other app ended, the same data.
+- Not yet: played by a person. Standing still and pressing A reached 5900 points, which may be too kind.
 
 ## Order
 1. The room alone, offline: Monica, one enemy, the score. Fun as bare lines, or it stops here.
