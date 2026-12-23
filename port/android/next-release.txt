@@ -1,0 +1,4 @@
+- New: play while your game installs. Pick your disc and Monica holds out in The Waiting Room until it is ready.
+- Your neighbours fight in the rooms next door, live or as ghosts, and there is a high score table. You are asked before anything connects.
+- Already set up? Title menu > Extras > Replay Install Demo. Pick the same group as a friend to be next door.
+- The install shows a steadier percentage, a clock and what it is working on.
