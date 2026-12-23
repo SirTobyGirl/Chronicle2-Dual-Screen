@@ -4,6 +4,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets later updates go in without a tap once the app is its own installer of record (Android 12+). -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- The first setup goes on while the player does something else (ChronicleTwoSetupService.java). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00403000" android:required="true" />
     <uses-feature android:name="android.hardware.vulkan.level" android:version="1" android:required="true" />
     <application
@@ -36,6 +41,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".ChronicleTwoSetupService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
         <!-- After an import: ends the process that converted the disc and starts the game in a new one. -->
         <activity
             android:name=".ChronicleTwoRestart"

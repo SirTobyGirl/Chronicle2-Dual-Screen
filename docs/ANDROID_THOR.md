@@ -783,10 +783,32 @@ All a player needs is the Thor and their own `Dark Chronicle (PAL).iso` on it: t
   native copy above; a janitor thread that `posix_fadvise(DONTNEED)`s the image and the output archive every 500 ms
   during extraction; one worker (`--ei chronicle.import_jobs N` to try others). With one worker: Planning peaks ~2.7
   GB, conversion holds ~1 GB, `MemFree` stays above 4.5 GB.
+- **Memory again (report AVBK3, 2026-12-23):** build 1345 ended by Android for memory, in front, with no game log: most likely this import, on a Thor
+  with less memory free (not proven; the import itself was never ended in our runs). The janitor above never worked as meant: `posix_fadvise` cannot drop
+  pages that are mapped, and the image is mapped whole; and the archive has a temporary name (`.dc2data-stage-*`) until it is done. The copy left the
+  picked image cached too: that file is behind Android's storage service, which `posix_fadvise`, `O_DIRECT` and `MADV_PAGEOUT` from the app do not reach.
+  Now (`android_setup.cpp`): `MADV_PAGEOUT` on every big mapping each 100 ms, `fdatasync` + `fadvise` on every big open file, and a copy that rests
+  while free memory is under 600 MB (about a minute instead of ten seconds). Taking memory and giving it back before the conversion was tried and
+  dropped: it made some runs worse. Measured with memory locked away by a helper; "kills" are other apps ended by `lowmemorykiller`, and the last column is
+  the nearest to the foreground (100 is the home screen, 900 and over idle in the background). Same `output_sha256` every time.
+
+  | Memory left to Android | Run | Kills | Nearest |
+  |---|---|---|---|
+  | as an 8 GB Thor | before, whole import (472 s) | 673 | 100 |
+  | as an 8 GB Thor | now, whole import in the background, screen off (517 s) | 1 | 975 |
+  | as an 8 GB Thor | now, to the end of planning, 3 runs | 6, 6, 1 | 955 |
+  | about 6.5 GB | before, whole import | 190 | 50 |
+  | about 6.5 GB | now, to the end of planning, 3 runs | 4, 5, 4 | 955 |
+
+- **A foreground service does the work** (`ChronicleTwoSetupService`, 2026-12-23), with a notification and a wake lock: it goes on when the player opens
+  another app or turns the screen off (tested, with USB in), and says when it is done. The setup screen only shows its state, and can be closed and opened.
+- **What setup leaves:** `logs/darkchronicle-setup.log` (step, memory; the crash report sends it as the log, so it has the log's line format, which the
+  collector insists on). A setup that was ended leaves the copied image and its stage, up to 8 GB: `clearLeftovers()` deletes them at the next start.
+- **To test it beside the player's game:** `CHRONICLE_APP_SUFFIX=.test ./build-android.sh profile` builds a copy with its own files.
 - **After the conversion the game starts in a new process** (`ChronicleTwoRestart`, 2026-12-22). Before, it went on in the converting one, whose
   allocators keep much of what they took: report M4EZW was ended by Android at 4.5 GB, playing at the Channel Entrance minutes into a new game.
   The game alone takes 1.7 to 2.1 GB and does not grow by standing, by the lower screen's pages or by changing areas (measured). The restart
-  was tested with `--ez chronicle.restart true`, not after a real conversion. The restart is not taken for a crash.
+  was tested with `--ez chronicle.restart true` and, 2026-12-23, after a real conversion. The restart is not taken for a crash.
 - **vm.max_map_count.** Past memory, the model pass ("Converting models and animation…") aborted with `Scudo ERROR:
   internal map failure (NO MEMORY)` at ~1 GB RSS: `/proc/self/maps` held 65531 entries, 31k one-page
   `[anon:scudo:secondary]` blocks each with an 8 KB guard. Scudo sends a size class's overflow to its secondary

@@ -181,7 +181,8 @@ final class ChronicleTwoCrashReport {
     }
 
     private static boolean isCrash(ApplicationExitInfo exit) {
-        boolean playing = exit.getImportance() == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+        // In front, or the first setup going on behind (ChronicleTwoSetupService.java).
+        boolean playing = exit.getImportance() <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE;
         switch (exit.getReason()) {
             case ApplicationExitInfo.REASON_CRASH:
             case ApplicationExitInfo.REASON_CRASH_NATIVE:

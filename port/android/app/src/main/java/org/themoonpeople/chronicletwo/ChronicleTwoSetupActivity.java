@@ -6,8 +6,6 @@ import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.StatFs;
-import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -25,7 +23,8 @@ import java.io.OutputStream;
  * The launcher entry. With current game data it hands straight over to ChronicleTwoActivity; without it (first run,
  * or an update that needs a newer conversion) the player picks their Dark Chronicle (PAL) disc image and it is
  * converted here on the Thor: copied into the app's folder (scoped storage gives no path to the original), converted
- * by kazarov's extractor (platform/android_setup.cpp), then the copy is deleted. Nothing is downloaded.
+ * by kazarov's extractor (platform/android_setup.cpp), then the copy is deleted. Nothing is downloaded. The work is
+ * ChronicleTwoSetupService's, so it goes on when the player looks at something else; this is its screen.
  *
  * The chosen image is remembered (a persisted read grant) so a later data version re-converts without asking again.
  * These are Thor preferences, kept apart from the game's saves (CLAUDE.md, save portability).
@@ -33,10 +32,8 @@ import java.io.OutputStream;
 public final class ChronicleTwoSetupActivity extends Activity {
     private static final String TAG = "ChronicleTwo";
     private static final int PICK_IMAGE = 41;
-    private static final String PREFS = "thor-setup";
-    private static final String PREF_IMAGE = "disc-image";
-    /** Room for the converted data (about 3.8 GB) and the extractor's scratch, beyond the copied image. */
-    private static final long WORK_SPACE = 6L << 30;
+    static final String PREFS = "thor-setup";
+    static final String PREF_IMAGE = "disc-image";
 
     static native boolean nativeDataMissing(String root);
 
@@ -52,8 +49,9 @@ public final class ChronicleTwoSetupActivity extends Activity {
     private TextView status;
     private ProgressBar progress;
     private Button choose;
-    private volatile boolean working;
-    private boolean converted; // in this process: the game gets another
+    private final android.os.Handler ticks = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick = this::tick;
+    private boolean watching; // an import to show, whenever this screen is in front
 
     @Override
     protected void onCreate(Bundle state) {
@@ -65,20 +63,23 @@ public final class ChronicleTwoSetupActivity extends Activity {
     private void startSetup() {
         System.loadLibrary("SDL3");
         System.loadLibrary("main");
+        // Opened again while the import goes on, or after it finished without this screen.
+        if (ChronicleTwoSetupService.state == ChronicleTwoSetupService.State.RUNNING) {
+            buildScreen();
+            watching = true;
+            watch();
+            return;
+        }
         if (!nativeDataMissing(dataRoot().getAbsolutePath())) {
             startGame();
             return;
         }
+        ChronicleTwoSetupService.clearLeftovers(this);
         buildScreen();
         // Test aid: adb push an image to files/ and am start ... --es chronicle.import_iso <name> converts it in place.
         String local = getIntent().getStringExtra("chronicle.import_iso");
         if (local != null) {
-            File image = new File(runDir(), local);
-            working = true;
-            choose.setEnabled(false);
-            progress.setVisibility(View.VISIBLE);
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            new Thread(() -> convert(image, null), "disc-import").start();
+            start(ChronicleTwoSetupService.local(this, new File(runDir(), local), getIntent().getIntExtra("chronicle.import_jobs", 0)));
             return;
         }
         Uri remembered = rememberedImage();
@@ -89,8 +90,12 @@ public final class ChronicleTwoSetupActivity extends Activity {
     }
 
     private File runDir() {
-        File root = getExternalFilesDir(null);
-        return root != null ? root : getFilesDir();
+        return runDir(this);
+    }
+
+    static File runDir(android.content.Context context) {
+        File root = context.getExternalFilesDir(null);
+        return root != null ? root : context.getFilesDir();
     }
 
     private File dataRoot() {
@@ -126,7 +131,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
         Intent game = new Intent(getIntent()).setClass(this, ChronicleTwoActivity.class);
         game.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         // Test aid: --ez chronicle.restart true takes that way without a conversion.
-        if (converted || getIntent().getBooleanExtra("chronicle.restart", false)) {
+        if (ChronicleTwoSetupService.state == ChronicleTwoSetupService.State.DONE || getIntent().getBooleanExtra("chronicle.restart", false)) {
             ChronicleTwoRestart.game(this, game);
         } else {
             startActivity(game);
@@ -260,8 +265,8 @@ public final class ChronicleTwoSetupActivity extends Activity {
 
         body = new TextView(this);
         body.setText("ChronicleTwo needs your own copy of Dark Chronicle (PAL). Put the disc image (.iso) on this "
-                + "Thor and choose it below. It is converted once, here on the device; that takes a while, so keep "
-                + "the app open and the Thor charging. Nothing is downloaded or uploaded.");
+                + "Thor and choose it below. It is converted once, here on the device; that takes about "
+                + "ten minutes. Close other apps first and keep the Thor charging. Nothing is downloaded or uploaded.");
         body.setTextColor(0xffdddddd);
         body.setTextSize(18);
         body.setGravity(Gravity.CENTER);
@@ -335,137 +340,67 @@ public final class ChronicleTwoSetupActivity extends Activity {
     }
 
     private void begin(Uri image) {
-        if (working) return;
-        working = true;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        choose.setEnabled(false);
-        progress.setVisibility(View.VISIBLE);
-        Thread thread = new Thread(() -> run(image), "disc-import");
-        thread.start();
+        start(ChronicleTwoSetupService.picked(this, image));
     }
 
-    private void run(Uri image) {
-        File copy = new File(runDir(), "disc-import.iso");
-        try {
-            long size = imageSize(image);
-            long free = new StatFs(runDir().getAbsolutePath()).getAvailableBytes();
-            if (size > 0 && free < size + WORK_SPACE) {
-                fail(String.format("Not enough free space: the conversion needs about %.1f GB, the Thor has %.1f GB "
-                        + "free.", (size + WORK_SPACE) / 1e9, free / 1e9));
-                return;
-            }
-            copyImage(image, copy, size);
-            convert(copy, image);
-        } catch (Exception e) {
-            Log.e(TAG, "setup: import failed", e);
-            fail("The import failed: " + e.getMessage());
-        } finally {
-            copy.delete();
-            deleteTree(new File(getCacheDir(), "kazarov"));
+    private void start(Intent service) {
+        if (ChronicleTwoSetupService.state == ChronicleTwoSetupService.State.RUNNING) return;
+        ChronicleTwoSetupService.begin(this, service);
+        watching = true;
+        watch();
+        // So that a player who does something else meanwhile sees how far it is, and that it is done. It goes on without, too.
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 0);
         }
     }
 
-    /** Converts the image at a path; image is the picked document to remember, or null for the test aid. */
-    private void convert(File copy, Uri image) {
-        try {
-            // The gameplay seed sits where the finished data.zip will go; the extractor reads it first, then
-            // replaces it with the converted archive.
-            File data = new File(runDir(), "data.zip");
-            try (InputStream in = getAssets().open("chronicletwo/seed/data.zip");
-                 OutputStream out = new FileOutputStream(data)) {
-                in.transferTo(out);
-            }
-            new File(runDir(), "data.json").delete();
-            File scratch = new File(getCacheDir(), "kazarov");
-            scratch.mkdirs();
-            android.system.Os.setenv("TMPDIR", scratch.getAbsolutePath(), true);
+    // ---- the import, as ChronicleTwoSetupService tells it ----
 
-            long start = System.currentTimeMillis();
-            String lastStage = "";
-            // Test aid: --ei chronicle.import_jobs N (0 = the default, two workers).
-            nativeExtractBegin(copy.getAbsolutePath(), dataRoot().getAbsolutePath(),
-                    getIntent().getIntExtra("chronicle.import_jobs", 0));
-            while (true) {
-                Thread.sleep(500);
-                String[] answer = nativeExtractPoll().split("\t", 3);
-                if (answer[0].equals("running")) {
-                    float fraction = answer.length > 1 ? Float.parseFloat(answer[1]) : 0;
-                    String stage = answer.length > 2 ? answer[2] : "";
-                    if (!stage.equals(lastStage)) {
-                        Log.i(TAG, "setup: stage " + stage + " at " + (System.currentTimeMillis() - start) / 1000 + " s");
-                        lastStage = stage;
-                    }
-                    long seconds = (System.currentTimeMillis() - start) / 1000;
-                    show("Converting: " + stage + "  (" + Math.round(fraction * 100) + "%, "
-                            + seconds / 60 + " min " + seconds % 60 + " s)", fraction);
-                    continue;
-                }
-                if (answer[0].equals("done")) break;
-                fail("The conversion stopped: " + (answer.length > 1 ? answer[1] : answer[0])
-                        + "\nIs this the PAL disc of Dark Chronicle?");
-                return;
-            }
-            if (image != null) {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_IMAGE, image.toString()).apply();
-            }
-            Log.i(TAG, "setup: game data ready after " + (System.currentTimeMillis() - start) / 1000 + " s");
-            runOnUiThread(() -> {
-                converted = true;
+    private void watch() {
+        ticks.removeCallbacks(tick);
+        ticks.post(tick);
+    }
+
+    private void tick() {
+        switch (ChronicleTwoSetupService.state) {
+            case RUNNING:
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                choose.setEnabled(false);
+                progress.setVisibility(View.VISIBLE);
+                status.setTextColor(0xffaaaaaa);
+                status.setText(ChronicleTwoSetupService.text);
+                progress.setProgress(Math.round(ChronicleTwoSetupService.fraction * 1000));
+                ticks.postDelayed(tick, 500);
+                break;
+            case FAILED:
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                status.setText(ChronicleTwoSetupService.text);
+                status.setTextColor(0xffe57373);
+                progress.setVisibility(View.GONE);
+                choose.setEnabled(true);
+                choose.setText("Choose another disc image");
+                ChronicleTwoSetupService.seen(this);
+                break;
+            case DONE:
+                ChronicleTwoSetupService.seen(this);
+                watching = false;
                 startGame();
-            });
-        } catch (Exception e) {
-            Log.e(TAG, "setup: conversion failed", e);
-            fail("The conversion failed: " + e.getMessage());
+                break;
+            case IDLE:
+                break;
         }
     }
 
-    private long imageSize(Uri image) {
-        try (android.database.Cursor cursor = getContentResolver().query(image,
-                new String[]{OpenableColumns.SIZE}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0);
-        }
-        return -1;
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (watching) watch();
     }
 
-    /** Copies the image natively (platform/android_setup.cpp keeps it out of the page cache), showing progress. */
-    private void copyImage(Uri image, File copy, long size) throws Exception {
-        try (android.os.ParcelFileDescriptor source = getContentResolver().openFileDescriptor(image, "r")) {
-            if (source == null) throw new java.io.IOException("the disc image could not be opened");
-            final String[] failure = new String[1];
-            Thread worker = new Thread(() -> failure[0] = nativeCopyImage(source.getFd(), copy.getAbsolutePath()));
-            worker.start();
-            while (worker.isAlive()) {
-                worker.join(500);
-                long done = nativeCopied();
-                show(String.format("Reading the disc image: %.1f of %.1f GB", done / 1e9, size / 1e9),
-                        size > 0 ? (float) done / size : 0);
-            }
-            if (failure[0] != null && !failure[0].isEmpty()) throw new java.io.IOException(failure[0]);
-        }
-    }
-
-    private void show(String text, float fraction) {
-        runOnUiThread(() -> {
-            status.setText(text);
-            progress.setProgress(Math.round(fraction * 1000));
-        });
-    }
-
-    private void fail(String text) {
-        working = false;
-        runOnUiThread(() -> {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            status.setText(text);
-            status.setTextColor(0xffe57373);
-            progress.setVisibility(View.GONE);
-            choose.setEnabled(true);
-            choose.setText("Choose another disc image");
-        });
-    }
-
-    private static void deleteTree(File file) {
-        File[] children = file.listFiles();
-        if (children != null) for (File child : children) deleteTree(child);
-        file.delete();
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // The import goes on without this screen. When it is done the game waits for the player to come back.
+        ticks.removeCallbacks(tick);
     }
 }

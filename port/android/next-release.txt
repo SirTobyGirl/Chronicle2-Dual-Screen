@@ -1,4 +1,4 @@
+- First setup uses far less memory, and carries on if you open another app or turn the screen off.
 - New Standard power mode, now the default: 60 FPS at full resolution, cooler and easier on the battery. High (120 FPS) is in Settings > Power, which now sets frame rate and resolution for you.
-- A faster open-source graphics driver is included: the app offers it at start, or see Settings > Graphics Driver.
-- Fixed leaves and grass that flickered in the forest.
+- A steadier open-source graphics driver is included: the app offers it at start. Leaves and grass no longer flicker on the Thor's own.
 - Thank you for playing! Play by 1 January to keep the limited Diamond flair for your online name.
