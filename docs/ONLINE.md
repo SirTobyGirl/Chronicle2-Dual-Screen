@@ -92,6 +92,11 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - The Pixel's abort at 14:04 that day, after a PS5 controller connected again, is probably the Java call from a worker's stack: see
   "Java calls from a PS2 thread's stack" in ANDROID_THOR.md.
 
+### The diamond (2026-12-23)
+
+- For whoever plays between the release after build 1345 and 1 January 2027 (the user's thanks to the first players): `flair-4`, given in a town or a dungeon by
+  the device's clock (`thor_settings::Season`), shown until another is picked, kept for good. Older builds show no mark for it; the hub passes it on as it is.
+
 ### The flairs, from the real prompts (2026-12-22, on the Thor)
 
 - "Not really" and "Yes, I am" each unlocked both thumbs and showed neither: others got flair 0. A test crash (`--crash-test abort`), the app started from

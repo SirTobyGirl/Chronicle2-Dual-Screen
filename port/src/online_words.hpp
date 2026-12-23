@@ -87,10 +87,11 @@ enum Flair {
     kBugHunter = 1,
     kThumbsUp = 2,
     kThumbsDown = 3,
-    kFlairs = 4
+    kDiamond = 4, // for playing in the first season: thor_settings::Season
+    kFlairs = 5
 };
 
-inline constexpr std::array<const char *, kFlairs> kFlairNames = {"NONE", "BUG HUNTER", "THUMBS UP", "THUMBS DOWN"};
+inline constexpr std::array<const char *, kFlairs> kFlairNames = {"NONE", "BUG HUNTER", "THUMBS UP", "THUMBS DOWN", "DIAMOND"};
 
 struct Emote {
     const char *words;

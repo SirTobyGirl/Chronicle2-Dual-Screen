@@ -1469,6 +1469,9 @@ void LogPerformance() {
     if (static int windows = 0; windows < 5 && ++windows == 5) {
         thor_settings::StartedWell();
     }
+    if (const int loop = GetNowLoopNo(); loop == LOOP_EDIT || loop == LOOP_DUNGEON) {
+        thor_settings::Season();
+    }
     const gfx::FrameTimings timings = gfx::TakeFrameTimings();
     const bool              stall = timings.present_interval.max_ms > 50.0 || tick_max_ms > 50.0;
     // A scene the GPU draws too slowly at the extended raster's size (a cutscene's full-screen effects, say) is drawn at a
@@ -3807,7 +3810,7 @@ const char *SettingHelp(SettingRow row) {
         case SettingRow::Online:
             return "See other players in town, and be seen";
         case SettingRow::Flair:
-            return thor_settings::HasFlair(online::kBugHunter) || thor_settings::HasFlair(online::kThumbsUp) ? "The mark beside your name online" : "Send a crash report to earn one";
+            return thor_settings::HasFlair(online::kBugHunter) || thor_settings::HasFlair(online::kThumbsUp) || thor_settings::HasFlair(online::kDiamond) ? "The mark beside your name online" : "Send a crash report to earn one";
         case SettingRow::Group:
             return "Meet a friend: pick the same group";
         case SettingRow::Report:
