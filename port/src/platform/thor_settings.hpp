@@ -22,7 +22,7 @@ void    SetOverlay(Overlay overlay);
 std::string OverlaySuffix();
 
 // At start, once config.json is read: takes up what the app chose before the game ran (ChronicleTwoDriver.java's graphics driver) and,
-// the first time, moves a player still on the old default from High to Standard.
+// the first time, moves a player still on the old default from High to Standard, and one with values of their own to the nearest mode.
 void Prepare();
 // Once the game has played for a few seconds: the graphics driver works (ChronicleTwoDriver.java counts the starts it did not).
 void StartedWell();
@@ -30,7 +30,7 @@ void StartedWell();
 const std::string &StartedDriver();
 
 // How hard the Thor works: High (the display's rate, interpolated, full resolution), Standard (60 FPS, each image drawn once:
-// present.cpp) or Saver (30 FPS, the PS2's 480 lines). Custom when the game's own options were set to something else.
+// present.cpp) or Saver (30 FPS, the PS2's 480 lines). Custom when config.json was edited to something else (the game's own options are locked).
 enum class Power {
     High,
     Standard,

@@ -33,12 +33,16 @@ void DrawScaledFill(int x, int y, int w, int h, int alpha, int r, int g, int b) 
     DrawMenuFillBox(at.x, at.y, w * g_view.scale, h * g_view.scale, alpha, r, g, b);
 }
 
-void Text(std::string text, int x, int y, int width, bool gold = false, int size = 16) {
+void Text(std::string text, int x, int y, int width, bool gold = false, int size = 16, bool grey = false) {
     CFont font;
     font.SetDrawSize(size, size + 4);
     font.SetClearance(size, size + 5);
     font.SetFuchi(FUCHI_SHADOW_BLACK);
-    font.SetColor(gold ? 128 : 118, gold ? 108 : 118, gold ? 64 : 118, 128);
+    if (grey) {
+        font.SetColor(62, 62, 62, 128);
+    } else {
+        font.SetColor(gold ? 128 : 118, gold ? 108 : 118, gold ? 64 : 118, 128);
+    }
     int w = 0;
     int h = 0;
     font.CalcDrawWH(text.data(), &w, &h);
@@ -124,7 +128,7 @@ void Draw() {
                 Fill(kLeft - 6, y, kRight - kLeft + 6, 23, 42, 33, 23);
                 Text(">", kLeft - 5, y + 1, 12, true, 14);
             }
-            Text(item.label, kLeft + 8, y + 1, kValueX - kLeft - 18, false, 15);
+            Text(item.label, kLeft + 8, y + 1, kValueX - kLeft - 18, false, 15, item.locked);
             Plate(kValueX, y + 1, kRight - kValueX, 21, selected);
             std::string value;
             if (g_screen.binding == row) {
@@ -132,8 +136,8 @@ void Draw() {
             } else {
                 value = item.value(config);
             }
-            Text(value, kValueX + 15, y + 2, kRight - kValueX - 29, selected, 14);
-            if (selected && item.step) {
+            Text(value, kValueX + 15, y + 2, kRight - kValueX - 29, selected, 14, item.locked);
+            if (selected && item.step && !item.locked) {
                 Text("<", kValueX + 3, y + 2, 10, true, 14);
                 Text(">", kRight - 11, y + 2, 10, true, 14);
             }

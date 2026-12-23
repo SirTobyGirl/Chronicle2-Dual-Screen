@@ -414,6 +414,29 @@ bool PcOnly(std::string_view key) {
     return std::ranges::find(keys, key) != std::end(keys);
 }
 
+#ifdef __ANDROID__
+// The Thor has one screen size, and its power modes (thor_settings::Power) set the frame rate and the resolution together:
+// those rows only show what is set.
+void LockThorRows(std::vector<Page> &pages) {
+    for (Row &row : pages.front().rows) {
+        if (row.key == "video.max_fps" || row.key == "video.interpolation" || row.key == "video.render_scale") {
+            row.help = "Set by the power mode: Settings > Power on the\nlower screen.";
+        } else if (row.key == "video.fullscreen") {
+            row.help = "Always fullscreen on the Thor.";
+            row.value = [](const Config &) { return std::string("Fullscreen"); };
+        } else if (row.key == "video.width") {
+            row.help = "Always the Thor's own screen size.";
+            row.value = [](const Config &) { return std::string("Screen"); };
+        } else if (row.key == "video.vsync") {
+            row.help = "Kept on: it prevents tearing, and turning it off\ngains nothing on the Thor.";
+        } else {
+            continue;
+        }
+        row.locked = true;
+    }
+}
+#endif
+
 std::vector<Page> MakePages() {
     std::vector<Page> pages{
         {.name = "Display",  .rows = {
@@ -486,6 +509,9 @@ std::vector<Page> MakePages() {
             std::erase_if(page.rows, [](const Row &row) { return PcOnly(row.key); });
         }
     }
+#ifdef __ANDROID__
+    LockThorRows(pages);
+#endif
     return pages;
 }
 
@@ -497,7 +523,7 @@ std::span<const Page> Pages() {
 }
 
 bool StepRow(const Row &row, Config &config, int direction) {
-    if (!row.step || direction == 0) {
+    if (!row.step || row.locked || direction == 0) {
         return false;
     }
     const Config before = config;

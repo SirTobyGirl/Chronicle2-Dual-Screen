@@ -157,11 +157,19 @@ void Prepare() {
         CT_LOG_INFO(Gfx, "gpu driver: {} chosen before the start", driver);
     }
     if (Read()["power"].empty()) {
-        // High was how the game came, not a choice; Custom and Saver were.
         if (GetPower() == Power::High) {
+            // How the game came, not a choice.
             SetPower(Power::Standard);
+        } else if (GetPower() == Power::Custom) {
+            // Set in the game's options, where these are locked now (options/rows.cpp): the mode nearest to it.
+            const double fps = ConfigGet().max_fps;
+            SetPower(fps <= 0 || fps > 60 ? Power::High : fps <= 30 ? Power::Saver
+                                                                    : Power::Standard);
         }
-        Write("power", "asked"); // from now on High is a choice
+        Config config = ConfigGet();
+        config.present_mode = ConfigPresentMode::Fifo;
+        ConfigChange(config);
+        Write("power", "asked"); // from now on High is a choice, and a config.json edited by hand is left alone
     }
     g_started_driver = ConfigGet().gpu_driver;
 }

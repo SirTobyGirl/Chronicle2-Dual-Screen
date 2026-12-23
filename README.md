@@ -66,7 +66,7 @@ There is nothing to sign up for.
 - **Button prompts** in Nintendo layout (A on the right, B at the bottom), drawn in your Thor's colours: white, black,
   or coloured (A red, B yellow, X blue, Y green).
 - **Power modes:** Standard (60 FPS at full resolution, cool and quiet, how it starts), High (up to 120 FPS, warmer) or Saver (30 FPS at the
-  PS2's resolution, for the longest battery life).
+  PS2's resolution, for the longest battery life). They set the frame rate and resolution, so those rows are locked in the game's own options.
 - **Top screen info:** off, a frame-rate counter, or frame rate with battery level and the time.
 - **Saves that move with you:** saves use the PC port's format and folder layout. Save sync keeps them in step with a
   folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC.
