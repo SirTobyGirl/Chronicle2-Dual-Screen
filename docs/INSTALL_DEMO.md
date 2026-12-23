@@ -1,0 +1,31 @@
+# The install demo (plan, nothing built)
+
+Something to play in the ten minutes the first setup takes (`ANDROID_THOR.md`, "Memory again"): a small wireframe room with the game's own
+way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is released first.
+
+## What it is
+- **Monica**, as the game opens with her: sword combos, armlet magic, lock on, block. One bare room.
+- **One kind of enemy** that keeps coming, faster over time. No end but the player's.
+- **A high score**, kept on the Thor and shown to others: beaten monsters, with more for not being hit.
+- **The game's rules and buttons**, from the decompiled code: the same controls and prompts, weapon wear and repair powder, items on the lower screen while
+  the fight goes on. The game's motions, models, sounds and textures are on the player's disc, so none of them: our own shapes, of lines.
+- **More detail as the setup goes on** (after the first version): lines, then solid shapes, light and colour, and last perhaps textures from the player's
+  own disc.
+- When the setup is done it says so and lets the player finish. It never throws them out of a run.
+
+## Together
+- A room of its own on the hub, apart from the towns, with the rules of `ONLINE.md`: made-up names, set phrases, one ghost per player, groups of 8.
+- Asked first ("Play with others while you wait?"), as a new player has not seen Online Features yet. Without a connection it is played alone.
+- **Title menu > Extras > "Replay Install Demo"**, so a player who has the game can join a friend whose Thor is still at it, by the group number both pick.
+- Extras is retail's (`object/menu/title.cpp`): the bonus dungeon and the fish race, greyed until a save has unlocked them. The demo's entry is there
+  from the start; the others stay locked as they were.
+
+## Limits
+- It must not be why a setup fails: a fixed small amount of memory, a low frame rate if need be, and back to the plain bar when Android reports low memory.
+- It has to run before the game's data exists (from the setup screen) and from the title menu, so it is written once, apart from the game's loops.
+- Nothing from the disc in the app or in git.
+
+## Order
+1. The room alone, offline: Monica, one enemy, the score. Fun as bare lines, or it stops here.
+2. The Extras entry.
+3. Ghosts and the high score table. 4. Players live, and joining a friend. 5. Detail that grows.
