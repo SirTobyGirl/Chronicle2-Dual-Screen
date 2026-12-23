@@ -34,7 +34,8 @@ struct Row {
     std::function<std::string(const Config &)> value;
     std::function<void(Config &, int)>         step;
     std::string                                action;
-    bool                                       pad = false; /**< Selects the action's controller binding. */
+    bool                                       pad = false;    /**< Selects the action's controller binding. */
+    bool                                       locked = false; /**< Shown greyed: something else sets it. */
 };
 
 struct Page {

@@ -3790,7 +3790,7 @@ const char *SettingHelp(SettingRow row) {
                 case thor_settings::Power::Saver:
                     return "Longest battery: 30 FPS, PS2 lines";
                 case thor_settings::Power::Custom:
-                    return "Set in Options; tap to pick a mode";
+                    return "Set in config.json; tap to pick a mode";
             }
             return "";
         case SettingRow::Driver:

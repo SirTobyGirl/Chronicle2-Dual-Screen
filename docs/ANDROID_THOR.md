@@ -840,7 +840,7 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 |---|---|---|
 | Button colours | White, Black, Colour | `face-buttons.txt` |
 | Top screen info | Off, FPS, Details (FPS, battery %, `+` charging, the time) | `video.show_fps` + `thor-settings.txt` `overlay=` |
-| Power | High (uncapped, interpolated, 3D at display lines), Standard (60 FPS; the default since 2026-12-23), Saver (30 FPS, interpolation off, 480 lines); Custom if Options set other values | `video.max_fps`, `video.interpolation`, `video.render_scale` |
+| Power | High (uncapped, interpolated, 3D at display lines), Standard (60 FPS; the default since 2026-12-23), Saver (30 FPS, interpolation off, 480 lines); Custom only if `config.json` was edited by hand | `video.max_fps`, `video.interpolation`, `video.render_scale` |
 | Graphics driver | System, each package in `drivers/`; from the next start | `video.gpu_driver` |
 | Autosave, Skip intro | On, Off | `game.autosave`, `game.skip_intro` |
 | Auto updates | On, Off (On: ask at start when an update exists) | the updater's `no-auto-update` marker |
@@ -972,7 +972,10 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
   `release-apk.sh` refuses without it. `ChronicleTwoDriver.java` unpacks it to `drivers/`, asks once before the first start (only on QCS8550/SM8550, and not a
   player who already picked a driver), and passes the answer in `driver-choice.txt`. `driver-start.txt` counts starts that did not reach five seconds; after two
   the device's driver is back, with a word to the player. Test: `am start ... ChronicleTwoSetupActivity --es chronicle.driver ask` (or `count`) with `chronicle.args`.
-- **Default:** a player on the old default (High) is moved to Standard once (`power=asked` in `thor-settings.txt`); Saver and Custom stay.
+- **Default:** a player on the old default (High) is moved to Standard once (`power=asked` in `thor-settings.txt`); Saver stays. Custom goes to the
+  nearest mode: over 60 or no cap is High, 30 or less is Saver, the rest Standard. V-Sync is put on at the same time.
+- **Locked in the game's own options** (`LockThorRows`, `options/rows.cpp`): frame cap, interpolation and 3D resolution (the power mode sets them), window
+  mode, resolution and V-Sync. They stay in view, greyed, and the help line says where to change them.
 - **Leaves flickered on the own driver only:** a leaf is two sides on the same corners. Qualcomm's driver loses the culling set before a pipeline change, so both were
   drawn and fought. The cull mode and front face are set again after each `vkCmdBindPipeline` (`draw.cpp`). `invariant gl_Position` and 24-bit depth did
   not help. Checked with `--frames 3000 --screenshot` on the same scripted walk: the own driver's image now matches Turnip's.
