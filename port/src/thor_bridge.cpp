@@ -129,6 +129,33 @@ Snapshot ReadSnapshot() {
     return snapshot;
 }
 
+Vitals ReadVitals() {
+    Vitals            vitals;
+    const int         loop = GetNowLoopNo();
+    CUserDataManager *user = GetUserDataMan();
+    if (user == nullptr || (loop != LOOP_DUNGEON && loop != LOOP_EDIT)) {
+        return vitals;
+    }
+    vitals.form = user->GetActiveChrNo();
+    CBattleCharaInfo *chara = loop == LOOP_DUNGEON ? GetBattleCharaInfo() : nullptr;
+    if (chara == nullptr) {
+        return vitals;
+    }
+    vitals.fighting = true;
+    vitals.hp = chara->GetNowHp_i();
+    vitals.max_hp = chara->GetMaxHp_i();
+    for (int i = 0; i < 2; i++) {
+        const CGameDataUsed *held = chara->GetEquipTablePtr(i);
+        if (held != nullptr && held->item_no != 0) {
+            int whp[2] = {0, 0};
+            chara->GetNowWhp(i, whp);
+            vitals.whp[i] = whp[0];
+            vitals.max_whp[i] = whp[1];
+        }
+    }
+    return vitals;
+}
+
 namespace {
 struct RawSymbol {
     float x, z;

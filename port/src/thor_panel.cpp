@@ -28,6 +28,7 @@
 #include "platform/gpu_driver.hpp"
 #include "platform/overlay.hpp"
 #include "platform/save_sync.hpp"
+#include "platform/thor_lights.hpp"
 #include "platform/thor_settings.hpp"
 #include "thor_bridge.hpp"
 #include "thor_idea_hints.hpp"
@@ -3593,6 +3594,7 @@ enum class SettingRow {
     Overlay,
     Power,
     Driver,
+    Lights,
     Autosave,
     SkipIntro,
     AutoUpdate,
@@ -3616,13 +3618,13 @@ Box GroupBox(int i) { return {40.0f + 393.0f * static_cast<float>(i % 3), 190.0f
 // One wide button in place of a value and its arrows.
 bool Wide(SettingRow row) { return row == SettingRow::SaveSync || row == SettingRow::Group || row == SettingRow::Report; }
 
-Box SettingBox(int row) { return {40, 130.0f + 99.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 90}; }
+Box SettingBox(int row) { return {40, 124.0f + 89.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 83}; }
 
-Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 9, 72, 72}; }
+Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 6, 72, 71}; }
 
-Box SettingValue(int row) { return {SettingBox(row).x + 720, SettingBox(row).y + 9, 340, 72}; }
+Box SettingValue(int row) { return {SettingBox(row).x + 720, SettingBox(row).y + 6, 340, 71}; }
 
-Box SettingNext(int row) { return {SettingBox(row).x + 1068, SettingBox(row).y + 9, 72, 72}; }
+Box SettingNext(int row) { return {SettingBox(row).x + 1068, SettingBox(row).y + 6, 72, 71}; }
 
 int g_setting_press = -1; // row * 3 + (0 prev, 1 value, 2 next)
 
@@ -3679,6 +3681,10 @@ std::string SettingValueText(SettingRow row) {
             return "";
         case SettingRow::Driver:
             return DriverName(config.gpu_driver);
+        case SettingRow::Lights: {
+            constexpr const char *kModes[] = {"OFF", "WARNINGS", "FULL"};
+            return thor_lights::Available() ? kModes[static_cast<int>(thor_lights::GetMode())] : "NOT HERE";
+        }
         case SettingRow::Autosave:
             return config.autosave ? "ON" : "OFF";
         case SettingRow::SkipIntro:
@@ -3728,6 +3734,9 @@ void StepSetting(SettingRow row, int direction) {
             ConfigChange(config);
             break;
         }
+        case SettingRow::Lights:
+            thor_lights::SetMode(static_cast<thor_lights::Mode>(cycle(static_cast<int>(thor_lights::GetMode()), 3)));
+            break;
         case SettingRow::Autosave: {
             Config config = ConfigGet();
             config.autosave = !config.autosave;
@@ -3768,7 +3777,7 @@ void StepSetting(SettingRow row, int direction) {
 }
 
 const char *SettingLabel(SettingRow row) {
-    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "GRAPHICS DRIVER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "CHANGE GROUP", "FEEDBACK"};
+    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "GRAPHICS DRIVER", "STICK LIGHTS", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "CHANGE GROUP", "FEEDBACK"};
     return kLabels[static_cast<int>(row)];
 }
 
@@ -3792,6 +3801,16 @@ const char *SettingHelp(SettingRow row) {
             return "";
         case SettingRow::Driver:
             return ConfigGet().gpu_driver != thor_settings::StartedDriver() ? "From the next time the game starts" : "Turnip keeps a steadier frame rate";
+        case SettingRow::Lights:
+            switch (thor_lights::GetMode()) {
+                case thor_lights::Mode::Off:
+                    return "Your own colours, always";
+                case thor_lights::Mode::Warnings:
+                    return "Health or a weapon is low";
+                case thor_lights::Mode::Full:
+                    return "Who you play, and low health or weapon";
+            }
+            return "";
         case SettingRow::Autosave:
             return "Saves on reaching a town or a floor";
         case SettingRow::SkipIntro:
@@ -3875,8 +3894,8 @@ void DrawSettingsPage() {
         const auto row = static_cast<SettingRow>(i);
         const Box  box = SettingBox(i);
         Plate(box, kGoldDim, 200);
-        Text(SettingLabel(row), box.x + 24, box.y + 13, 3);
-        Text(SettingHelp(row), box.x + 24, box.y + 56, 2);
+        Text(SettingLabel(row), box.x + 24, box.y + 10, 3);
+        Text(SettingHelp(row), box.x + 24, box.y + 51, 2);
         const std::string value = SettingValueText(row);
         if (Wide(row)) {
             const Box button{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h};

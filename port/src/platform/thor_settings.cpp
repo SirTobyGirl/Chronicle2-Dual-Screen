@@ -172,6 +172,27 @@ void StartedWell() {
     std::filesystem::remove(RunDir() / "driver-start.txt", error);
 }
 
+namespace {
+
+int g_lights = -1; // read once: asked for several times a second
+
+} // namespace
+
+int Lights() {
+    if (g_lights < 0) {
+        const std::string text = Read()["lights"];
+        g_lights = text == "off" ? 0 : text == "warnings" ? 1
+                                                          : 2;
+    }
+    return g_lights;
+}
+
+void SetLights(int mode) {
+    g_lights = mode;
+    Write("lights", mode == 0 ? "off" : mode == 1 ? "warnings"
+                                                  : "full");
+}
+
 bool AutoUpdate() {
     std::error_code error;
     return !std::filesystem::exists(RunDir() / "no-auto-update", error);
@@ -301,6 +322,12 @@ const std::string &StartedDriver() {
     static const std::string none;
     return none;
 }
+
+int Lights() {
+    return 0;
+}
+
+void SetLights(int) {}
 
 bool AutoUpdate() {
     return true;

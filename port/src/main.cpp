@@ -55,6 +55,7 @@
 #include "platform/gpu_driver.hpp"
 #include "platform/paths.hpp"
 #include "platform/settings.hpp"
+#include "platform/thor_lights.hpp"
 #include "platform/thor_settings.hpp"
 #include "platform/window.hpp"
 #include "present.hpp"
@@ -344,6 +345,7 @@ void PumpHost() {
     if (!gfx::InFrame()) {
 #ifdef __ANDROID__
         online::Watch();
+        thor_lights::Tick();
         thor::ProcessSettings(); // the Thor's Settings tab: before the layout and render scale below read the config
 #endif
 #ifdef __SWITCH__

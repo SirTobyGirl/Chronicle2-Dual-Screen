@@ -976,3 +976,16 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - **Leaves flickered on the own driver only:** a leaf is two sides on the same corners. Qualcomm's driver loses the culling set before a pipeline change, so both were
   drawn and fought. The cull mode and front face are set again after each `vkCmdBindPipeline` (`draw.cpp`). `invariant gl_Position` and 24-bit depth did
   not help. Checked with `--frames 3000 --screenshot` on the same scripted walk: the own driver's image now matches Turnip's.
+
+## Stick lights (2026-12-23, branch thor-lights; not run on the Thor yet)
+
+- **How they are set:** `/sys/class/sn3112l/led/brightness` (left) and `sn3112r` (right), which any app may write: `1-R:G:B`, each 0 to 255 already multiplied by the
+  brightness. Found in AYN's OdinSettings.apk. Reading them gives an I/O error. The player's own are in `Settings.System`: `joystick_led_light_picker_color`
+  (`#aarrggbb,#aarrggbb`), `joystick_light_enabled` (`1,1`), `led_light_brightness_percent` (0 to 1; the user's is 0.03, so 7 of 255).
+- **Not used:** `PServerBinder`, AYN's service that runs commands as root.
+- **What they show** (`platform/thor_lights.cpp`, `thor::ReadVitals`): Full: who is played (Max blue, Monica rose, ridepod green, monster violet), in towns and
+  dungeons. In a dungeon, Full and Warnings: health 40% amber, 20% a slow red pulse, on both; a weapon at 25% an amber pulse, 10% a red one, on its hand's ring.
+  A pulse takes 1.8 s: nothing flashes. Settings > Stick Lights: Off, Warnings, Full (`lights=` in `thor-settings.txt`; Full as it comes).
+- **The player's colours come back** at `onPause` and at exit; after a crash the marker `lights-in-use` has them put back at the next start
+  (`ChronicleTwoLights.java`). Rings switched off are never touched; unreadable settings leave the lights alone.
+- **To check:** that the app may read those settings, the look of a fade at low brightness, and whether AYN's software writes over them.

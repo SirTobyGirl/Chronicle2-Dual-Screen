@@ -52,10 +52,12 @@ public final class ChronicleTwoActivity extends SDLActivity {
         applyImmersive();
         if (secondScreen != null) secondScreen.start();
         if (saveSync != null) saveSync.startPolling();
+        ChronicleTwoLights.resume(this, runDir());
     }
 
     @Override
     protected void onPause() {
+        ChronicleTwoLights.pause(runDir());
         if (secondScreen != null) secondScreen.stop();
         if (saveSync != null) saveSync.stopPolling();
         super.onPause();

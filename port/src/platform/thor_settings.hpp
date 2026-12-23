@@ -40,6 +40,10 @@ enum class Power {
 Power GetPower();
 void  SetPower(Power power);
 
+// The stick lights (thor_lights.hpp): 0 off, 1 warnings only, 2 full, as it comes.
+int  Lights();
+void SetLights(int mode);
+
 // Whether the app looks for a new build on GitHub at start (ChronicleTwoUpdater.java).
 bool AutoUpdate();
 void SetAutoUpdate(bool on);
