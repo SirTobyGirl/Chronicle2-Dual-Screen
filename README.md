@@ -71,8 +71,9 @@ There is nothing to sign up for.
 - **Power modes:** Standard (60 FPS at full resolution, cool and quiet, how it starts), High (up to 120 FPS, warmer) or Saver (30 FPS at the
   PS2's resolution, for the longest battery life). They set the frame rate and resolution, so those rows are locked in the game's own options.
 - **Top screen info:** off, a frame-rate counter, or frame rate with battery level and the time.
-- **Saves that move with you:** saves use the PC port's format and folder layout. Save sync keeps them in step with a
-  folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC.
+- **Saves that move with you:** saves use the PC port's format and folder layout. On any save screen, pick "Cloud save"
+  to keep a save in a folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC. Your other
+  saves stay on the device.
 - **Updates** from this page's releases: at start the app says when one exists and what it contains, and you choose to install or skip it. You can switch the check off in Settings.
 - **Turnip graphics driver:** the app carries [Mesa](https://www.mesa3d.org/)'s free, open-source driver (MIT licence) and offers it at the first
   start, for a steadier frame rate. Change it in **Settings > Graphics Driver**. Another Turnip package put in the app's `drivers` folder can be

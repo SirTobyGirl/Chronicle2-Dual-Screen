@@ -49,6 +49,9 @@ constexpr char               kAutosave[] = "autosave";
 constexpr char               kVersion2[] = "dc2Ver2";
 constexpr char               kVersion4[] = "dc2Ver4";
 SaveSlotImportHook           import_hook;
+bool                         cloud_game = false;
+
+fs::path LocalAutosavePath() { return SaveSlotsRoot() / (std::string(kAutosave) + kJson); }
 
 bool ValidSpawn(const AutosaveSpawn &spawn) {
     if (spawn.counter == 0 || spawn.map_no < 0 || spawn.map_no >= 256) {
@@ -442,10 +445,10 @@ void ImportLegacyAutosave() {
     if (!fs::is_regular_file(legacy.source, error)) {
         return;
     }
-    if (!fs::exists(SaveSlotAutosavePath(), error)) {
+    if (!fs::exists(LocalAutosavePath(), error)) {
         auto document = std::make_unique<SaveDocument>();
         if (SaveSlotRead(legacy.source, *document) != SaveSlotState::Ready ||
-            SaveSlotWrite(SaveSlotAutosavePath(), *document, false) != FilesResult::kWritten) {
+            SaveSlotWrite(LocalAutosavePath(), *document, false) != FilesResult::kWritten) {
             return;
         }
     }
@@ -467,11 +470,19 @@ std::optional<AutosaveSpawn> SaveSlotTakePendingSpawn(int map_no) {
 
 fs::path SaveSlotsRoot() { return PathsSaveRoot() / "saves"; }
 
-fs::path SaveSlotPath(int number, bool second_card) {
-    return SaveSlotsRoot() / (std::string(kPrefix) + std::to_string(number) + (second_card ? kSecondCard : "") + kJson);
+fs::path SaveSlotsCloudRoot() { return PathsSaveRoot() / "cloud" / "saves"; }
+
+fs::path SaveSlotPath(int number, bool second_card, bool cloud) {
+    return (cloud ? SaveSlotsCloudRoot() : SaveSlotsRoot()) / (std::string(kPrefix) + std::to_string(number) + (second_card ? kSecondCard : "") + kJson);
 }
 
-fs::path SaveSlotAutosavePath() { return SaveSlotsRoot() / (std::string(kAutosave) + kJson); }
+fs::path SaveSlotAutosavePath() {
+    return cloud_game ? SaveSlotsCloudRoot() / (std::string(kAutosave) + kJson) : LocalAutosavePath();
+}
+
+void SaveSlotSetCloudGame(bool cloud) { cloud_game = cloud; }
+
+bool SaveSlotCloudGame() { return cloud_game; }
 
 int SaveSlotNumber(const std::string &name, bool &second_card) {
     std::string_view text(name);
@@ -603,11 +614,38 @@ SaveSlotList SaveSlotScan(bool include_autosave) {
     }
     ImportLegacyAutosave();
     std::set<fs::path> seen;
+    // The cloud saves come first. An unreadable directory of theirs takes no new save, and leaves the others alone.
+    std::set<int> cloud_occupied;
+    paths.clear();
+    const bool            cloud_read = ListDirectory(SaveSlotsCloudRoot(), paths);
+    std::vector<SaveSlot> cloud;
+    for (const auto &path : paths) {
+        SaveSlot slot;
+        slot.cloud = true;
+        slot.path = path;
+        slot.autosave = path.filename() == std::string(kAutosave) + kJson;
+        slot.number = slot.autosave ? -1 : SaveSlotNumber(path.filename().string(), slot.second_card);
+        if (!IsJson(path) || (slot.number < 0 && !slot.autosave)) {
+            continue;
+        }
+        if (!slot.autosave) {
+            cloud_occupied.insert(slot.number);
+        }
+        seen.insert(path);
+        slot.state = CachedInfo(path, slot.info);
+        slot.info.file_no = slot.number;
+        if (slot.state != SaveSlotState::Unreadable && (!slot.autosave || include_autosave)) {
+            cloud.push_back(slot);
+        }
+    }
+    std::ranges::sort(cloud, {}, [](const SaveSlot &slot) { return std::pair(slot.number, slot.second_card); });
+    list.saves = std::move(cloud);
+    list.cloud_first_free = cloud_read ? FirstFree(cloud_occupied) : -1;
     if (include_autosave) {
         SaveSlot slot;
         slot.number = -1;
         slot.autosave = true;
-        slot.path = SaveSlotAutosavePath();
+        slot.path = LocalAutosavePath();
         std::error_code error;
         if (!fs::exists(slot.path, error) && fs::exists(SaveSlotsRoot() / kAutosave, error)) {
             slot.path = SaveSlotsRoot() / kAutosave;
@@ -649,7 +687,7 @@ FilesResult SaveSlotWrite(const fs::path &path, const SaveDocument &document, bo
 }
 
 FilesResult SaveSlotWrite(const SaveSlot &slot, const SaveDocument &document) {
-    const auto target = SaveSlotPath(slot.number, slot.second_card);
+    const auto target = SaveSlotPath(slot.number, slot.second_card, slot.cloud);
     if (slot.path == target) {
         return SaveSlotWrite(target, document, true);
     }

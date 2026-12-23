@@ -1,5 +1,7 @@
 #include "platform/save_sync.hpp"
 
+#include <utility>
+
 #ifdef __ANDROID__
 
 #include <SDL3/SDL.h>
@@ -43,11 +45,29 @@ std::string Call(const char *method, bool returns_string) {
 
 std::string Status() { return Call("saveSyncStatus", true); }
 
-void Pick() { Call("saveSyncPick", false); }
-
 void Clear() { Call("saveSyncClear", false); }
 
-void Now() { Call("saveSyncNow", false); }
+namespace {
+State PlatformState() {
+    const std::string state = Call("saveSyncState", true);
+    if (state == "picking") {
+        return State::Picking;
+    }
+    if (state == "syncing") {
+        return State::Syncing;
+    }
+    if (state == "ready") {
+        return State::Ready;
+    }
+    return state == "failed" ? State::Failed : State::Off;
+}
+
+std::string PlatformFolder() { return Call("saveSyncFolder", true); }
+
+void PlatformPick() { Call("saveSyncPick", false); }
+
+void PlatformNow() { Call("saveSyncNow", false); }
+} // namespace
 
 } // namespace save_sync
 
@@ -57,12 +77,35 @@ namespace save_sync {
 
 std::string Status() { return "Off"; }
 
-void Pick() {}
-
 void Clear() {}
 
-void Now() {}
+namespace {
+State PlatformState() { return State::Unavailable; }
+
+std::string PlatformFolder() { return {}; }
+
+void PlatformPick() {}
+
+void PlatformNow() {}
+} // namespace
 
 } // namespace save_sync
 
 #endif
+
+namespace save_sync {
+namespace {
+Backend g_backend;
+} // namespace
+
+void SetBackend(Backend backend) { g_backend = std::move(backend); }
+
+State GetState() { return g_backend.state ? g_backend.state() : PlatformState(); }
+
+std::string Folder() { return g_backend.folder ? g_backend.folder() : PlatformFolder(); }
+
+void Pick() { g_backend.pick ? g_backend.pick() : PlatformPick(); }
+
+void Now() { g_backend.now ? g_backend.now() : PlatformNow(); }
+
+} // namespace save_sync

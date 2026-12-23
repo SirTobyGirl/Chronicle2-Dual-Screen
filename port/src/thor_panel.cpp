@@ -3976,7 +3976,7 @@ const char *SettingHelp(SettingRow row) {
         case SettingRow::SaveSync: {
             const std::string  status = SaveSyncStatus();
             static std::string line;
-            line = status == "Off" ? std::string("Keep saves in step with a folder") : status.substr(0, 40);
+            line = status == "Off" ? std::string("The folder your cloud saves are kept in") : status.substr(0, 40);
             return line.c_str();
         }
         case SettingRow::Online:

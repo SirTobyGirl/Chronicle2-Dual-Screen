@@ -32,6 +32,7 @@
 #include "mg_memory.hpp"
 #include "platform/files.hpp"
 #include "platform/paths.hpp"
+#include "platform/save_sync.hpp"
 #include "storage/album.hpp"
 #include "text/bounded.hpp"
 #include "title.hpp"
@@ -2232,9 +2233,28 @@ std::unique_ptr<SaveDocument> BuildDocument(int program_loop_no, unsigned long l
 }
 } // namespace
 
+namespace {
+bool CreateSaveDirectory(bool cloud) {
+    if (cloud && FilesCreateDirectory(SaveSlotsCloudRoot().parent_path()) == FilesResult::kFailed) {
+        return false;
+    }
+    return FilesCreateDirectory(cloud ? SaveSlotsCloudRoot() : SaveSlotsRoot()) != FilesResult::kFailed;
+}
+
+// Whether a sync has put another save in a listed cloud save's place, which nobody has agreed to replace.
+bool ReplacedSinceListed(const SaveSlot &slot) {
+    if (!slot.cloud) {
+        return false;
+    }
+    const auto list = SaveSlotScan(true);
+    const auto now = std::ranges::find(list.saves, slot.path, &SaveSlot::path);
+    return now != list.saves.end() && (now->info.unique_counter != slot.info.unique_counter || now->info.play_time != slot.info.play_time);
+}
+} // namespace
+
 bool SaveSlotWriteAutosave(int program_loop_no, const AutosaveSpawn *spawn) {
     if ((program_loop_no != LOOP_EDIT && program_loop_no != LOOP_DUNGEON) ||
-        FilesCreateDirectory(SaveSlotsRoot()) == FilesResult::kFailed) {
+        !CreateSaveDirectory(SaveSlotCloudGame())) {
         return false;
     }
     // A floor's events can change flags whose effects live only in the running floor (a boss that an arrival
@@ -2311,6 +2331,13 @@ int CMemoryCardManager::GetAllSaveFileInfo() {
 
 int SaveSlotRefresh(CMemoryCardManager &manager, bool include_autosave) {
     SaveSlots = SaveSlotScan(include_autosave);
+    if (save_sync::GetState() != save_sync::State::Unavailable) {
+        SaveSlot action;
+        action.number = -1;
+        action.cloud = true;
+        action.cloud_action = true;
+        SaveSlots.saves.insert(SaveSlots.saves.begin(), action);
+    }
     manager.InitError();
     std::memset(manager.file_info, 0, sizeof(manager.file_info));
     // A compatibility view for non-menu retail callers; save selection, title unlocks and newest-save
@@ -2379,8 +2406,10 @@ int CMemoryCardManager::SaveToMc(int row) {
         error.code = MC_ERROR_FILE;
         return MC_STEP_DONE;
     }
-    if ((!SaveSlotNew && SaveSlots.saves[row].autosave) ||
-        FilesCreateDirectory(SaveSlotsRoot()) == FilesResult::kFailed) {
+    const bool listed = std::cmp_less(row, SaveSlots.saves.size());
+    const bool cloud = listed && SaveSlots.saves[row].cloud;
+    if ((!SaveSlotNew && (SaveSlots.saves[row].autosave || SaveSlots.saves[row].cloud_action || ReplacedSinceListed(SaveSlots.saves[row]))) ||
+        !CreateSaveDirectory(cloud)) {
         error.code = MC_ERROR_FILE;
         return MC_STEP_DONE;
     }
@@ -2404,11 +2433,11 @@ int CMemoryCardManager::SaveToMc(int row) {
             if (current.read_failed) {
                 break;
             }
-            int number = SaveSlotFirstFree(current);
+            int number = cloud ? current.cloud_first_free : SaveSlotFirstFree(current);
             if (number < 0) {
                 break;
             }
-            path = SaveSlotPath(number);
+            path = SaveSlotPath(number, false, cloud);
             result = SaveSlotWrite(path, *document, false);
             if (result != FilesResult::kExists) {
                 break;
@@ -2416,7 +2445,7 @@ int CMemoryCardManager::SaveToMc(int row) {
         }
     } else {
         const auto &slot = SaveSlots.saves[row];
-        path = SaveSlotPath(slot.number, slot.second_card);
+        path = SaveSlotPath(slot.number, slot.second_card, slot.cloud);
         // A legacy row can still be replaced, but the original image is never modified.
         result = SaveSlotWrite(slot, *document);
     }
@@ -2424,6 +2453,10 @@ int CMemoryCardManager::SaveToMc(int row) {
     if (result != FilesResult::kWritten) {
         error.code = MC_ERROR_FILE;
         return MC_STEP_DONE;
+    }
+    SaveSlotSetCloudGame(cloud);
+    if (cloud) {
+        save_sync::Now();
     }
     SaveSlotRefresh(*this, false);
     // A refresh error describes the listing, not the write that succeeded.
@@ -2447,6 +2480,7 @@ int CMemoryCardManager::LoadFromMc(int row) {
         error.code = MC_ERROR_LOAD;
         return MC_STEP_DONE;
     }
+    SaveSlotSetCloudGame(SaveSlots.saves[row].cloud);
     // SaveSlotRead has validated and converted the save; the retail photo address rebinding runs when its menu opens.
     const auto &image = document->image;
     auto       *save = GetSaveData();

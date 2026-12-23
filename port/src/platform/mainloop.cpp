@@ -1532,6 +1532,7 @@ int PortPlayTimeVSyncCallback(int /*unused*/) {
 void InitSaveData() {
     GetSaveData()->Initialize();
     SaveSlotSetPendingSpawn(std::nullopt);
+    SaveSlotSetCloudGame(false);
     PlayTimeReset();
 }
 

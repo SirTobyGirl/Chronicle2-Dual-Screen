@@ -68,8 +68,16 @@ public final class ChronicleTwoActivity extends SDLActivity {
         return saveSync != null ? saveSync.status() : "Off";
     }
 
+    public String saveSyncState() {
+        return saveSync != null ? saveSync.state() : "off";
+    }
+
+    public String saveSyncFolder() {
+        return saveSync != null ? saveSync.folder() : "";
+    }
+
     public void saveSyncPick() {
-        runOnUiThread(() -> saveSync.pick());
+        if (saveSync.askToPick()) runOnUiThread(() -> saveSync.pick());
     }
 
     public void saveSyncClear() {

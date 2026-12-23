@@ -25,6 +25,8 @@ struct SaveSlot {
     int                   number = 0; // Retail file number, from zero; independent of the row in the list.
     bool                  second_card = false;
     bool                  autosave = false;
+    bool                  cloud = false;        // Kept in step with the chosen folder (platform/save_sync.hpp).
+    bool                  cloud_action = false; // The save screen's "Cloud save" row, which is no save.
     std::filesystem::path path;
     SaveSlotState         state = SaveSlotState::Unreadable;
     SAVEDATA_INFO         info = {};
@@ -35,6 +37,7 @@ struct SaveSlotList {
     // Includes unreadable save names and the legacy images, flat or on either card, not yet converted.
     std::set<int> occupied;
     int           first_free = 0;
+    int           cloud_first_free = 0;
     bool          read_failed = false;
 };
 
@@ -51,8 +54,16 @@ void SaveSlotSetPendingSpawn(std::optional<AutosaveSpawn> spawn);
 std::optional<AutosaveSpawn> SaveSlotTakePendingSpawn(int map_no);
 
 std::filesystem::path SaveSlotsRoot();
-std::filesystem::path SaveSlotPath(int number, bool second_card = false);
+// The cloud saves' own directory: named and laid out like the other, and the only saves the chosen folder is given.
+std::filesystem::path SaveSlotsCloudRoot();
+std::filesystem::path SaveSlotPath(int number, bool second_card = false, bool cloud = false);
+// The autosave of the game being played: a cloud save's stays with the cloud saves.
 std::filesystem::path SaveSlotAutosavePath();
+/**
+ * Whether the game being played was last loaded from, or saved as, a cloud save. A new game never was.
+ */
+void SaveSlotSetCloudGame(bool cloud);
+bool SaveSlotCloudGame();
 
 /**
  * The file number of a save name or legacy save name, with or without the .json extension, or -1.

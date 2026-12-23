@@ -1072,3 +1072,25 @@ tremble stay still, as before.
 Compared before and after on the PC (`--jump town:N`): 72 maps with turning parts, 64 of which gave a model, all with the
 same number of triangles as before. In `s08` 144 of 5231 turn, where 3365 did. Maps whose main piece used to turn (`s09`,
 `s37`, `d04b01`, `g03` and others) open zoomed out further, as their size is now measured with that piece in it.
+
+## Cloud saves on the save screen (2026-12-23)
+
+Replaces the rule of "Save sync" above that every save is sent. The folder and the way files are compared are unchanged.
+
+- **Row:** "Cloud save" stands above the files on every save and load screen (`menu_save.cpp`; a `SaveSlot` with `cloud_action`,
+  put in by `SaveSlotRefresh` where the platform has cloud saves). Without a folder it explains and opens the picker, then lists
+  what the folder holds. With one it makes a new cloud save, or on the load screen looks for newer ones.
+- **Which saves sync:** the folder's `saves/` is `cloud/saves/` under the save root; the device's own `saves/` is never sent. File
+  names and contents are the PC port's, so a PC can use the folder as its save root as before. Both kinds count their files
+  from 1, so a cloud save is marked "Cloud" and named so in the questions.
+- **Autosave:** goes with the save being played: to the cloud after loading or saving a cloud save, to the device after a new game.
+- **Still shared by all games:** `mc0/`, `mc1/`, `imported/` and `quick_loadout.txt` sync as before once a folder is chosen.
+- **Coming from an older build:** saves that were already synced (listed in `save_sync_state.json`) move to `cloud/saves/` once, at
+  the first start, so they stay in step.
+- **Another folder, or none:** the cloud saves are first brought up to date in the old folder. What could not be sent becomes a save
+  of the device, and after switching sync off all of them do. Copies go to `save_sync_backups/`.
+- **Same number, two games:** a save made here and another in the folder under one number, neither seen by a sync before: the one
+  here moves to the next free number. An overwrite is refused if a sync has replaced that save since it was listed.
+- **Checked on the PC:** 8 new tests in `save_slots_test.cpp`; the screens headless, with a stand-in for the picker; and
+  `ChronicleTwoSaveSync.java` on a desktop JVM with stand-ins for Android's classes and real folders (choosing, both directions,
+  two games on one number, offline, another folder, off, coming from an older build). **Not yet run on the Thor or with Google Drive.**
