@@ -181,6 +181,26 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         await self.next(b, hub.S_STATE)
         self.assertIn("NoneType", self.hub.stumbled)
 
+    async def test_a_name_stays_in_the_waiting_room(self):
+        async def join(wanted: bytes, town: int = hub.ROOM):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, town]) + hub.LOOK.pack(*LOOKS[0]) + wanted)
+            return client, await self.next(client)
+        a, welcome = await self.join(town=hub.ROOM)
+        a.send(self.a_score(1500))
+        await self.next(a, hub.S_SCORES)
+        a.close()
+        b, welcome = await join(b"\7\11")
+        self.assertEqual(welcome[2:4], b"\7\11")
+        b.send(self.a_score(0))  # the same device: the table calls them by the name they keep
+        self.assertEqual((await self.next(b, hub.S_SCORES))[2:4], b"\7\11")
+        _, welcome = await join(b"\7\11")
+        self.assertNotEqual(welcome[2:4], b"\7\11")  # somebody has it
+        for wrong, town in ((bytes([hub.OWN_NAME, 1]), hub.ROOM), (b"\7\40", hub.ROOM), (b"\7\11", 1)):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, town]) + hub.LOOK.pack(*LOOKS[0]) + wrong)
+            await self.gone(client)
+
     async def test_scores_are_the_waiting_rooms_only(self):
         a, _ = await self.join(town=1)
         a.send(self.a_score(100))

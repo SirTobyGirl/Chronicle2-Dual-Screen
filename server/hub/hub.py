@@ -128,6 +128,7 @@ class Player:
         self.moved = False
         self.next_emote = self.next_go = self.next_score = 0.0
         self.came = time.monotonic()
+        self.wanted = b""  # the name they had in the waiting room before
         self.who = ""  # in the scores, once the game has said
         self.plaza: Plaza | None = None
         self.recorder = Recorder()
@@ -217,7 +218,12 @@ class Plaza:
         elif len(self.players) + len(self.ghosts) >= CAPACITY:
             self.dismiss(min(self.ghosts))
         taken = {p.name for p in self.players.values()}
-        player.name = bytes([OWN_NAME, player.own_name]) if player.own_name else random.choice([n for n in NAMES if n not in taken])
+        if player.own_name:
+            player.name = bytes([OWN_NAME, player.own_name])
+        elif player.wanted and player.wanted not in taken:
+            player.name = player.wanted
+        else:
+            player.name = random.choice([n for n in NAMES if n not in taken])
         player.send(bytes([S_WELCOME, player.id]) + player.name + struct.pack("<BHH", CAPACITY, self.number, online) + player.recorder.number)
         for other in (*self.players.values(), *self.ghosts.values()):
             player.send(other.card())
@@ -350,9 +356,9 @@ class Hub:
     def score(self, player: Player, device: bytes, points: int, now: float) -> None:
         """Points of a game just over, or 0 to ask for the list. What nobody can have reached in the time is only answered."""
         player.who = self.scores.whose(device, player.own_name)
-        changed = False
+        changed = player.name == player.wanted and self.scores.rename(player.who, player.name)
         if points and points % 10 == 0 and points <= HEAD_START + FASTEST * (now - player.came):
-            changed = self.scores.add(player.who, player.name, player.look[-1], points)
+            changed = self.scores.add(player.who, player.name, player.look[-1], points) or changed
         for other in [p for plaza in self.groups(ROOM) for p in plaza.players.values()] if changed else [player]:
             other.send(bytes([S_SCORES]) + self.scores.pack(other.who))
 
@@ -435,12 +441,17 @@ class Hub:
             if len(data) < 3 or not 1 <= data[2] <= TOWNS:
                 raise Bad("town")
             town = data[2]
-            look, key = data[3 : 3 + LOOK.size], data[3 + LOOK.size :]
+            look, key, wanted = data[3 : 3 + LOOK.size], data[3 + LOOK.size :], b""
+            if town == ROOM and len(key) in (2, KEY + 2):
+                key, wanted = key[:-2], key[-2:]
+                if wanted not in NAMES:
+                    raise Bad("name")
             if len(key) not in (0, KEY):
                 raise Bad("key")
             own_name = self.whose(key)
             player = Player(writer, allowed_look(check_look(look), own_name))
             player.own_name = own_name
+            player.wanted = wanted
             if self.online() >= self.max_players:
                 return self.refuse(writer, REFUSED_FULL)
             if self.takes and player.own_name:

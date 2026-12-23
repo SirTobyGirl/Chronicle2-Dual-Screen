@@ -5,7 +5,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 
 | From the game | Bytes after the kind |
 |---|---|
-| 1 Hello, first and once | version u8, town u8, then a look; 16 more for someone with a key |
+| 1 Hello, first and once | version u8, town u8, then a look; 16 more for someone with a key; in the waiting room then 2 more, the name they had there before |
 | 2 Move, up to ten a second | a move |
 | 3 Emote | number u8, below 16; one a second is passed on |
 | 4 Look, when it changes | a look |
@@ -34,6 +34,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
   while there are fewer than three players. An enemy is its number and mood (`number << 3 | mood`), x and z in twos from the middle (i8) and its turn (u8, 256 a full
   one). Its moves say map 900, and as
   motion what Monica does (`DemoRoom.Act`, 20 to 24 the hits of the combo), and in the flags a count that goes up each time she begins something.
+- **A name that stays:** the game keeps the first name it gets there and asks for it again in the hello; it gets it unless somebody in the group has it now.
+  In the towns names stay new each time.
 - **Scores** (`scores.py`): the best of each player, the first 100 kept in the file `HUB_SCORES` names, with the made-up name they had then. Who is who goes by a
   random number each app makes for this alone, kept here only as a hash; someone with a name of their own by that. More points than the time since
   the connection allows are not taken; otherwise the game's word is. A change goes to everyone in the room.

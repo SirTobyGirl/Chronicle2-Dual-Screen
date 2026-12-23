@@ -27,7 +27,7 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final FloatBuffer buffer = ByteBuffer.allocateDirect(lines.out.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private int tapped = -1;
     final DemoOthers others = lines.others; // under this view's lock, as the room is
-    private static final String TOGETHER = "together", DEVICE = "device", WALKS = "walks";
+    private static final String TOGETHER = "together", DEVICE = "device", NAME = "name", WALKS = "walks";
     private static final int WALKS_KEPT = 30;
     private boolean connecting, awake;
     private byte[] said = new byte[0];
@@ -212,7 +212,8 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
         kept.edit().putString(TOGETHER, room.together == DemoRoom.Together.YES ? "yes" : room.together == DemoRoom.Together.NO ? "no" : "").apply();
         if (wanted) {
             Context context = getContext();
-            ChronicleTwoDemoLink.start(context, DemoOthers.hello(ChronicleTwoDemoLink.flair(context), ChronicleTwoDemoLink.key(context)), sink);
+            ChronicleTwoDemoLink.start(context, DemoOthers.hello(ChronicleTwoDemoLink.flair(context), ChronicleTwoDemoLink.key(context),
+                    Base64.decode(kept.getString(NAME, ""), Base64.NO_WRAP)), sink);
         } else {
             ChronicleTwoDemoLink.stop();
             heard.clear();
@@ -230,6 +231,8 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
         System.arraycopy(others.walk, 0, all, keep, 4);
         kept.edit().putString(WALKS, Base64.encodeToString(all, Base64.NO_WRAP)).apply();
         others.walk = null;
+        // The first made-up name stays the player's here, so that they find themselves among the scores.
+        if (!others.named && !kept.contains(NAME)) kept.edit().putString(NAME, Base64.encodeToString(others.name(), Base64.NO_WRAP)).apply();
         ChronicleTwoDemoLink.send(DemoOthers.score(device(), 0));
         said = new byte[0];
     }

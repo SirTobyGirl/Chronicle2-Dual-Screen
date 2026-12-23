@@ -180,6 +180,7 @@ public final class DemoOthers {
     boolean connected;
     int group, players;
     String name = "";
+    private byte[] numbers = new byte[0]; // the name as the hub's two numbers
     boolean named; // by a name of the player's own
     final List<Row> top = new ArrayList<>();
     int place;
@@ -196,6 +197,10 @@ public final class DemoOthers {
     void step(float by) {
         now += by;
         for (Other o : others) if (o.here) o.step(now, by);
+    }
+
+    byte[] name() {
+        return numbers;
     }
 
     void lost() {
@@ -215,6 +220,7 @@ public final class DemoOthers {
                     int first = in.get() & 0xff, second = in.get() & 0xff;
                     name = DemoWords.name(first, second);
                     named = DemoWords.own(first);
+                    numbers = new byte[]{(byte) first, (byte) second};
                     in.get();
                     group = in.getShort() & 0xffff;
                     in.getShort();
@@ -345,15 +351,16 @@ public final class DemoOthers {
 
     // ---- what the player's side says ----
 
-    /** Monica in her usual clothes, with the player's mark and, for a name of their own, its key. */
-    static byte[] hello(int flair, byte[] key) {
-        byte[] out = new byte[3 + LOOK + key.length];
+    /** Monica in her usual clothes, with the player's mark, for a name of their own its key, and the made-up name they had here before. */
+    static byte[] hello(int flair, byte[] key, byte[] name) {
+        byte[] out = new byte[3 + LOOK + key.length + name.length];
         out[0] = 1;
         out[1] = VERSION;
         out[2] = ROOM;
         out[3] = 1;
         out[3 + LOOK - 1] = (byte) flair;
         System.arraycopy(key, 0, out, 3 + LOOK, key.length);
+        System.arraycopy(name, 0, out, 3 + LOOK + key.length, name.length);
         return out;
     }
 

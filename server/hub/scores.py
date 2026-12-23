@@ -42,6 +42,10 @@ class Scores:
         rows.append({"who": who, "name": name.hex(), "flair": flair, "score": score})
         rows.sort(key=lambda r: -r["score"])  # of two alike the earlier stays before
         self.rows = rows[:KEEP]
+        self.keep()
+        return self.rows[:TOP] != before
+
+    def keep(self) -> None:
         if self.path:
             try:
                 part = self.path.with_suffix(".part")
@@ -49,7 +53,14 @@ class Scores:
                 part.replace(self.path)
             except OSError as error:
                 print(f"the scores were not kept: {error}", file=sys.stderr, flush=True)
-        return self.rows[:TOP] != before
+
+    def rename(self, who: str, name: bytes) -> bool:
+        """The name a player goes by now, for a score from before the game kept it. Whether there was something to change."""
+        row = next((r for r in self.rows if r["who"] == who and r["name"] != name.hex()), None)
+        if row:
+            row["name"] = name.hex()
+            self.keep()
+        return bool(row)
 
     def pack(self, who: str) -> bytes:
         top = self.rows[:TOP]
