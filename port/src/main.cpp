@@ -17,6 +17,7 @@
 // SDLActivity calls SDL_main in libmain.so: SDL_main.h renames main to it.
 #include <SDL3/SDL_main.h>
 
+#include "fallen_chests.hpp"
 #include "online_hub.hpp"
 #include "thor_panel.hpp"
 #endif
@@ -345,6 +346,7 @@ void PumpHost() {
     if (!gfx::InFrame()) {
 #ifdef __ANDROID__
         online::Watch();
+        fallen_chests::Watch();
         thor_lights::Tick();
         thor::ProcessSettings(); // the Thor's Settings tab: before the layout and render scale below read the config
 #endif

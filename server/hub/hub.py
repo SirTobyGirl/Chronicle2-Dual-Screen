@@ -21,6 +21,7 @@ import sys
 import time
 from collections import Counter, deque
 
+from chests import Chests
 from days import Days
 from ghosts import KEEP, Recorder, Shelf, Walk
 from scores import FASTEST, HEAD_START, Scores
@@ -41,9 +42,9 @@ TOWNS = 6  # numbered from 1; players and walks of one are never in another
 ROOM = 6  # the last is none of the story's: the install demo's waiting room, which has scores
 
 # From the game.
-C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE, C_GROUPS, C_GO, C_SCORE, C_SCENE = 1, 2, 3, 4, 5, 6, 7, 8, 9
+C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE, C_GROUPS, C_GO, C_SCORE, C_SCENE, C_FELL, C_CHESTS = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
 # To the game.
-S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED, S_GROUPS, S_SCORES, S_SCENE = 1, 2, 3, 4, 5, 6, 7, 8, 9
+S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED, S_GROUPS, S_SCORES, S_SCENE, S_FELL, S_CHESTS = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
 REFUSED_VERSION, REFUSED_FULL = 1, 2
 PLAYER, GHOST = 0, 1  # what a join is of
 KEY = 16  # bytes after the look in the hello of someone with a name of their own
@@ -54,6 +55,9 @@ GHOST_NEXT = 1.0, 4.0  # and between two, at random
 
 LOOK = struct.Struct("<B8HB")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers; flair
 HELLO = struct.Struct("<BB")  # version and town, before a look
+FELL = struct.Struct("<BBBIHH")  # version, dungeon, floor; the chest's number, its plain item and its rare one or 0; then perhaps a key
+FLOOR = struct.Struct("<BBB")  # version, dungeon, floor; then 4 bytes for each chest known already
+CHEST = struct.Struct("<IHH2s")  # number, plain item, rare item, name
 SCORE = struct.Struct("<8sI")  # the device's own random number, points
 FIGHT = struct.Struct("<IBB")  # after a move, in the waiting room: points, health, how many enemies; then ENEMY bytes for each
 ENEMY, ENEMIES = 4, 16
@@ -298,13 +302,14 @@ class Plaza:
 
 
 class Hub:
-    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False, own_names: str = "", takes: str = "", scores: str = "", days: str = ""):
+    def __init__(self, max_players: int = 200, per_address: int = 4, trust_proxy: bool = False, walks: str = "", keep_walks: int = KEEP, own_ghosts: bool = False, own_names: str = "", takes: str = "", scores: str = "", days: str = "", chests: str = ""):
         self.max_players = max_players
         self.per_address = per_address
         self.takes = takes
         self.stumbled = ""  # the last failure of a group
         self.scores = Scores(scores)
         self.days = Days(days)
+        self.chests = Chests(chests)
         self.trust_proxy = trust_proxy
         self.shelves = {town: Shelf(os.path.join(walks, str(town)) if walks else "", keep_walks) for town in range(1, TOWNS + 1)}
         self.own_names = own_names.split()  # the SHA-256 of each key, in the order of the game's kOwnNames
@@ -436,6 +441,8 @@ class Hub:
             writer.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode())
             async with asyncio.timeout(HELLO_SECONDS):
                 opcode, data = await read_frame(reader)
+            if opcode == OP_BINARY and len(data) > 1 and data[0] in (C_FELL, C_CHESTS):
+                return await self.dungeon(reader, writer, data[0], data[1:], address)
             if opcode != OP_BINARY or len(data) < 2 or data[0] != C_HELLO:
                 raise Bad("hello")
             if data[1] != VERSION:
@@ -474,6 +481,31 @@ class Hub:
             self.addresses[address] -= 1
             if self.addresses[address] <= 0:
                 del self.addresses[address]
+
+    async def dungeon(self, reader, writer, kind: int, data: bytes, address: str) -> None:
+        """From a dungeon: one question in place of a hello, and one answer. The game ends the connection when it has it."""
+        if data[0] != VERSION:
+            return self.refuse(writer, REFUSED_VERSION)
+        if kind == C_FELL:
+            if len(data) not in (FELL.size, FELL.size + KEY):
+                raise Bad("chest")
+            _, dungeon, floor, number, item, rare = FELL.unpack_from(data)
+            if not number or not self.chests.allowed(dungeon, floor, item, rare):
+                raise Bad("chest")
+            own_name = self.whose(data[FELL.size :])
+            name = bytes([OWN_NAME, own_name]) if own_name else random.choice(NAMES)
+            self.chests.leave(address, number, dungeon, floor, item, rare, name)
+            answer = bytes([S_FELL])
+        else:
+            if len(data) < FLOOR.size or (len(data) - FLOOR.size) % 4:
+                raise Bad("chests")
+            _, dungeon, floor = FLOOR.unpack_from(data)
+            known = {number for (number,) in struct.iter_unpack("<I", data[FLOOR.size :])}
+            found = self.chests.find(dungeon, floor, known)
+            answer = bytes([S_CHESTS, len(found)]) + b"".join(CHEST.pack(c["id"], c["item"], c["rare"], bytes.fromhex(c["name"])) for c in found)
+        writer.write(frame(answer))
+        async with asyncio.timeout(HELLO_SECONDS):
+            await reader.read(1)  # its goodbye: closing first could take the answer from it
 
     @staticmethod
     def refuse(writer: asyncio.StreamWriter, why: int) -> None:
@@ -552,7 +584,7 @@ async def start(hub: Hub, host: str, port: int) -> asyncio.Server:
 async def main() -> None:
     env = os.environ.get
     hub = Hub(int(env("HUB_MAX_PLAYERS", "200")), int(env("HUB_PER_ADDRESS", "4")), env("HUB_TRUST_PROXY") == "1",
-              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1", env("HUB_OWN_NAMES", ""), env("HUB_TAKES", ""), env("HUB_SCORES", ""), env("HUB_DAYS", ""))
+              env("HUB_WALKS", ""), int(env("HUB_KEEP_WALKS", str(KEEP))), env("HUB_OWN_GHOSTS") == "1", env("HUB_OWN_NAMES", ""), env("HUB_TAKES", ""), env("HUB_SCORES", ""), env("HUB_DAYS", ""), env("HUB_CHESTS", ""))
     server = await start(hub, env("HUB_HOST", "127.0.0.1"), int(env("HUB_PORT", "18080")))
     print("hub on http://{}:{}".format(*server.sockets[0].getsockname()), flush=True)
     async with server:

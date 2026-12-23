@@ -10,12 +10,35 @@ import tempfile
 import unittest
 import urllib.request
 
+import chests
 import ghosts
 import hub
 import days
 import scores
 import seed
 from walker import LOOKS, Client
+
+
+class ChestsTest(unittest.TestCase):
+    def test_kept_on_the_disk_by_floor_and_by_day(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = f"{folder}/chests.json"
+            shelf = chests.Chests(path)
+            for number in range(1, 41):
+                self.assertTrue(shelf.leave(str(number), number, 0, 1, 270, 0, b"\1\2"))
+            shelf.leave("x", 99, 0, 2, 270, 0, b"\1\2")
+            again = chests.Chests(path)
+            self.assertEqual([r["id"] for r in again.rows], [*range(11, 41), 99])
+            for row in again.rows:
+                row["at"] -= chests.DAYS * 86400
+            self.assertEqual(again.find(0, 1, set()), [])
+
+    def test_a_damaged_file_is_put_aside(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = f"{folder}/chests.json"
+            with open(path, "w") as out:
+                out.write('[{"id": 1}]')
+            self.assertEqual(chests.Chests(path).rows, [])
 
 
 class HubTest(unittest.IsolatedAsyncioTestCase):
@@ -54,6 +77,51 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(3):
                 while True:
                     await client.receive()
+
+    async def ask(self, payload: bytes) -> bytes:
+        client = await self.connect()
+        client.send(payload)
+        answer = await self.next(client)
+        client.close()
+        return answer
+
+    @staticmethod
+    def fell(number: int, dungeon: int = 1, floor: int = 3, item: int = 270, rare: int = 0, key: bytes = b"") -> bytes:
+        return bytes([hub.C_FELL]) + hub.FELL.pack(hub.VERSION, dungeon, floor, number, item, rare) + key
+
+    async def chests(self, dungeon: int = 1, floor: int = 3, known=()) -> list[tuple]:
+        answer = await self.ask(bytes([hub.C_CHESTS]) + hub.FLOOR.pack(hub.VERSION, dungeon, floor) + b"".join(struct.pack("<I", k) for k in known))
+        self.assertEqual(answer[0], hub.S_CHESTS)
+        self.assertEqual(len(answer), 2 + answer[1] * hub.CHEST.size)
+        return list(hub.CHEST.iter_unpack(answer[2:]))
+
+    async def test_a_chest_is_left_and_found(self):
+        self.assertEqual(await self.ask(self.fell(7, rare=40)), bytes([hub.S_FELL]))
+        await self.ask(self.fell(7))  # the same again is one chest
+        found = await self.chests()
+        self.assertEqual([c[:3] for c in found], [(7, 270, 40)])
+        self.assertIn(found[0][3], hub.NAMES)
+        self.assertEqual(await self.chests(floor=4), [])
+        self.assertEqual(await self.chests(known=[7]), [])
+
+    async def test_two_chests_at_most_and_a_limit_a_day(self):
+        for number in range(1, 15):
+            await self.ask(self.fell(number))
+        self.assertEqual(len(self.hub.chests.rows), chests.A_DAY)
+        self.assertEqual(len(await self.chests(known=range(1, 4))), 2)
+
+    async def test_a_chest_in_a_name_of_ones_own(self):
+        key = b"k" * hub.KEY
+        self.hub.own_names = [hashlib.sha256(key).hexdigest()]
+        await self.ask(self.fell(9, key=key))
+        self.assertEqual((await self.chests())[0][3], bytes([hub.OWN_NAME, 1]))
+
+    async def test_strange_chests_end_the_connection(self):
+        for bad in (self.fell(0), self.fell(1, item=0), self.fell(1, item=600), self.fell(1, dungeon=9), self.fell(1)[:-1], bytes([hub.C_CHESTS, hub.VERSION, 1])):
+            client = await self.connect()
+            client.send(bad)
+            await self.gone(client)
+        self.assertEqual(self.hub.chests.rows, [])
 
     async def test_two_players_meet_move_and_part(self):
         a, welcome = await self.join(LOOKS[0])

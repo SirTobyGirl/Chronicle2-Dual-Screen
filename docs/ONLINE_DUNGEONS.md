@@ -1,6 +1,6 @@
 # Online in the dungeons: plan (2026-12-23)
 
-The partner is begun (branch `party`), the rest is not. It follows docs/ONLINE.md: other people's looks, made-up names and set data only, never typed text, and everything also works, emptier,
+The partner and the chests are built (branch `party`), Flotsam is not. It follows docs/ONLINE.md: other people's looks, made-up names and set data only, never typed text, and everything also works, emptier,
 without a connection. Floors are laid out at random for each player, so two players are never on the same floor: these features pass things from
 one player's floor to another's, not live play together.
 
@@ -19,6 +19,20 @@ one player's floor to another's, not live play together.
   one connection.
 - **Medals and saves:** an opened chest gives an ordinary item, so saves stay the game's. Not on boss floors, in events, or in Spheda.
 - **To find out:** the item kinds that count as plain; whether a chest beside the floor's own upsets its medal or its count of boxes.
+
+### Built so far (2026-12-23, compiled and the hub's tests passed: not run in the game yet)
+
+- `port/src/fallen_chests.cpp` and `server/hub/chests.py`; messages in `server/hub/PROTOCOL.md`. One short connection for each question, over the towns' own link.
+- **Changed from the plan:** the hub does not know which items are allowed, only that the numbers are small; the finder's game decides. A chest carries a plain item and perhaps a rare one, and the
+  finder's game rolls for the rare one from the chest's number and a number of the device's own, so going in and out does not roll again.
+- **Plain:** georama materials, recovery, throwing and powders, not unique or rubbish, and not what strengthens for good (Fruit of Eden, Level Up Powder, Potato Pie, Witch Parfait).
+  **Rare:** weapons (not rods) and clothes. A weapon is passed over when its first parameter is more than 1.25 times that of the finder's in the same hand.
+- **A fall** counts in `IsRunDeadEvent`'s branch, which Resurrection Powder never reaches; Max and Monica only. Told to the hub in the next dungeon if there was no time.
+- **Found out:** nothing of a floor's medals counts boxes, only mimics. Boss floors have no box table, so a floor without the game's own boxes gets and takes none.
+- `fallen-chests.txt` beside `config.json` holds the device's number and the last 30 chests that were the player's own or are opened. A file `fallen-chests-test` there, with
+  a line `ITEM RARE` for each chest, stands in for the hub.
+- An older hub closes the connection and the floor stays as it is, so **the live hub must be updated before any of it is seen**.
+- Next: see it on the Thor: a chest's place, opening it with a full bag, the name over it, a fall, and the town's connection afterwards.
 
 ## 2. A partner in the dungeon
 

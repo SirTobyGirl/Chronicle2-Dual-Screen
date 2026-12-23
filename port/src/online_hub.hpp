@@ -10,9 +10,10 @@ class CScene;
 namespace online {
 
 // Whether this build has a hub to join: without one the title menu does not offer it.
-bool Available();
-bool Enabled();
-void SetEnabled(bool on);
+bool        Available();
+bool        Enabled();
+std::string HubAddress();
+void        SetEnabled(bool on);
 
 // Every pass of the game's loops, outside a frame: leaves when the player is no longer in the town that was joined.
 void Watch();

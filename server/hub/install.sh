@@ -37,7 +37,7 @@ echo ok
 
 say "Service"
 install -d -m 755 /opt/chronicle-hub
-install -m 644 "$HERE/hub.py" "$HERE/ghosts.py" "$HERE/scores.py" "$HERE/days.py" /opt/chronicle-hub/
+install -m 644 "$HERE/hub.py" "$HERE/ghosts.py" "$HERE/scores.py" "$HERE/days.py" "$HERE/chests.py" /opt/chronicle-hub/
 install -m 644 "$HERE/chronicle-hub.service" /etc/systemd/system/chronicle-hub.service
 [ ! -f "$HERE/hub.env" ] || install -m 600 "$HERE/hub.env" "$ENV_FILE"
 systemctl daemon-reload

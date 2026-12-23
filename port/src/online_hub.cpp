@@ -16,6 +16,7 @@
 
 #include "actionchara.hpp"
 #include "editloop.hpp"
+#include "fallen_chests.hpp"
 #include "gamepad.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
@@ -520,6 +521,8 @@ bool Enabled() {
     return *Setting() && Available();
 }
 
+std::string HubAddress() { return Address(); }
+
 void SetEnabled(bool on) {
     Setting() = on;
     thor_settings::SetOnline(on);
@@ -588,6 +591,7 @@ void Step(CScene *scene) {
         PutLook(hello, g_hub.my_look);
         const std::vector<uint8_t> key = thor_settings::OnlineKey();
         hello.insert(hello.end(), key.begin(), key.end());
+        fallen_chests::Release();
         hub_link::Start(Address(), hello);
     }
     bool lost = false;

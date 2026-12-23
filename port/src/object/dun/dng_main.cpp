@@ -32,6 +32,7 @@
 #include "effscript.hpp"
 #include "event.hpp"
 #include "event_func.hpp"
+#include "fallen_chests.hpp"
 #include "eventedit.hpp"
 #include "font.hpp"
 #include "funcpoint.hpp"
@@ -355,6 +356,7 @@ void memoryInit() {
     BuffWorkData.stReset();
     const bool roster_stress = dc2::debug::RosterStressEnabled();
     partner::DungeonStarts();
+    fallen_chests::DungeonStarts();
     mgTexManager.SetTableBuffer((roster_stress ? 0x1000 : 0x140) + online::kVisitorTextures,
                                 std::max(roster_stress ? static_cast<int>(MONSTER_TEXB_REFER_EXTRA) + MONSTER_REFER_MAX : static_cast<int>(MONSTER_TEXB_REFER_EXTRA),
                                          online::kVisitorTextureBlock + online::kBodies),
@@ -1683,6 +1685,10 @@ void DngMainDraw() {
         ColPrimMan.prim[c].DebugDraw();
     }
 
+    if (DngStatus.mode == DNG_STATUS_FIELD && !NowTakePhoto()) {
+        fallen_chests::DrawNames(DngMainScene);
+    }
+
     EdEventDraw();
     tex_man->ReloadTexture(0x58, (sceVif1Packet *) nullptr);
 
@@ -1880,6 +1886,7 @@ void DngStep() {
 
     if (DngStatus.mode == DNG_STATUS_FIELD && !(BattleAreaScene->pause_flag & (DNG_PAUSE_PLAYER_STEP | DNG_PAUSE_MONSTER_AI | DNG_PAUSE_FIELD_STEP)) && DngMainScene->CheckDrawChara(0)) {
         partner::Step(DngMainScene);
+        fallen_chests::Step(DngMainScene);
     } else {
         partner::Rest();
     }
@@ -3000,6 +3007,7 @@ int dc2::dungeon::MainKeyCore() {
     }
 
     if (IsRunDeadEvent(MainChara__2)) {
+        fallen_chests::Fell();
         ResetEyeView(MainChara__2);
     }
 
