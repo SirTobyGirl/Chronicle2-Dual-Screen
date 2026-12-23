@@ -39,6 +39,7 @@ final class ChronicleTwoHub {
     private static final long IDLE_NS = 30_000_000_000L;
     private static Thread thread; // the connection's; another one's messages are not passed on
     private static Socket current;
+    private static ChronicleTwoDemoLink.Sink sink; // who hears it; null for the game
     private static volatile boolean open;
     private static volatile long beaten;
 
@@ -49,8 +50,14 @@ final class ChronicleTwoHub {
     }
 
     /** Connects, and keeps connected, to ws:// (this device only) or wss://. Called from the game's thread. */
-    static synchronized void start(String address, byte[] hello) {
+    static void start(String address, byte[] hello) {
+        start(address, hello, null);
+    }
+
+    /** The same for the install demo, which hears the messages itself. */
+    static synchronized void start(String address, byte[] hello, ChronicleTwoDemoLink.Sink to) {
         if (thread != null) return;
+        sink = to;
         URI uri = URI.create(address);
         boolean secure = "wss".equals(uri.getScheme());
         if (!secure && !("ws".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost()))) {
@@ -97,14 +104,15 @@ final class ChronicleTwoHub {
     }
 
     private static synchronized void deliver(byte[] message) {
-        if (thread == Thread.currentThread()) nativeMessage(message);
+        if (thread != Thread.currentThread()) return;
+        if (sink != null) sink.message(message); else nativeMessage(message);
     }
 
     private static synchronized void lost() {
         if (thread != Thread.currentThread()) return;
         open = false;
         current = null;
-        nativeLost();
+        if (sink != null) sink.lost(); else nativeLost();
     }
 
     private static void close(Socket socket) {

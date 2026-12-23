@@ -26,6 +26,8 @@ public final class DemoRoom {
 
     public enum Act { MOVE, COMBO, LUNGE, CHARGE, SLAM, GUARD, RECOIL, AIM, CAST, DODGE, HURT, DOWN, RISE, DEAD }
 
+    static final Act[] ACTS = Act.values(); // their numbers go to the others: add at the end
+
     public static final float HALF = 230; // from the middle to a wall
     static final float STEP = 1f / 60;
     private static final float FRAME = 1f / 30; // the game's frame: motions and scripts count in these
@@ -71,6 +73,7 @@ public final class DemoRoom {
     public float speed;               // how fast she goes now, for her legs
     public float moveYaw;             // which way, seen from the world
     public Act act = Act.MOVE;
+    int begun; // how often she began something, for the others
     public int combo;                 // 0 to 4
     public float time;                // in this act
     public float part;                // of its motion, 0 to 1
@@ -95,6 +98,10 @@ public final class DemoRoom {
 
     public Stage stage = Stage.TITLE;
     public float stageTime;
+    /** Whether to play with others: asked on the start screen until it is answered, changed there with Y afterwards. */
+    public enum Together { NEVER, ASK, YES, NO }
+
+    public Together together = Together.NEVER; // NEVER: there is nobody to connect to
     /** The screen on the north wall, 16 by 9: from its middle to its sides, and its middle's height. */
     public static final float SCREEN_WIDE = 80, SCREEN_HIGH = 45, SCREEN_Y = 48;
     private static final float SCREEN_LEAST = 7, PULL_TIME = 5.5f, BLEND_TIME = 1.4f;
@@ -137,7 +144,14 @@ public final class DemoRoom {
             default:
                 look(1);
                 camX += 1.6f * sin(stageTime * 0.5f); // never quite still
+                if (in.item && stageTime > 0.3f) {
+                    boolean asked = together == Together.ASK;
+                    if (together == Together.YES || asked) together = Together.NO; else if (together == Together.NO) together = Together.YES;
+                    hear(LOCK);
+                    in.attack |= asked; // that was the answer: on to the room
+                }
                 if (in.attack && stageTime > 0.3f) {
+                    if (together == Together.ASK) together = Together.YES;
                     restart();
                     yaw = TITLE_YAW;
                     next(Stage.PLAY);
@@ -333,6 +347,7 @@ public final class DemoRoom {
 
     private void begin(Act next) {
         act = next;
+        begun++;
         time = part = 0;
         struck = false;
         if (next == Act.COMBO || next == Act.LUNGE || next == Act.SLAM) {
@@ -340,6 +355,20 @@ public final class DemoRoom {
             hear(SWING);
         }
         if (next != Act.COMBO) combo = 0;
+    }
+
+    /** Seconds that an act's motion takes. */
+    static float length(Act act, int combo) {
+        switch (act) {
+            case COMBO: return COMBO[combo].length;
+            case LUNGE: return LUNGE.length;
+            case SLAM: return SLAM.length;
+            case CAST: return CAST;
+            case DODGE: return DODGE;
+            case DOWN: return 13 * FRAME;
+            case RISE: return 10 * FRAME;
+            default: return 9 * FRAME;
+        }
     }
 
     private void hear(int sound) {

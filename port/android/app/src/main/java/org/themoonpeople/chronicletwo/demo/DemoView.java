@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.view.KeyEvent;
+import android.util.Base64;
 import android.view.MotionEvent;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -12,6 +13,7 @@ import java.nio.FloatBuffer;
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
+import org.themoonpeople.chronicletwo.ChronicleTwoDemoLink;
 
 /** The install demo on the top screen: runs the room sixty times a second and draws its lines, with the Thor's controls. */
 final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
@@ -24,6 +26,12 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final SharedPreferences kept;
     private final FloatBuffer buffer = ByteBuffer.allocateDirect(lines.out.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private int tapped = -1;
+    final DemoOthers others = lines.others; // under this view's lock, as the room is
+    private static final String TOGETHER = "together", DEVICE = "device", WALKS = "walks";
+    private static final int WALKS_KEPT = 30;
+    private boolean connecting, awake;
+    private byte[] said = new byte[0];
+    private int since, sinceGroups; // ticks since the last place and the last question for the groups
     private boolean hatHeld;
     private int program, place, ink, strength, widest = 1;
     private float aspect = 16f / 9;
@@ -36,6 +44,10 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
         super(context);
         kept = context.getSharedPreferences("demo", Context.MODE_PRIVATE);
         room.best = kept.getLong(BEST, 0);
+        if (ChronicleTwoDemoLink.exists()) {
+            String answer = kept.getString(TOGETHER, ChronicleTwoDemoLink.turnedOff(context) ? "no" : "");
+            room.together = answer.equals("yes") ? DemoRoom.Together.YES : answer.equals("no") ? DemoRoom.Together.NO : DemoRoom.Together.ASK;
+        }
         setEGLContextClientVersion(2);
         // Smooth edges where the device has them.
         setEGLConfigChooser((egl, display) -> {
@@ -138,6 +150,11 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
     @Override
     public void onPause() {
         super.onPause();
+        synchronized (this) {
+            awake = false;
+            if (room.act != DemoRoom.Act.DEAD) tellScore(); // a game left halfway counts as well
+            connect();
+        }
         keepBest();
         sound.stop();
         synchronized (this) {
@@ -149,8 +166,109 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
     @Override
     public void onResume() {
         last = 0;
+        synchronized (this) {
+            awake = true;
+        }
         sound.start();
         super.onResume();
+    }
+
+    // ---- the others; all of it under this view's lock ----
+
+    // What the connection's thread hears waits here for a tick. It holds the connection's lock, and a tick holds this view's while it connects
+    // or leaves, so neither may wait for the other.
+    private static final byte[] LOST = new byte[0];
+    private final java.util.concurrent.ConcurrentLinkedQueue<byte[]> heard = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final ChronicleTwoDemoLink.Sink sink = new ChronicleTwoDemoLink.Sink() {
+        @Override
+        public void message(byte[] data) {
+            if (heard.size() < 2000) heard.add(data);
+        }
+
+        @Override
+        public void lost() {
+            heard.add(LOST);
+        }
+    };
+
+    private void listen() {
+        for (byte[] data; (data = heard.poll()) != null;) {
+            if (!connecting) continue;
+            if (data == LOST) {
+                others.lost();
+                continue;
+            }
+            if (data.length == 0) continue;
+            others.message(data);
+            if (others.walk != null) welcome();
+        }
+    }
+
+    /** Connects or leaves, as the player has it now. */
+    private void connect() {
+        boolean wanted = awake && room.together == DemoRoom.Together.YES;
+        if (wanted == connecting) return;
+        connecting = wanted;
+        kept.edit().putString(TOGETHER, room.together == DemoRoom.Together.YES ? "yes" : room.together == DemoRoom.Together.NO ? "no" : "").apply();
+        if (wanted) {
+            Context context = getContext();
+            ChronicleTwoDemoLink.start(context, DemoOthers.hello(ChronicleTwoDemoLink.flair(context), ChronicleTwoDemoLink.key(context)), sink);
+        } else {
+            ChronicleTwoDemoLink.stop();
+            heard.clear();
+            others.lost();
+        }
+    }
+
+    /** Says which ghosts are this device's own, keeps the new one's number, and asks for the scores. */
+    private void welcome() {
+        byte[] old = Base64.decode(kept.getString(WALKS, ""), Base64.NO_WRAP);
+        if (old.length > 0) ChronicleTwoDemoLink.send(DemoOthers.mine(old));
+        int keep = Math.min(old.length, (WALKS_KEPT - 1) * 4);
+        byte[] all = new byte[keep + 4];
+        System.arraycopy(old, old.length - keep, all, 0, keep);
+        System.arraycopy(others.walk, 0, all, keep, 4);
+        kept.edit().putString(WALKS, Base64.encodeToString(all, Base64.NO_WRAP)).apply();
+        others.walk = null;
+        ChronicleTwoDemoLink.send(DemoOthers.score(device(), 0));
+        said = new byte[0];
+    }
+
+    /** A random number made for the scores alone, so that a player has one line there. */
+    private byte[] device() {
+        String text = kept.getString(DEVICE, "");
+        if (text.isEmpty()) {
+            byte[] made = new byte[8];
+            new java.security.SecureRandom().nextBytes(made);
+            text = Base64.encodeToString(made, Base64.NO_WRAP);
+            kept.edit().putString(DEVICE, text).apply();
+        }
+        return Base64.decode(text, Base64.NO_WRAP);
+    }
+
+    private void tellScore() {
+        if (others.connected && room.stage == DemoRoom.Stage.PLAY && room.score > others.placed) ChronicleTwoDemoLink.send(DemoOthers.score(device(), room.score));
+    }
+
+    private void talk() {
+        others.step(DemoRoom.STEP);
+        if (!others.connected) return;
+        if (++sinceGroups >= 300) {
+            sinceGroups = 0;
+            ChronicleTwoDemoLink.send(DemoOthers.askGroups());
+        }
+        if (++since < 6) return; // ten a second
+        byte[] move = DemoOthers.move(room);
+        if (java.util.Arrays.equals(move, said) && since < 300) return;
+        since = 0;
+        said = move;
+        ChronicleTwoDemoLink.send(move);
+    }
+
+    /** From the lower screen: on to the next group, to find a friend. */
+    synchronized void changeGroup() {
+        int next = others.connected ? others.nextGroup() : -1;
+        if (next >= 0) ChronicleTwoDemoLink.send(DemoOthers.go(next));
     }
 
     // ---- on the drawing thread ----
@@ -202,9 +320,16 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 now += DemoRoom.STEP;
                 boolean dead = room.act == DemoRoom.Act.DEAD;
                 room.tick(in);
-                if (!dead && room.act == DemoRoom.Act.DEAD) keepBest();
+                if (!dead && room.act == DemoRoom.Act.DEAD) {
+                    keepBest();
+                    tellScore();
+                }
+                talk();
                 lines.build(room, aspect, now);
             }
+            connect();
+            listen();
+            if (connecting) ChronicleTwoDemoLink.beat();
             sound.play(room.heard);
             room.heard = 0;
             count = lines.lines;

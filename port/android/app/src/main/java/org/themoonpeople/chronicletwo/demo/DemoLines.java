@@ -25,9 +25,13 @@ public final class DemoLines {
     private float eyeX, eyeY, eyeZ, rightX, rightZ, upX, upY, upZ, frontX, frontY, frontZ;
     private float r, g, b, a;
 
-    private static final int TRAIL = 14;
-    private final float[] trail = new float[TRAIL * 6];
-    private int trailAt, trailUsed;
+    private static final int TRAIL = DemoPose.TRAIL;
+    private final DemoPose self = new DemoPose();
+    private float faint = 1; // what is drawn now is this strong,
+    private boolean grey;    // and without its colours: a ghost
+
+    /** The others in the room; none until there is a connection. */
+    DemoOthers others = new DemoOthers();
 
     /** What the demo shows about the setup behind it; negative when there is none. */
     public float setup = -1;
@@ -43,7 +47,16 @@ public final class DemoLines {
         screen(room, now);
         for (Drop d : room.drops) if (d.alive) drop(d, now);
         for (int i = 0; i < DemoRoom.ENEMIES; i++) if (room.enemies[i].alive) enemy(room, i, now);
-        monica(room, now);
+        for (DemoOthers.Other o : others.others) {
+            if (!o.here || o.shown <= 0) continue;
+            faint = o.shown * (o.ghost ? 0.42f : 0.85f);
+            grey = o.ghost;
+            monica(o.pose, now);
+            faint = 1;
+            grey = false;
+        }
+        self.set(room);
+        monica(self, now);
         for (Shot s : room.shots) if (s.alive) shot(s, now);
         for (Spark s : room.sparks) {
             if (s.life <= 0) continue;
@@ -51,6 +64,7 @@ public final class DemoLines {
             line(s.x - s.ax / 2, s.y - s.ay / 2, s.z - s.az / 2, s.x + s.ax / 2, s.y + s.ay / 2, s.z + s.az / 2);
         }
         if (room.locked && room.target >= 0) reticle(room.enemies[room.target], now);
+        names();
         for (Note n : room.notes) if (n.life > 0) note(n);
         if (room.stage == DemoRoom.Stage.PLAY) hud(room, now); else title(room, now);
     }
@@ -79,10 +93,16 @@ public final class DemoLines {
     }
 
     private void ink(float r, float g, float b, float a) {
+        if (grey) {
+            float light = 0.35f * r + 0.45f * g + 0.2f * b;
+            r = light * 0.85f;
+            g = light * 0.95f;
+            b = light * 1.1f;
+        }
         this.r = r;
         this.g = g;
         this.b = b;
-        this.a = a;
+        this.a = a * faint;
     }
 
     private void line(float x1, float y1, float z1, float x2, float y2, float z2) {
@@ -253,7 +273,7 @@ public final class DemoLines {
             {0.3f, 1.9f, -0.1f, -0.7f}};
     private static final float[][] CUTS = {{0.30f, 0.48f}, {0.22f, 0.38f}, {0.24f, 0.45f}, {0.36f, 0.51f}, {0.30f, 0.55f}};
 
-    private void monica(DemoRoom m, float now) {
+    private void monica(DemoPose m, float now) {
         float hip = 9.4f, lean = 0, tilt = 0, sway = 0, footL = 0, footR = 0, liftL = 0, liftR = 0, wideL = -1.6f, wideR = 1.6f;
         float leftX = -4.2f, leftY = 10, leftZ = 2;
         float flying = 0;
@@ -472,7 +492,7 @@ public final class DemoLines {
         own(mx, my, mz, x2, y2, z2);
     }
 
-    private void blade(DemoRoom m, float up, float front, boolean cutting, float now) {
+    private void blade(DemoPose m, float up, float front, boolean cutting, float now) {
         float hy = handY + up, by = bladeY + up, hz = handZ + front, bz = bladeZ + front;
         boolean broken = m.sword <= 0, low = m.sword < DemoRoom.MAX_SWORD * 0.25f && (int) (now * 6) % 2 == 0;
         float length = broken ? 0.3f : 1;
@@ -486,31 +506,77 @@ public final class DemoLines {
         own(handX - 1.1f, hy + 0.3f, hz + 0.5f, handX + 1.1f, hy - 0.3f, hz + 0.5f);
         // The blade's way through the air.
         if (!cutting) {
-            trailUsed = 0;
+            m.trailUsed = 0;
             return;
         }
         world(handX + (bx - handX) * 0.35f, hy + (by - hy) * 0.35f, hz + (bz - hz) * 0.35f);
-        int at = trailAt * 6;
-        trail[at] = p[0];
-        trail[at + 1] = p[1];
-        trail[at + 2] = p[2];
+        int at = m.trailAt * 6;
+        m.trail[at] = p[0];
+        m.trail[at + 1] = p[1];
+        m.trail[at + 2] = p[2];
         world(bx, by, bz);
-        trail[at + 3] = p[0];
-        trail[at + 4] = p[1];
-        trail[at + 5] = p[2];
-        trailAt = (trailAt + 1) % TRAIL;
-        trailUsed = Math.min(TRAIL, trailUsed + 1);
-        for (int i = 1; i < trailUsed; i++) {
-            int one = ((trailAt - i + TRAIL) % TRAIL) * 6, two = ((trailAt - i - 1 + TRAIL) % TRAIL) * 6;
+        m.trail[at + 3] = p[0];
+        m.trail[at + 4] = p[1];
+        m.trail[at + 5] = p[2];
+        m.trailAt = (m.trailAt + 1) % TRAIL;
+        m.trailUsed = Math.min(TRAIL, m.trailUsed + 1);
+        for (int i = 1; i < m.trailUsed; i++) {
+            int one = ((m.trailAt - i + TRAIL) % TRAIL) * 6, two = ((m.trailAt - i - 1 + TRAIL) % TRAIL) * 6;
             float strong = 0.9f * (1 - i / (float) TRAIL);
             ink(0.55f, 0.9f, 1, strong);
-            line(trail[one + 3], trail[one + 4], trail[one + 5], trail[two + 3], trail[two + 4], trail[two + 5]);
+            line(m.trail[one + 3], m.trail[one + 4], m.trail[one + 5], m.trail[two + 3], m.trail[two + 4], m.trail[two + 5]);
             ink(0.45f, 0.8f, 1, strong * 0.45f);
-            line(trail[one], trail[one + 1], trail[one + 2], trail[one + 3], trail[one + 4], trail[one + 5]);
+            line(m.trail[one], m.trail[one + 1], m.trail[one + 2], m.trail[one + 3], m.trail[one + 4], m.trail[one + 5]);
         }
     }
 
-    // ---- the others ----
+    /** The names over the others, the ghosts' fainter. */
+    private void names() {
+        for (DemoOthers.Other o : others.others) {
+            if (!o.here || o.shown < 0.5f || !onScreen(o.pose.x, o.pose.y + 25, o.pose.z) || depth > 420) continue;
+            float strong = o.ghost ? 0.5f : 0.95f, high = o.own ? 0.036f : 0.030f;
+            if (o.own) ink(1, 0.82f, 0.3f, strong); else if (o.ghost) ink(0.7f, 0.8f, 0.9f, strong); else ink(0.9f, 1, 1, strong);
+            text(o.name, spotX, spotY, high, 0.5f);
+            float left = spotX - (o.name.length() * 5.6f / 2 + 6) * high / 6 / aspect;
+            flair(o.flair, left, spotY + high / 2, high * 0.6f, strong);
+        }
+    }
+
+    /** A player's mark, as one small shape: a beetle, a thumb up or down, a diamond (port/src/online_words.hpp, Flair). */
+    private void flair(int flair, float x, float y, float size, float strong) {
+        float w = size / aspect;
+        switch (flair) {
+            case 1:
+                ink(0.35f, 0.9f, 0.3f, strong);
+                for (int i = 0; i < 6; i++) {
+                    float t = i * 1.0472f, u = t + 1.0472f;
+                    put(x + DemoRoom.sin(t) * w, y + DemoRoom.cos(t) * size, 1, x + DemoRoom.sin(u) * w, y + DemoRoom.cos(u) * size, 1);
+                }
+                put(x, y - size, 1, x, y + size, 1);
+                break;
+            case 2:
+            case 3:
+                float up = flair == 2 ? size : -size;
+                if (flair == 2) ink(1, 0.8f, 0.3f, strong); else ink(0.95f, 0.35f, 0.3f, strong);
+                put(x - w, y - up, 1, x, y + up, 1);
+                put(x, y + up, 1, x + w, y - up, 1);
+                put(x + w, y - up, 1, x - w, y - up, 1);
+                break;
+            case 4:
+                ink(0.45f, 0.9f, 1, strong);
+                put(x - w, y + size * 0.3f, 1, x - w * 0.5f, y + size, 1);
+                put(x - w * 0.5f, y + size, 1, x + w * 0.5f, y + size, 1);
+                put(x + w * 0.5f, y + size, 1, x + w, y + size * 0.3f, 1);
+                put(x + w, y + size * 0.3f, 1, x, y - size, 1);
+                put(x, y - size, 1, x - w, y + size * 0.3f, 1);
+                put(x - w, y + size * 0.3f, 1, x + w, y + size * 0.3f, 1);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // ---- the enemies and the rest ----
 
     private void enemy(DemoRoom room, int index, float now) {
         Enemy e = room.enemies[index];
@@ -636,6 +702,10 @@ public final class DemoLines {
             text("MONICA HAS FALLEN", 0, 0.30f, 0.11f, 0.5f);
             ink(1, 0.85f, 0.4f, shown);
             text(m.record ? "NEW BEST: " + number(m.score) : "SCORE " + number(m.score), 0, 0.14f, 0.07f, 0.5f);
+            if (others.connected && others.place > 0 && m.deadTime > 0.6f) {
+                ink(1, 0.85f, 0.4f, shown);
+                text(placeText(), 0, -0.13f, 0.045f, 0.5f);
+            }
             if (setup >= 0 && !setupDone) {
                 ink(0.45f, 1, 0.8f, shown);
                 text("YOUR INSTALL IS STILL RUNNING", 0, -0.52f, 0.045f, 0.5f);
@@ -675,6 +745,17 @@ public final class DemoLines {
         return clockText;
     }
 
+    private int placeSaid = -1;
+    private String placeText = "";
+
+    private String placeText() {
+        if (others.place != placeSaid) {
+            placeSaid = others.place;
+            placeText = "YOUR BEST IS NUMBER " + placeSaid + " OF ALL PLAYERS";
+        }
+        return placeText;
+    }
+
     private int percentSaid = -1;
     private String percentText = "";
 
@@ -693,6 +774,7 @@ public final class DemoLines {
     public static final int LOG = 32;
     public final String[] log = new String[LOG];
     public int logged;
+    private static final String[] PLACES = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
     private static final int SHOWN = 11;
     private float typed; // letters of the newest line, as they appear
     private int typing = -1;
@@ -706,6 +788,20 @@ public final class DemoLines {
             panel(w - in, -h + in, w - in, h - in);
             panel(w - in, h - in, -w + in, h - in);
             panel(-w + in, h - in, -w + in, -h + in);
+        }
+        if (setup < 0 && !others.top.isEmpty()) {
+            ink(1, 0.85f, 0.4f, 0.95f);
+            wallText("HIGH SCORES", 0, h - 13, 7, 0.5f, 99);
+            for (int i = 0; i < others.top.size(); i++) {
+                DemoOthers.Row row = others.top.get(i);
+                float line = h - 22 - i * 6.6f;
+                boolean me = others.place == i + 1;
+                if (row.own) ink(1, 0.82f, 0.3f, 1); else if (me) ink(1, 1, 1, 1); else ink(0.45f, 0.95f, 0.8f, 0.85f);
+                wallText(PLACES[i], -w + 13, line, 4.2f, 1, 99);
+                wallText(row.name, -w + 18, line, 4.2f, 0, 99);
+                wallText(row.said(), w - 8, line, 4.2f, 1, 99);
+            }
+            return;
         }
         if (setup < 0) {
             ink(1, 0.85f, 0.4f, 0.95f);
@@ -778,6 +874,25 @@ public final class DemoLines {
         text("THE WAITING ROOM", 0.34f, -0.58f, 0.115f, 0.5f);
         ink(0.8f, 0.9f, 1, shown * 0.8f);
         text(setup < 0 ? "HOW LONG CAN MONICA HOLD OUT?" : "KEEP THEM OFF MONICA WHILE YOUR GAME IS MADE", 0.34f, -0.67f, 0.034f, 0.5f);
+        switch (room.together) {
+            case ASK:
+                ink(1, 1, 1, shown);
+                text("A  PLAY WITH OTHERS", 0.34f, -0.79f, 0.055f, 0.5f);
+                text("Y  PLAY ALONE", 0.34f, -0.87f, 0.045f, 0.5f);
+                ink(0.7f, 0.85f, 0.9f, shown * 0.8f);
+                text("OTHERS SEE YOU, YOUR SCORE AND LATER YOUR GHOST, BY A MADE-UP NAME", 0, -0.96f, 0.028f, 0.5f);
+                return;
+            case YES:
+                ink(0.55f, 1, 0.8f, shown * 0.9f);
+                text(others.connected ? "PLAYING WITH OTHERS AS " + others.name : "LOOKING FOR OTHERS", 0.34f, -0.92f, 0.030f, 0.5f);
+                break;
+            case NO:
+                ink(0.7f, 0.8f, 0.85f, shown * 0.8f);
+                text("PLAYING ALONE   Y: PLAY WITH OTHERS", 0.34f, -0.92f, 0.030f, 0.5f);
+                break;
+            default:
+                break;
+        }
         if ((int) (now * 2) % 3 != 2) {
             ink(1, 1, 1, shown);
             text("PRESS A TO START", 0.34f, -0.83f, 0.07f, 0.5f);

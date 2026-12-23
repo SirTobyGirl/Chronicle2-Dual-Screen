@@ -12,6 +12,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 5 Mine, after a welcome | the walk numbers of this device, 4 bytes each, 30 at most |
 | 6 Groups | nothing: asks for the list |
 | 7 Go, to another group; one a second | its number u8, 0 for a new one |
+| 8 Score, in the waiting room; one a second | the device's number 8 bytes, points u32: a game just over, or 0 to ask |
 
 | To the game | Bytes after the kind |
 |---|---|
@@ -22,9 +23,15 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 5 Emote | id u8, number u8 |
 | 6 Refused | why u8 (1 another version, 2 full), the hub's version u8 |
 | 7 Groups | count u8, 30 at most, then for each: number u8, players u8 |
+| 8 Scores | count u8, 10 at most, then for each: name u8 u8, flair u8, points u32; then this player's place u16 (0 none) and best u32 |
 
 - **Town:** 1 Palm Brinks, 2 Jurak Mall, 3 Starlight Temple, 4 Luna Lab, 5 Gundorada Workshop, each with its houses. Players and ghosts of one town
   are never in another. Another town is another connection.
+- **The waiting room** is town 6, the install demo's (`docs/INSTALL_DEMO.md`): everything above, with ghosts of who played there. Its moves say map 900, and as
+  motion what Monica does (`DemoRoom.Act`, 20 to 24 the hits of the combo), and in the flags a count that goes up each time she begins something.
+- **Scores** (`scores.py`): the best of each player, the first 100 kept in the file `HUB_SCORES` names, with the made-up name they had then. Who is who goes by a
+  random number each app makes for this alone, kept here only as a hash; someone with a name of their own by that. More points than the time since
+  the connection allows are not taken; otherwise the game's word is. A change goes to everyone in the room.
 - **Groups:** a plaza is a group of the town and numbered in it. A hello gets the fullest one with fewer than six players (`CROWD`), so that two
   places stay for those who Go there on purpose, and a new one when there is none. Go is answered with another welcome, and all joins again, or
   with the list when that group is full or gone. Players only are counted.
