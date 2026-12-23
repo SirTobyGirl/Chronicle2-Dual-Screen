@@ -127,7 +127,7 @@ final class DemoLower {
             DemoOthers all = game.others;
             if (!all.connected) {
                 words(canvas, "YOUR BEST: " + game.room.best, w / 2, 560 * u, 44 * u, PALE);
-                String why = game.room.together == DemoRoom.Together.YES ? "Looking for others..." : game.room.together == DemoRoom.Together.NO ? "Playing alone" : "";
+                String why = game.room.together == DemoRoom.Together.YES ? "Looking for neighbours..." : game.room.together == DemoRoom.Together.NO ? "Playing alone" : "";
                 words(canvas, why, w / 2, 620 * u, 28 * u, 0xff8090a0);
                 return;
             }

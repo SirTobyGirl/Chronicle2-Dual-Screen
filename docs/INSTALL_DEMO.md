@@ -14,8 +14,14 @@ way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is
 - When the setup is done it says so and lets the player finish. It never throws them out of a run.
 
 ## Together
-- A room of its own on the hub, apart from the towns, with the rules of `ONLINE.md`: made-up names, set phrases, one ghost per player, groups of 8.
-- Asked first ("Play with others while you wait?"), as a new player has not seen Online Features yet. Without a connection it is played alone.
+- **Everyone has a room of their own, and the side walls are windows** on the rooms next door (the owner's idea, 2026-12-23, after others and ghosts in one room
+  looked messy: a ghost that fights nothing adds little). Behind the glass is the neighbour's whole fight, enemies too, with their name and score. Nobody can go there.
+- Two neighbours: players first, in a ring by their numbers in the group, so that two next to each other both see so; ghosts only in a room no player has.
+  Their rooms are drawn half as deep and they half as large again, to be made out from the middle.
+- A sixth place on the hub (`server/hub/PROTOCOL.md`, "The waiting room"), with the towns' names, groups of 8, flairs and rules.
+- **High scores:** one a player, the first ten on the wall in a replay and eight on the lower screen. The server doubts what the time does not allow.
+- Asked on the first start screen, before anything connects; Y changes it there later. Online Features off in the game counts as no. Without a connection it is
+  played alone.
 - **Title menu > Extras > "Replay Install Demo"**, so a player who has the game can join a friend whose Thor is still at it, by the group number both pick.
 - Extras is retail's (`object/menu/title.cpp`): the bonus dungeon and the fish race, greyed until a save has unlocked them. The demo's entry is there
   from the start; the others stay locked as they were.
@@ -45,4 +51,5 @@ way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is
 ## Order
 1. The room alone, offline: Monica, one enemy, the score. Fun as bare lines, or it stops here.
 2. The Extras entry. Built.
-3. Ghosts and the high score table. 4. Players live, and joining a friend. 5. Detail that grows.
+3. Ghosts, the high scores, neighbours. Built, tried on the Thor with a hub on the PC and recorded fights (`tools/demo/run.sh scenes`); the live hub does not have it yet.
+4. Detail that grows.

@@ -40,9 +40,9 @@ TOWNS = 6  # numbered from 1; players and walks of one are never in another
 ROOM = 6  # the last is none of the story's: the install demo's waiting room, which has scores
 
 # From the game.
-C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE, C_GROUPS, C_GO, C_SCORE = 1, 2, 3, 4, 5, 6, 7, 8
+C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE, C_GROUPS, C_GO, C_SCORE, C_SCENE = 1, 2, 3, 4, 5, 6, 7, 8, 9
 # To the game.
-S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED, S_GROUPS, S_SCORES = 1, 2, 3, 4, 5, 6, 7, 8
+S_WELCOME, S_JOIN, S_LEAVE, S_STATE, S_EMOTE, S_REFUSED, S_GROUPS, S_SCORES, S_SCENE = 1, 2, 3, 4, 5, 6, 7, 8, 9
 REFUSED_VERSION, REFUSED_FULL = 1, 2
 PLAYER, GHOST = 0, 1  # what a join is of
 KEY = 16  # bytes after the look in the hello of someone with a name of their own
@@ -54,6 +54,9 @@ GHOST_NEXT = 1.0, 4.0  # and between two, at random
 LOOK = struct.Struct("<B8HB")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers; flair
 HELLO = struct.Struct("<BB")  # version and town, before a look
 SCORE = struct.Struct("<8sI")  # the device's own random number, points
+FIGHT = struct.Struct("<IBB")  # after a move, in the waiting room: points, health, how many enemies; then ENEMY bytes for each
+ENEMY, ENEMIES = 4, 16
+NEIGHBOURS = 2  # rooms next to one's own
 MOVE = struct.Struct("<h3fHBB")  # map, position, turn, motion, motion flags
 
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -101,6 +104,17 @@ def check_move(data: bytes) -> bytes:
     place, x, y, z, _, motion, _ = MOVE.unpack(data)
     if not 0 <= place < 1000 or not all(math.isfinite(v) and abs(v) < MAX_COORDINATE for v in (x, y, z)) or motion >= MOTIONS:
         raise Bad("move")
+    return data
+
+
+def check_scene(data: bytes) -> bytes:
+    """A move and the fight around it: the enemies are the game's to read, each four bytes that cannot be wrong."""
+    check_move(data[: MOVE.size])
+    if len(data) < MOVE.size + FIGHT.size:
+        raise Bad("scene")
+    count = FIGHT.unpack_from(data, MOVE.size)[2]
+    if count > ENEMIES or len(data) != MOVE.size + FIGHT.size + count * ENEMY:
+        raise Bad("scene")
     return data
 
 
@@ -208,10 +222,17 @@ class Plaza:
         for other in (*self.players.values(), *self.ghosts.values()):
             player.send(other.card())
             if other.move:
-                player.send(bytes([S_STATE, 1, other.id]) + other.move)
+                player.send(self.place(other.id, other.move))
         self.tell(player.card())
         self.players[player.id] = player
         player.moved = player.move is not None  # those here have not seen where
+
+    def place(self, number: int, move: bytes) -> bytes:
+        return (bytes([S_SCENE, number]) if self.town == ROOM else bytes([S_STATE, 1, number])) + move
+
+    def room_for_ghosts(self) -> int:
+        """In a town every place left empty; in the waiting room only the rooms next to someone's that no player has."""
+        return max(0, NEIGHBOURS + 1 - len(self.players)) if self.town == ROOM else CAPACITY - len(self.players)
 
     def remove(self, player: Player) -> None:
         if self.players.get(player.id) is player:
@@ -236,10 +257,12 @@ class Plaza:
             if ghost.done(now) or ghost.walk.number in mine or ghost.walk.name in own:
                 self.dismiss(ghost.id)
             elif move := ghost.advance(now):
-                self.tell(bytes([S_STATE, 1, ghost.id]) + move)
+                self.tell(self.place(ghost.id, move))
+        while len(self.ghosts) > self.room_for_ghosts():
+            self.dismiss(min(self.ghosts))
         if not self.next_ghost:
             self.next_ghost = now + GHOST_FIRST
-        if len(self.players) + len(self.ghosts) < CAPACITY and now >= self.next_ghost:
+        if len(self.ghosts) < self.room_for_ghosts() and now >= self.next_ghost:
             self.next_ghost = now + random.uniform(*GHOST_NEXT)
             here = {g.walk.number for g in self.ghosts.values()}
             known = self.known()
@@ -258,7 +281,10 @@ class Plaza:
             return
         for player in self.players.values():
             others = [p for p in moved if p is not player]
-            if others:
+            if self.town == ROOM:
+                for other in others:
+                    player.send(self.place(other.id, other.move))
+            elif others:
                 player.send(bytes([S_STATE, len(others)]) + b"".join(bytes([p.id]) + p.move for p in others))
         for player in moved:
             player.moved = False
@@ -451,8 +477,8 @@ class Hub:
             if opcode != OP_BINARY or not data:
                 raise Bad("message")
             kind, rest = data[0], data[1:]
-            if kind == C_MOVE:
-                move = check_move(rest)
+            if kind == (C_SCENE if player.plaza.town == ROOM else C_MOVE):
+                move = check_scene(rest) if kind == C_SCENE else check_move(rest)
                 player.moved = player.moved or move != player.move
                 player.move = move
                 player.recorder.add(now, move)

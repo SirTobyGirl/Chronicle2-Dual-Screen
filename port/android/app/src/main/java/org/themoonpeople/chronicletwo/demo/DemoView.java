@@ -258,7 +258,7 @@ final class DemoView extends GLSurfaceView implements GLSurfaceView.Renderer {
             ChronicleTwoDemoLink.send(DemoOthers.askGroups());
         }
         if (++since < 6) return; // ten a second
-        byte[] move = DemoOthers.move(room);
+        byte[] move = DemoOthers.scene(room);
         if (java.util.Arrays.equals(move, said) && since < 300) return;
         since = 0;
         said = move;

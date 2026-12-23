@@ -211,7 +211,9 @@ public final class DemoRoom {
     public final Spark[] sparks = new Spark[SPARKS];
     public final Note[] notes = new Note[NOTES];
     public final Drop[] drops = new Drop[DROPS];
-    public final float[] gates = new float[4]; // how bright each doorway is: east, south and west; the north wall has the screen
+    /** The doorways they come through: beside the screen on the north wall, and in the south one. The other two walls are the neighbours' windows. */
+    static final float[] GATE_X = {-155, 155, -155, 0, 155}, GATE_Z = {HALF, HALF, -HALF, -HALF, -HALF};
+    public final float[] gates = new float[GATE_X.length]; // how bright each is
 
     // ---- the score and the pace ----
 
@@ -305,7 +307,7 @@ public final class DemoRoom {
             n.life -= STEP;
             n.y += 14 * STEP;
         }
-        for (int i = 0; i < 4; i++) gates[i] = Math.max(0, gates[i] - STEP * 1.2f);
+        for (int i = 0; i < gates.length; i++) gates[i] = Math.max(0, gates[i] - STEP * 1.2f);
         in.clearPresses();
     }
 
@@ -324,13 +326,13 @@ public final class DemoRoom {
         spawn = Math.max(0.45f, 2.0f - clock * 0.011f);
         for (Enemy e : enemies) {
             if (e.alive) continue;
-            int gate = 1 + random.nextInt(3);
+            int gate = random.nextInt(gates.length);
             float along = (random.nextFloat() - 0.5f) * 40;
             e.alive = true;
             e.mood = Mood.IN;
             e.time = 0;
-            e.x = gate == 1 ? HALF : gate == 3 ? -HALF : along;
-            e.z = gate == 2 ? -HALF : along;
+            e.x = GATE_X[gate] + along * 0.5f;
+            e.z = GATE_Z[gate];
             e.y = 9;
             e.yaw = angle(-e.x, -e.z);
             e.hp = 26 + clock * 0.12f;

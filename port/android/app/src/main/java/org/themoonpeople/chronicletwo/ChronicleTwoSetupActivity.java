@@ -71,6 +71,12 @@ public final class ChronicleTwoSetupActivity extends Activity {
             demo();
             return;
         }
+        // Test aid: am start ... --ez chronicle.demo true goes to the waiting room, setup or not.
+        if (getIntent().getBooleanExtra("chronicle.demo", false)) {
+            demo();
+            finish();
+            return;
+        }
         if (!nativeDataMissing(dataRoot().getAbsolutePath())) {
             startGame();
             return;

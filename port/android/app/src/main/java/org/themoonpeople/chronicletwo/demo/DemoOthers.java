@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The others in the waiting room, players and ghosts, and the high scores: the hub's messages (server/hub/PROTOCOL.md) and what is made of
+ * The others, each in a waiting room of their own, players and ghosts, and the high scores: the hub's messages (server/hub/PROTOCOL.md) and what is made of
  * them. No Android and no connection in here. Everything comes from outside, so nothing is believed: a strange message is left out.
  */
 public final class DemoOthers {
@@ -23,6 +23,83 @@ public final class DemoOthers {
         String name = "";
         int flair;
         float shown; // fades in
+        long score;
+        float hp;
+        // Their enemies, gliding between the places heard; and a flash where one was beaten.
+        final DemoRoom.Enemy[] enemies = new DemoRoom.Enemy[DemoRoom.ENEMIES];
+        private final float[] toX = new float[DemoRoom.ENEMIES], toZ = new float[DemoRoom.ENEMIES], toYaw = new float[DemoRoom.ENEMIES];
+        final float[] popX = new float[POPS], popZ = new float[POPS], pop = new float[POPS];
+        private int nextPop;
+
+        Other() {
+            for (int i = 0; i < enemies.length; i++) enemies[i] = new DemoRoom.Enemy();
+        }
+
+        private long saidScore = -1;
+        private String said = "";
+
+        String said() {
+            if (score != saidScore) {
+                saidScore = score;
+                said = Long.toString(score);
+            }
+            return said;
+        }
+
+        private void fight(ByteBuffer in) {
+            long points = in.getInt() & 0xffffffffL;
+            boolean more = points > score;
+            score = points;
+            hp = in.get() & 0xff;
+            int count = in.get() & 0xff, seen = 0;
+            for (int i = 0; i < count; i++) {
+                int what = in.get() & 0xff, n = what >> 3 & 15;
+                float x = in.get() * 2, z = in.get() * 2, yaw = (in.get() & 0xff) * (float) Math.PI / 128;
+                DemoRoom.Enemy e = enemies[n];
+                seen |= 1 << n;
+                if (!e.alive) {
+                    e.alive = true;
+                    e.x = x;
+                    e.z = z;
+                    e.yaw = yaw;
+                    e.mood = null;
+                }
+                toX[n] = x;
+                toZ[n] = z;
+                toYaw[n] = yaw;
+                DemoRoom.Mood mood = MOODS[what & 7];
+                if (mood != e.mood) {
+                    e.mood = mood;
+                    e.time = 0;
+                    if (mood == DemoRoom.Mood.HURT) e.flash = 1;
+                }
+            }
+            for (int n = 0; n < enemies.length; n++) {
+                if (!enemies[n].alive || (seen >> n & 1) != 0) continue;
+                enemies[n].alive = false;
+                if (!more) continue;
+                popX[nextPop] = enemies[n].x;
+                popZ[nextPop] = enemies[n].z;
+                pop[nextPop] = 1;
+                nextPop = (nextPop + 1) % POPS;
+            }
+        }
+
+        private void stepFight(float now, float by) {
+            for (int n = 0; n < enemies.length; n++) {
+                DemoRoom.Enemy e = enemies[n];
+                if (!e.alive) continue;
+                e.x += (toX[n] - e.x) * 0.16f;
+                e.z += (toZ[n] - e.z) * 0.16f;
+                e.yaw = DemoRoom.turn(e.yaw, toYaw[n], 0.16f);
+                e.y = 10 + 2 * DemoRoom.sin(now * 3 + n);
+                e.spin += by * (e.mood == DemoRoom.Mood.WIND ? 14 : 4);
+                e.time += by;
+                e.flash = Math.max(0, e.flash - by * 5);
+            }
+            for (int i = 0; i < POPS; i++) pop[i] = Math.max(0, pop[i] - by * 1.6f);
+        }
+
         private final float[] at = new float[KEPT], x = new float[KEPT], y = new float[KEPT], z = new float[KEPT], yaw = new float[KEPT];
         private final int[] motion = new int[KEPT];
         private int count; // heard so far; the last KEPT are there
@@ -50,6 +127,7 @@ public final class DemoOthers {
 
         private void step(float now, float by) {
             if (count == 0) return;
+            stepFight(now, by);
             shown = Math.min(1, shown + by * 2);
             float when = now - LATE;
             int to = count - 1;
@@ -81,7 +159,8 @@ public final class DemoOthers {
         }
     }
 
-    private static final int KEPT = 12;
+    private static final int KEPT = 12, POPS = 6;
+    private static final DemoRoom.Mood[] MOODS = DemoRoom.Mood.values(); // their numbers go to the others: add none, there are eight
 
     /** One line of the high scores. */
     static final class Row {
@@ -156,6 +235,9 @@ public final class DemoOthers {
                         o.did = -1;
                         o.shown = 0;
                         o.pose.trailUsed = 0;
+                        o.score = 0;
+                        for (DemoRoom.Enemy e : o.enemies) e.alive = false;
+                        Arrays.fill(o.pop, 0);
                     }
                     o.here = true;
                     o.ghost = ghost;
@@ -171,18 +253,16 @@ public final class DemoOthers {
                     count();
                     break;
                 }
-                case 4: { // where they are
-                    int count = in.get() & 0xff;
-                    for (int i = 0; i < count; i++) {
-                        int who = in.get() & 0xff;
-                        in.getShort();
-                        float x = in.getFloat(), y = in.getFloat(), z = in.getFloat();
-                        float yaw = (in.getShort() & 0xffff) * 2 * (float) Math.PI / 65536;
-                        int motion = in.get() & 0xff | (in.get() & 0xff) << 8;
-                        float most = DemoRoom.HALF;
-                        if (who >= others.length || !others[who].here || !(Math.abs(x) <= most && Math.abs(z) <= most && y >= 0 && y < 60)) continue;
-                        others[who].heard(now, x, y, z, DemoRoom.wrap(yaw), motion);
-                    }
+                case 9: { // where one is, and their fight
+                    int who = in.get() & 0xff;
+                    in.getShort();
+                    float x = in.getFloat(), y = in.getFloat(), z = in.getFloat();
+                    float yaw = (in.getShort() & 0xffff) * 2 * (float) Math.PI / 65536;
+                    int motion = in.get() & 0xff | (in.get() & 0xff) << 8;
+                    float most = DemoRoom.HALF;
+                    if (who >= others.length || !others[who].here || !(Math.abs(x) <= most && Math.abs(z) <= most && y >= 0 && y < 60)) return;
+                    others[who].heard(now, x, y, z, DemoRoom.wrap(yaw), motion);
+                    others[who].fight(in);
                     break;
                 }
                 case 7: { // the groups
@@ -223,6 +303,33 @@ public final class DemoOthers {
     private void count() {
         players = 1;
         for (Other o : others) if (o.here && !o.ghost) players++;
+        neighbours();
+    }
+
+    /** Who is in the rooms next door; null for an empty one. */
+    Other west, east;
+
+    /** The players in the order of their numbers stand in a ring, so that two who are next to each other both see so. Ghosts have what is left. */
+    private void neighbours() {
+        west = east = null;
+        int up = -1, down = -1, least = -1, most = -1;
+        for (int i = 0; i < others.length; i++) {
+            if (!others[i].here || others[i].ghost) continue;
+            if (least < 0) least = i;
+            most = i;
+            if (i < id) down = i;
+            if (i > id && up < 0) up = i;
+        }
+        int right = up >= 0 ? up : least, left = down >= 0 ? down : most;
+        if (right >= 0 && right == left) { // only one: on the one side for this player and on the other for them
+            if (right > id) left = -1; else right = -1;
+        }
+        if (right >= 0) east = others[right];
+        if (left >= 0) west = others[left];
+        for (Other o : others) {
+            if (!o.here || !o.ghost) continue;
+            if (east == null) east = o; else if (west == null) west = o;
+        }
     }
 
     /** The next group with room for a friend, or 0 for a new one; -1 when there is nowhere else to go. */
@@ -250,11 +357,19 @@ public final class DemoOthers {
         return out;
     }
 
-    static byte[] move(DemoRoom room) {
-        int act = room.act == DemoRoom.Act.COMBO ? COMBO + room.combo : room.act.ordinal();
-        return ByteBuffer.allocate(1 + MOVE).order(ByteOrder.LITTLE_ENDIAN).put((byte) 2).putShort((short) MAP)
+    /** Where she is, what she does, and her fight. */
+    static byte[] scene(DemoRoom room) {
+        int act = room.act == DemoRoom.Act.COMBO ? COMBO + room.combo : room.act.ordinal(), count = 0;
+        for (DemoRoom.Enemy e : room.enemies) if (e.alive) count++;
+        ByteBuffer out = ByteBuffer.allocate(1 + MOVE + 6 + 4 * count).order(ByteOrder.LITTLE_ENDIAN).put((byte) 9).putShort((short) MAP)
                 .putFloat(room.x).putFloat(room.y).putFloat(room.z).putShort((short) Math.round(room.yaw * 65536 / (2 * Math.PI)))
-                .put((byte) act).put((byte) room.begun).array();
+                .put((byte) act).put((byte) room.begun).putInt((int) Math.min(room.score, Integer.MAX_VALUE)).put((byte) room.hp).put((byte) count);
+        for (int i = 0; i < room.enemies.length; i++) {
+            DemoRoom.Enemy e = room.enemies[i];
+            if (!e.alive) continue;
+            out.put((byte) (i << 3 | e.mood.ordinal())).put((byte) Math.round(e.x / 2)).put((byte) Math.round(e.z / 2)).put((byte) Math.round(e.yaw * 128 / Math.PI));
+        }
+        return out.array();
     }
 
     static byte[] score(byte[] device, long points) {

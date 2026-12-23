@@ -28,7 +28,8 @@ public final class DemoLines {
     private static final int TRAIL = DemoPose.TRAIL;
     private final DemoPose self = new DemoPose();
     private float faint = 1; // what is drawn now is this strong,
-    private boolean grey;    // and without its colours: a ghost
+    private boolean grey;    // and without its colours: a ghost,
+    private float offX;      // and this far to the side: another room
 
     /** The others in the room; none until there is a connection. */
     DemoOthers others = new DemoOthers();
@@ -46,15 +47,9 @@ public final class DemoLines {
         roomLines(room);
         screen(room, now);
         for (Drop d : room.drops) if (d.alive) drop(d, now);
-        for (int i = 0; i < DemoRoom.ENEMIES; i++) if (room.enemies[i].alive) enemy(room, i, now);
-        for (DemoOthers.Other o : others.others) {
-            if (!o.here || o.shown <= 0) continue;
-            faint = o.shown * (o.ghost ? 0.42f : 0.85f);
-            grey = o.ghost;
-            monica(o.pose, now);
-            faint = 1;
-            grey = false;
-        }
+        for (int i = 0; i < DemoRoom.ENEMIES; i++) if (room.enemies[i].alive) enemy(room.enemies[i], now);
+        nextDoor(room, others.west, -1, now);
+        nextDoor(room, others.east, 1, now);
         self.set(room);
         monica(self, now);
         for (Shot s : room.shots) if (s.alive) shot(s, now);
@@ -64,9 +59,41 @@ public final class DemoLines {
             line(s.x - s.ax / 2, s.y - s.ay / 2, s.z - s.az / 2, s.x + s.ax / 2, s.y + s.ay / 2, s.z + s.az / 2);
         }
         if (room.locked && room.target >= 0) reticle(room.enemies[room.target], now);
-        names();
         for (Note n : room.notes) if (n.life > 0) note(n);
         if (room.stage == DemoRoom.Stage.PLAY) hud(room, now); else title(room, now);
+    }
+
+    // ---- for tools/demo: two neighbours without a hub, a player in the west and a ghost in the east ----
+
+    public void meet(int[] me, int first, int second, boolean ghost) {
+        others.message(new byte[]{1, 1, (byte) me[0], (byte) me[1], 8, 1, 0, 2, 0, 0, 0, 0, 0});
+        for (int i = 0; i < 2; i++) {
+            byte[] card = new byte[23];
+            card[0] = 2;
+            card[1] = (byte) (i * 7);
+            card[2] = (byte) (first - i * 9);
+            card[3] = (byte) (second - i * 5);
+            card[4] = (byte) (i == 1 && ghost ? 1 : 0);
+            card[5] = 1;
+            others.message(card);
+        }
+    }
+
+    public void hear(int which, DemoRoom room) {
+        byte[] scene = DemoOthers.scene(room), out = new byte[scene.length + 1];
+        out[0] = 9;
+        out[1] = (byte) (which * 7);
+        System.arraycopy(scene, 1, out, 2, scene.length - 1);
+        others.message(out);
+    }
+
+    /** What the room would tell the hub now. */
+    public static byte[] said(DemoRoom room) {
+        return DemoOthers.scene(room);
+    }
+
+    public void stepOthers() {
+        others.step(DemoRoom.STEP);
     }
 
     // ---- the view ----
@@ -97,7 +124,7 @@ public final class DemoLines {
             float light = 0.35f * r + 0.45f * g + 0.2f * b;
             r = light * 0.85f;
             g = light * 0.95f;
-            b = light * 1.1f;
+            b = Math.min(1, light * 1.1f);
         }
         this.r = r;
         this.g = g;
@@ -106,10 +133,10 @@ public final class DemoLines {
     }
 
     private void line(float x1, float y1, float z1, float x2, float y2, float z2) {
-        x1 -= eyeX;
+        x1 += offX - eyeX;
         y1 -= eyeY;
         z1 -= eyeZ;
-        x2 -= eyeX;
+        x2 += offX - eyeX;
         y2 -= eyeY;
         z2 -= eyeZ;
         float u1 = x1 * rightX + z1 * rightZ, v1 = x1 * upX + y1 * upY + z1 * upZ, w1 = x1 * frontX + y1 * frontY + z1 * frontZ;
@@ -162,28 +189,29 @@ public final class DemoLines {
                 line(j * step, 0, i * step, (j + 1) * step, 0, i * step);
             }
         }
-        for (int side = 0; side < 4; side++) {
-            float glow = room.gates[side];
+        for (int side = 0; side < 4; side += 2) { // the other two are windows
             for (int i = -5; i <= 5; i++) {
                 ink(0.20f, 0.42f, 0.72f, 0.34f);
                 // Behind the screen there is no pattern, only the wall's ends.
                 boolean behind = side == 0 && Math.abs(i * step) < DemoRoom.SCREEN_WIDE;
-                if (i != 0 && !behind) wall(side, i * step, 0, i * step, 96);
+                boolean doorway = Math.abs(i) == 3 || (side == 2 && i == 0);
+                if (!behind && !doorway) wall(side, i * step, 0, i * step, 96);
                 if (i == 5) continue;
                 ink(0.20f, 0.42f, 0.72f, 0.6f);
                 wall(side, i * step, 96, (i + 1) * step, 96);
-                ink(0.20f, 0.42f, 0.72f, 0.26f);
-                if (i != -1 && i != 0 && !behind && !(side == 0 && i == -2)) wall(side, i * step, 48, (i + 1) * step, 48);
             }
-            if (side == 0) continue; // the screen's
-            // The doorway they come through.
+        }
+        // The doorways they come through.
+        for (int gate = 0; gate < room.gates.length; gate++) {
+            float glow = room.gates[gate], x = DemoRoom.GATE_X[gate];
+            int side = DemoRoom.GATE_Z[gate] > 0 ? 0 : 2;
             ink(0.55f + 0.4f * glow, 0.35f, 0.95f, 0.45f + 0.55f * glow);
             for (int k = 0; k <= (glow > 0 ? 2 : 0); k++) {
                 float w = 26 - k * 7 * glow, h = 40 - k * 7 * glow;
-                wall(side, -w, 0, -w, h);
-                wall(side, w, 0, w, h);
-                wall(side, -w, h, 0, h + 14);
-                wall(side, w, h, 0, h + 14);
+                wall(side, x - w, 0, x - w, h);
+                wall(side, x + w, 0, x + w, h);
+                wall(side, x - w, h, x, h + 14);
+                wall(side, x + w, h, x, h + 14);
             }
         }
     }
@@ -203,7 +231,7 @@ public final class DemoLines {
     private float atX, atY, atZ, yawS, yawC, tiltS, tiltC, tiltY;
 
     private void place(float x, float y, float z, float yaw, float tilt, float about) {
-        atX = x;
+        atX = x * deep;
         atY = y;
         atZ = z;
         yawS = DemoRoom.sin(yaw);
@@ -218,8 +246,9 @@ public final class DemoLines {
     /** From her own right, up and front to the room's. */
     private void world(float x, float y, float z) {
         float up = y - tiltY;
-        float front = z * tiltC + up * tiltS;
-        up = up * tiltC - z * tiltS + tiltY;
+        float front = (z * tiltC + up * tiltS) * large;
+        up = (up * tiltC - z * tiltS + tiltY) * large;
+        x *= large;
         p[0] = atX + x * yawC + front * yawS;
         p[1] = atY + up;
         p[2] = atZ - x * yawS + front * yawC;
@@ -530,56 +559,81 @@ public final class DemoLines {
         }
     }
 
-    /** The names over the others, the ghosts' fainter. */
-    private void names() {
-        for (DemoOthers.Other o : others.others) {
-            if (!o.here || o.shown < 0.5f || !onScreen(o.pose.x, o.pose.y + 25, o.pose.z) || depth > 420) continue;
-            float strong = o.ghost ? 0.5f : 0.95f, high = o.own ? 0.036f : 0.030f;
-            if (o.own) ink(1, 0.82f, 0.3f, strong); else if (o.ghost) ink(0.7f, 0.8f, 0.9f, strong); else ink(0.9f, 1, 1, strong);
-            text(o.name, spotX, spotY, high, 0.5f);
-            float left = spotX - (o.name.length() * 5.6f / 2 + 6) * high / 6 / aspect;
-            flair(o.flair, left, spotY + high / 2, high * 0.6f, strong);
+    // ---- next door: the side walls are windows on the rooms of two others, whose fights go on behind them ----
+
+    // Their rooms are drawn shallower than they are, and they themselves larger, so that they can be made out from the middle of this one.
+    private static final float DEEP = 0.5f, LARGE = 1.5f, NEXT = DemoRoom.HALF * (1 + DEEP) + 10; // from one room's middle to the next one's
+    private float deep = 1, large = 1;
+
+    private void nextDoor(DemoRoom room, DemoOthers.Other o, int side, float now) {
+        float half = DemoRoom.HALF, wall = side * half;
+        boolean lit = o != null && o.shown > 0;
+        // The window's frame: brighter when somebody is there.
+        ink(0.35f, 0.75f, 0.95f, lit ? 0.75f : 0.35f);
+        line(wall, 96, -half, wall, 96, half);
+        for (int k = -1; k <= 1; k += 2) line(wall, 0, k * half, wall, 96, k * half);
+        if (!lit) return;
+        // A glint on the glass.
+        ink(0.6f, 0.85f, 1, 0.16f);
+        for (int k = 0; k < 4; k++) {
+            float z = -half * 0.72f + k * 11 + (k > 1 ? half * 1.05f : 0);
+            line(wall, 24, z, wall, 78, z + 40);
         }
+        offX = side * NEXT;
+        faint = o.shown * (o.ghost ? 0.45f : 0.8f);
+        grey = o.ghost;
+        ink(0.16f, 0.62f, 0.70f, 0.45f);
+        for (int i = -2; i <= 2; i++) {
+            float at = i * half / 2;
+            line(at * DEEP, 0, -half, at * DEEP, 0, half);
+            line(-half * DEEP, 0, at, half * DEEP, 0, at);
+        }
+        deep = DEEP;
+        large = LARGE;
+        for (DemoRoom.Enemy e : o.enemies) if (e.alive && e.mood != null) enemy(e, now);
+        for (int i = 0; i < o.pop.length; i++) {
+            float left = o.pop[i];
+            if (left <= 0) continue;
+            ink(0.75f, 0.5f, 1, left);
+            float far = 8 + 40 * (1 - left);
+            for (int k = 0; k < 10; k++) {
+                float t = k * 0.628f, s = DemoRoom.sin(t), c = DemoRoom.cos(t), up = 10 + 14 * DemoRoom.sin(k * 2.4f) * (1 - left);
+                line(o.popX[i] * DEEP + s * far, up, o.popZ[i] + c * far, o.popX[i] * DEEP + s * (far + 9 * left), up, o.popZ[i] + c * (far + 9 * left));
+            }
+        }
+        monica(o.pose, now);
+        deep = large = 1;
+        offX = 0;
+        grey = false;
+        faint = o.shown;
+        // Who it is, on the glass.
+        if (o.own) ink(1, 0.82f, 0.3f, 1); else if (o.ghost) ink(0.65f, 0.75f, 0.85f, 0.8f); else ink(0.75f, 1, 1, 1);
+        glassText(side, o.name, 58, 8);
+        ink(0.95f, 0.8f, 0.45f, o.ghost ? 0.6f : 0.95f);
+        glassText(side, o.said(), 46, 8);
+        if (o.ghost) {
+            ink(0.6f, 0.7f, 0.8f, 0.6f);
+            glassText(side, "GHOST", 69, 4.5f);
+        }
+        faint = 1;
     }
 
-    /** A player's mark, as one small shape: a beetle, a thumb up or down, a diamond (port/src/online_words.hpp, Flair). */
-    private void flair(int flair, float x, float y, float size, float strong) {
-        float w = size / aspect;
-        switch (flair) {
-            case 1:
-                ink(0.35f, 0.9f, 0.3f, strong);
-                for (int i = 0; i < 6; i++) {
-                    float t = i * 1.0472f, u = t + 1.0472f;
-                    put(x + DemoRoom.sin(t) * w, y + DemoRoom.cos(t) * size, 1, x + DemoRoom.sin(u) * w, y + DemoRoom.cos(u) * size, 1);
-                }
-                put(x, y - size, 1, x, y + size, 1);
-                break;
-            case 2:
-            case 3:
-                float up = flair == 2 ? size : -size;
-                if (flair == 2) ink(1, 0.8f, 0.3f, strong); else ink(0.95f, 0.35f, 0.3f, strong);
-                put(x - w, y - up, 1, x, y + up, 1);
-                put(x, y + up, 1, x + w, y - up, 1);
-                put(x + w, y - up, 1, x - w, y - up, 1);
-                break;
-            case 4:
-                ink(0.45f, 0.9f, 1, strong);
-                put(x - w, y + size * 0.3f, 1, x - w * 0.5f, y + size, 1);
-                put(x - w * 0.5f, y + size, 1, x + w * 0.5f, y + size, 1);
-                put(x + w * 0.5f, y + size, 1, x + w, y + size * 0.3f, 1);
-                put(x + w, y + size * 0.3f, 1, x, y - size, 1);
-                put(x, y - size, 1, x - w, y + size * 0.3f, 1);
-                put(x - w, y + size * 0.3f, 1, x + w, y + size * 0.3f, 1);
-                break;
-            default:
-                break;
+    /** Words in the middle of a side window, to be read from this room. */
+    private void glassText(int side, String words, float y, float high) {
+        float unit = high / 6, pen = -words.length() * 5.6f * unit / 2, x = side * (DemoRoom.HALF - 1);
+        for (int i = 0; i < words.length(); i++) {
+            char c = Character.toUpperCase(words.charAt(i));
+            String s = c < 128 ? STROKES[c] : null;
+            for (int k = 0; s != null && k + 3 < s.length(); k += 4) {
+                line(x, y + (s.charAt(k + 1) - '0') * unit, -side * (pen + (s.charAt(k) - '0') * unit), x, y + (s.charAt(k + 3) - '0') * unit, -side * (pen + (s.charAt(k + 2) - '0') * unit));
+            }
+            pen += 5.6f * unit;
         }
     }
 
     // ---- the enemies and the rest ----
 
-    private void enemy(DemoRoom room, int index, float now) {
-        Enemy e = room.enemies[index];
+    private void enemy(Enemy e, float now) {
         float wind = e.mood == Mood.WIND ? Math.min(1, e.time / 0.6f) : 0;
         float long_ = e.mood == Mood.LEAP ? 1.6f : 1 + wind * 0.15f, thin = e.mood == Mood.LEAP ? 0.75f : 1 + wind * 0.3f;
         boolean stunned = e.mood == Mood.STUN;
@@ -832,7 +886,7 @@ public final class DemoLines {
             for (int k = 0; k < 3; k++) panel(x + each * (0.2f + 0.3f * k), low + 1, x + each * (0.2f + 0.3f * k), top - 1);
         }
         ink(0.55f, 1, 0.9f, 0.7f);
-        if (!setupDone) wallText(clock(), 10, h - 14, 7, 0.5f, 99);
+        if (!setupDone) wallText(clock(), 14, h - 13.5f, 5.5f, 0.5f, 99);
         if (typing != logged) {
             typing = logged;
             typed = 0;
@@ -877,18 +931,18 @@ public final class DemoLines {
         switch (room.together) {
             case ASK:
                 ink(1, 1, 1, shown);
-                text("A  PLAY WITH OTHERS", 0.34f, -0.79f, 0.055f, 0.5f);
+                text("A  PLAY WITH NEIGHBOURS", 0.34f, -0.79f, 0.055f, 0.5f);
                 text("Y  PLAY ALONE", 0.34f, -0.87f, 0.045f, 0.5f);
                 ink(0.7f, 0.85f, 0.9f, shown * 0.8f);
-                text("OTHERS SEE YOU, YOUR SCORE AND LATER YOUR GHOST, BY A MADE-UP NAME", 0, -0.96f, 0.028f, 0.5f);
+                text("NEIGHBOURS SEE YOU, YOUR SCORE AND LATER YOUR GHOST, BY A MADE-UP NAME", 0, -0.96f, 0.028f, 0.5f);
                 return;
             case YES:
                 ink(0.55f, 1, 0.8f, shown * 0.9f);
-                text(others.connected ? "PLAYING WITH OTHERS AS " + others.name : "LOOKING FOR OTHERS", 0.34f, -0.92f, 0.030f, 0.5f);
+                text(others.connected ? "YOU ARE " + others.name : "LOOKING FOR NEIGHBOURS", 0.34f, -0.92f, 0.030f, 0.5f);
                 break;
             case NO:
                 ink(0.7f, 0.8f, 0.85f, shown * 0.8f);
-                text("PLAYING ALONE   Y: PLAY WITH OTHERS", 0.34f, -0.92f, 0.030f, 0.5f);
+                text("PLAYING ALONE   Y: PLAY WITH NEIGHBOURS", 0.34f, -0.92f, 0.030f, 0.5f);
                 break;
             default:
                 break;

@@ -13,7 +13,7 @@ import org.themoonpeople.chronicletwo.demo.DemoRoom.Act;
 
 /**
  * The install demo without a Thor (docs/INSTALL_DEMO.md): a simple player of its own plays it, to see how long people of some skill
- * last and what it looks like. tools/demo/run.sh play [skill 0-1] | shots OUT_DIR [second...]
+ * last and what it looks like. tools/demo/run.sh play [skill 0-1] | shots OUT_DIR [second...] | scenes OUT_FILE SEED
  */
 public final class DemoPreview {
     public static void main(String[] args) throws Exception {
@@ -43,6 +43,22 @@ public final class DemoPreview {
             }
             return;
         }
+        if (args[0].equals("scenes")) { // ten a second of one player's games, each after its length: for a pretend neighbour
+            DemoRoom room = new DemoRoom(Long.parseLong(args[2]));
+            Bot bot = new Bot(0.8f, Long.parseLong(args[2]));
+            start(room);
+            try (java.io.DataOutputStream to = new java.io.DataOutputStream(new java.io.FileOutputStream(args[1]))) {
+                for (int tick = 0; tick < 60 * 240; tick++) {
+                    room.tick(bot.think(room));
+                    if (room.act == Act.DEAD && room.deadTime > 2) room.restart();
+                    if (tick % 6 != 0) continue;
+                    byte[] scene = DemoLines.said(room);
+                    to.writeByte(scene.length);
+                    to.write(scene);
+                }
+            }
+            return;
+        }
         File out = new File(args[1]);
         out.mkdirs();
         DemoRoom room = new DemoRoom(5);
@@ -54,6 +70,11 @@ public final class DemoPreview {
         lines.setup = 0.43f;
         String[] names = {"DUNGEON/ARTICLES/EFF01.CHR/C01TAME.CHR", "MAP/M06B/TEXTURE_012.PNG", "SND2/BGM_04.SOUND/BANK.JSON", "MAINCHR/C02_BASE.CHR/C02_BASE.MOT"};
         int next = 2;
+        // The two next door, by the messages the hub would send.
+        DemoRoom[] near = {new DemoRoom(21), new DemoRoom(22)};
+        Bot[] theirs = {new Bot(0.6f, 3), new Bot(0.9f, 4)};
+        for (int i = 0; i < 2; i++) start(near[i]);
+        lines.meet(new int[]{8, 11}, 27, 24, true);
         for (int tick = 1; next < args.length; tick++) {
             if (tick % 20 == 0) {
                 lines.log[lines.logged % DemoLines.LOG] = tick % 240 == 0 ? "> CONVERTING ASSETS IN PARALLEL" : (14000 + tick * 3) + "  " + names[tick / 20 % names.length];
@@ -61,6 +82,12 @@ public final class DemoPreview {
             }
             none.attack = room.stage == DemoRoom.Stage.TITLE && room.stageTime > 3;
             room.tick(room.stage == DemoRoom.Stage.PLAY ? bot.think(room) : none);
+            for (int i = 0; i < 2; i++) {
+                near[i].tick(theirs[i].think(near[i]));
+                if (near[i].act == Act.DEAD) near[i].restart();
+                if (tick % 6 == 0) lines.hear(i, near[i]);
+            }
+            lines.stepOthers();
             lines.setupSeconds = 190 + tick / 60f;
             lines.setup = 0.43f + tick * 0.00003f;
             lines.build(room, 16f / 9, tick / 60f); // every tick: the blade's trail needs it

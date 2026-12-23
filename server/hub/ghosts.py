@@ -16,9 +16,10 @@ NEAREST = 400.0  # units walked: less is not worth showing
 NEAR = 400.0  # units: a walk that comes this close to a player is seen
 AHEAD = 8.0  # seconds before that it begins
 STEP_JUMP = 200.0  # further between two moves is a door or a trick, not walking
-MAGIC = b"PBG2"
+MAGIC, LONG = b"PBG2", b"PBG3"  # LONG: moves of any length, from the waiting room
 HEAD = struct.Struct("<4s4s2s18sH")  # magic, number, name, look, steps
 STEP = struct.Struct("<H18s")  # milliseconds since the last one, a move
+LONG_STEP = struct.Struct("<HB")  # milliseconds, the move's length, and then the move
 PLACE = struct.Struct("<h3f")  # how a move begins
 
 
@@ -39,16 +40,28 @@ class Walk:
         return None
 
     def pack(self) -> bytes:
-        out, last = [HEAD.pack(MAGIC, self.number, self.name, self.look, len(self.steps))], 0
+        long = any(len(move) != 18 for _, move in self.steps)
+        out, last = [HEAD.pack(LONG if long else MAGIC, self.number, self.name, self.look, len(self.steps))], 0
         for at, move in self.steps:
             now = round(at * 1000)
-            out.append(STEP.pack(min(now - last, 65535), move))
+            wait = min(now - last, 65535)
+            out.append(LONG_STEP.pack(wait, len(move)) + move if long else STEP.pack(wait, move))
             last = now
         return b"".join(out)
 
     @classmethod
     def unpack(cls, data: bytes) -> "Walk":
         magic, number, name, look, count = HEAD.unpack_from(data)
+        if magic == LONG:
+            steps, now, at = [], 0, HEAD.size
+            for _ in range(count):
+                wait, size = LONG_STEP.unpack_from(data, at)
+                at += LONG_STEP.size + size
+                now += wait
+                steps.append((now / 1000, data[at - size : at]))
+            if not steps or at != len(data) or min(len(m) for _, m in steps) < 18:
+                raise ValueError("not a walk")
+            return cls(number, name, look, steps)
         if magic != MAGIC or not count or len(data) != HEAD.size + count * STEP.size:
             raise ValueError("not a walk")
         steps, now = [], 0

@@ -129,6 +129,41 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         b.send(self.a_score(10)[:-1])
         await self.gone(b)
 
+    def a_scene(self, x: float = 1.0, enemies: int = 2) -> bytes:
+        return hub.MOVE.pack(900, x, 0.0, 2.0, 0, 20, 7) + hub.FIGHT.pack(1200, 40, enemies) + bytes(range(4 * enemies))
+
+    async def test_a_neighbours_fight_is_seen(self):
+        a, _ = await self.join(town=hub.ROOM)
+        b, _ = await self.join(town=hub.ROOM)
+        a.send(bytes([hub.C_SCENE]) + self.a_scene())
+        self.assertEqual(await self.next(b, hub.S_SCENE), bytes([hub.S_SCENE, 0]) + self.a_scene())
+        c, _ = await self.join(town=hub.ROOM)  # and by who comes later
+        self.assertEqual(await self.next(c, hub.S_SCENE), bytes([hub.S_SCENE, 0]) + self.a_scene())
+        for wrong in (self.a_scene()[:-1], self.a_scene(enemies=17), self.a_scene(math.nan), b""):
+            d, _ = await self.join(town=hub.ROOM)
+            d.send(bytes([hub.C_SCENE]) + wrong)
+            await self.gone(d)
+        town, _ = await self.join(town=1)
+        town.send(bytes([hub.C_SCENE]) + self.a_scene())
+        await self.gone(town)
+
+    async def test_ghosts_only_in_the_rooms_next_door(self):
+        self.hurry()
+        for n in range(6):
+            walk = ghosts.Walk(bytes([n] * 4), b"\1\2", hub.LOOK.pack(*LOOKS[0]), [(i / 10, self.a_scene(i % 50, i % 5)) for i in range(400)])
+            again = ghosts.Walk.unpack(walk.pack())
+            self.assertEqual((again.steps, again.number), (walk.steps, walk.number))
+            self.hub.shelves[hub.ROOM].add(walk)
+        a, _ = await self.join(town=hub.ROOM)
+        await asyncio.sleep(1.2)
+        plaza = self.hub.groups(hub.ROOM)[0]
+        self.assertEqual(len(plaza.ghosts), 2)
+        self.assertEqual((await self.next(a, hub.S_SCENE))[1] >= 6, True)
+        for left in (1, 0, 0):
+            await self.join(town=hub.ROOM)
+            await asyncio.sleep(0.4)
+            self.assertEqual(len(plaza.ghosts), left)
+
     async def test_scores_are_the_waiting_rooms_only(self):
         a, _ = await self.join(town=1)
         a.send(self.a_score(100))
