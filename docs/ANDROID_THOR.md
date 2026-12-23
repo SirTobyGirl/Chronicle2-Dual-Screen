@@ -1026,3 +1026,37 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - The bag menu's USE is offered only for what can be drunk, eaten or applied.
 - **Missable photos** already taken are no longer listed (see above).
 - **Spectrumized spheres** showed as a bag in the SYNTHESIZE? and THROW AWAY? dialogs: `g_d_spectrum_of` carries the source item to the icon.
+
+## The US disc (Dark Cloud 2, SCUS-97213)
+
+The port plays from the US disc as well as the PAL one. Both US versions (v1.00 and v2.00) have the same program and
+differ in one script the port does not read. How the US disc differs, measured over all files:
+
+- **Index:** no `DATA.HD4`. `DATA.HD3` lists the same files in 16-byte records (name, size, sector, sector count), so the
+  converter reads that and drops the count.
+- **Names:** one language, so 15 pictures lack the `_1` the game asks for (Game Over, the dungeon title cards, the Spheda
+  bar and others). The converter also stores them under the PAL names (`pal_names` in `archive.rs`). `e448.img` is two
+  files on the PAL disc and gets both names.
+- **Old tables:** `menu/cfg`, `cfg2`, `cfg3` and `cfg4` are left out. The game reads `cfg7`, which is the same on both.
+- **Movies:** 30 fps rather than 25, and as long as the PAL ones, so subtitles (timed in seconds) fit. `vtuto18` and
+  `vtuto30` stop 10 and 8 bytes short of their stated sound length; the converter ends them with silence.
+- **Text:** the same message numbers with American spelling. `message_text.cpp` knows the US files by their header words
+  and says "Dark Cloud 2" where a message names the game.
+- **Scripts:** the port's scripts come from the PAL disc and play both. Apart from PAL's timing code, the US scripts
+  sampled differ in spelling and in later PAL changes.
+- **Language:** the US disc has no language list (`title/lang_select`), so the game starts in English without asking.
+
+All of it is in `patches/kazarov-us-disc.patch` and the files above. Saves are the same format under the same names, so a
+save moves between the two versions.
+
+**Checked on the PC** (headless, both discs with the same inputs): 201 map numbers, 14 dungeon floors, the five Georama
+areas, the title, menus and opening, and all 187 cutscenes in the event list ended the same way on both, including the
+few numbers that stop or crash on PAL too. These ran for 260 to 1200 frames, not to their ends. A save made on one
+version loads on the other, both ways. **Not yet checked on the Thor:** the conversion there, the lower screen and
+online play with US data.
+
+**PC build without the container:** the system clang builds it from a clean environment:
+`env -i HOME=$HOME PATH=/usr/bin:$HOME/.cargo/bin KZ_FFMPEG_DIR=$PWD/.kazarov/ffmpeg/linux-x64 cmake -S . -B <dir> -G Ninja
+-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DPLATFORM=PC -DCT_LTO=off
+-DCT_BUILD_TESTS=OFF`, then `ninja`. It had been broken by the frame pacing (`present.cpp`) and the stick lights
+(`thor_lights.cpp`) and builds again.

@@ -915,7 +915,8 @@ void LoadEventViewData(std::span<u8> buffer, mgCMemory *stack) {
     EventInfoNum = 0;
     BossEventTop = 0;
     int file_size = 0;
-    if (stack == nullptr || !LoadFile2("event/view_pal.txt", buffer, &file_size, LOAD_FILE_READ) || file_size <= 0) {
+    // The US disc has the same list only under its first name.
+    if (stack == nullptr || (!LoadFile2("event/view_pal.txt", buffer, &file_size, LOAD_FILE_READ) && !LoadFile2("event/view.txt", buffer, &file_size, LOAD_FILE_READ)) || file_size <= 0) {
         return;
     }
     auto *entries = dc2::memory::NewArray<EVENT_VIEW_INFO>(*stack, EVENT_VIEW_MAX);

@@ -1,0 +1,302 @@
+diff --git a/src/rust/archive.rs b/src/rust/archive.rs
+index ef64247..d7da2a7 100644
+--- a/src/rust/archive.rs
++++ b/src/rust/archive.rs
+@@ -139,6 +139,8 @@ struct Archive {
+     image: bool,
+     dat: Extent,
+     hd4: Extent,
++    /// Whether `hd4` is a DATA.HD3, the index of a US disc.
++    hd3: bool,
+     sound_dat: Extent,
+     sound_hd3: Extent,
+     movies: Vec<NamedExtent>,
+@@ -209,7 +211,11 @@ fn open_image_bytes(image: &Path, bytes: &[u8]) -> CoreResult<Archive> {
+         image_extent(image, &entry)
+     };
+     let dat = required("/DATA.DAT")?;
+-    let hd4 = required("/DATA.HD4")?;
++    // The US disc has no DATA.HD4; its DATA.HD3 lists the same files.
++    let (hd4, hd3) = match required("/DATA.HD4") {
++        Ok(extent) => (extent, false),
++        Err(missing) => (required("/DATA.HD3").map_err(|_| missing)?, true),
++    };
+     let sound_dat = required("/SOUND.DAT")?;
+     let sound_hd3 = required("/SOUND.HD3")?;
+     let movies_dir = find_file(&mut io, &volume, "/MOVIE")
+@@ -252,6 +258,7 @@ fn open_image_bytes(image: &Path, bytes: &[u8]) -> CoreResult<Archive> {
+         image: true,
+         dat,
+         hd4,
++        hd3,
+         sound_dat,
+         sound_hd3,
+         movies,
+@@ -316,11 +323,16 @@ fn open_directory(root: &Path) -> CoreResult<Archive> {
+         }
+     }
+     movies.sort_by(|a, b| a.name.cmp(&b.name));
++    let (hd4, hd3) = match directory_file(root, "DATA.HD4") {
++        Ok(extent) => (extent, false),
++        Err(missing) => (directory_file(root, "DATA.HD3").map_err(|_| missing)?, true),
++    };
+     Ok(Archive {
+         source: root.to_path_buf(),
+         image: false,
+         dat: directory_file(root, "DATA.DAT")?,
+-        hd4: directory_file(root, "DATA.HD4")?,
++        hd4,
++        hd3,
+         sound_dat: directory_file(root, "SOUND.DAT")?,
+         sound_hd3: directory_file(root, "SOUND.HD3")?,
+         movies,
+@@ -349,6 +361,26 @@ struct DataRecord {
+     sector: u32,
+ }
+ 
++/// Rewrites a DATA.HD3, whose 16-byte records also hold the sector count, as the 12-byte records of a DATA.HD4.
++fn hd4_from_hd3(hd3: &[u8]) -> CoreResult<Vec<u8>> {
++    let names_start =
++        usize::try_from(le32(hd3)?).map_err(|_| error("DATA.HD3 name offset overflow"))?;
++    if names_start == 0 || !names_start.is_multiple_of(16) || names_start > hd3.len() {
++        return Err(error("DATA.HD3 invalid records/name boundary"));
++    }
++    let removed = (names_start / 16 * 4) as u32;
++    let mut hd4 = Vec::with_capacity(hd3.len());
++    for record in hd3[..names_start].chunks_exact(16) {
++        let name = le32(record)?
++            .checked_sub(removed)
++            .ok_or_else(|| error("DATA.HD3 name outside names"))?;
++        hd4.extend_from_slice(&name.to_le_bytes());
++        hd4.extend_from_slice(&record[4..12]);
++    }
++    hd4.extend_from_slice(&hd3[names_start..]);
++    Ok(hd4)
++}
++
+ fn parse_data_index(hd4: &[u8], dat_size: u64) -> CoreResult<Vec<DataRecord>> {
+     let names_start =
+         usize::try_from(le32(hd4)?).map_err(|_| error("DATA.HD4 name offset overflow"))?;
+@@ -461,7 +493,11 @@ fn parse_sound_index(hd3: &[u8], dat_size: u64) -> CoreResult<SoundIndex> {
+ }
+ 
+ fn read_index(archive: &Archive) -> CoreResult<Vec<DataRecord>> {
+-    parse_data_index(&archive.extent_bytes(&archive.hd4)?, archive.dat.size)
++    let index = archive.extent_bytes(&archive.hd4)?;
++    if archive.hd3 {
++        return parse_data_index(&hd4_from_hd3(&index)?, archive.dat.size);
++    }
++    parse_data_index(&index, archive.dat.size)
+ }
+ 
+ fn read_sound_index(archive: &Archive) -> CoreResult<SoundIndex> {
+@@ -920,6 +956,55 @@ impl SourceTree {
+     }
+ }
+ 
++/// The PAL disc's English names for a file of the US disc, which has one language and so no number in some names.
++/// The game asks for the PAL names; the US names stay beside them, as most do on the PAL disc.
++fn pal_names(us: &str) -> Vec<String> {
++    const NAMES: [(&str, &str); 10] = [
++        (
++            "dungeon/image/gameover.img",
++            "dungeon/image/gameover/gameover_1.img",
++        ),
++        (
++            "dungeon/image/senmetsu/usa/finish.img",
++            "dungeon/image/senmetsu/finish_1.img",
++        ),
++        (
++            "dungeon/sphida/eng_sphida_bar.img",
++            "dungeon/sphida/sphida_bar_1.img",
++        ),
++        ("event/e00/e75/suuji.img", "event/e00/e75/suuji_1.img"),
++        (
++            "event/e100/e102/e102_load02.img",
++            "event/e100/e102/e102_load02_1.img",
++        ),
++        // The PAL disc also has the pictures of this scene in two files, and its script loads those.
++        ("event/e400/e448/e448.img", "event/e400/e448/e448a.img"),
++        ("event/e400/e448/e448.img", "event/e400/e448/e448b.img"),
++        ("event/e700/e736/e73601.img", "event/e700/e736/e73601_1.img"),
++        ("event/e800/e824/e82401.img", "event/e800/e824/e82401_1.img"),
++        ("sg/gyo/grttex_new6.img", "sg/gyo/grttex_new6_1.img"),
++    ];
++    // dungeon/image/s_title/usa/logo_d0N.img, the seven dungeons' title cards.
++    let card = us
++        .strip_prefix("dungeon/image/s_title/usa/")
++        .and_then(|name| name.strip_suffix(".img"))
++        .map(|card| format!("dungeon/image/s_title/{card}_1.img"));
++    NAMES
++        .iter()
++        .filter(|(name, _)| *name == us)
++        .map(|(_, pal)| (*pal).to_owned())
++        .chain(card)
++        .collect()
++}
++
++/// Whether a US disc's file is one of the older item tables it still carries (menu/cfg, cfg2, cfg3 and cfg4).
++/// Both discs' games read menu/cfg7, and the PAL disc dropped these.
++fn superseded_us_table(name: &str) -> bool {
++    ["menu/cfg/", "menu/cfg2/", "menu/cfg3/", "menu/cfg4/"]
++        .iter()
++        .any(|folder| name.starts_with(folder))
++}
++
+ fn plan_archive(archive: &Archive) -> CoreResult<(Vec<Planned>, u64, u64)> {
+     let records = read_index(archive)?;
+     let mut seen_game = HashSet::new();
+@@ -942,19 +1027,25 @@ fn plan_archive(archive: &Archive) -> CoreResult<(Vec<Planned>, u64, u64)> {
+             continue;
+         }
+         let rel = disk_name(&record.path);
++        if archive.hd3 && superseded_us_table(&rel) {
++            continue;
++        }
+         let offset = archive
+             .dat
+             .offset
+             .checked_add(u64::from(record.sector) * SECTOR)
+             .ok_or_else(|| error("DATA.DAT offset overflow"))?;
+-        add(
+-            rel,
+-            Extent {
+-                file: archive.dat.file.clone(),
+-                offset,
+-                size: u64::from(record.size),
+-            },
+-        )?;
++        let extent = Extent {
++            file: archive.dat.file.clone(),
++            offset,
++            size: u64::from(record.size),
++        };
++        if archive.hd3 {
++            for name in pal_names(&rel) {
++                add(name, extent.clone())?;
++            }
++        }
++        add(rel, extent)?;
+         files += 1;
+         bytes += u64::from(record.size);
+     }
+@@ -1305,6 +1396,68 @@ mod tests {
+         Ok(())
+     }
+ 
++    fn us_index(files: &[(&str, u32)]) -> Vec<u8> {
++        let (mut records, mut names) = (Vec::new(), Vec::new());
++        for (name, size) in files {
++            let offset = (files.len() * 16 + names.len()) as u32;
++            for value in [offset, *size, 0, 1] {
++                records.extend_from_slice(&value.to_le_bytes());
++            }
++            names.extend_from_slice(name.as_bytes());
++            names.push(0);
++        }
++        records.extend(names);
++        records
++    }
++
++    #[test]
++    fn us_disc_is_read_by_its_hd3_under_the_pal_names() -> CoreResult<()> {
++        let temp = tempfile::tempdir()?;
++        disc_dir(temp.path())?;
++        fs::remove_file(temp.path().join("DATA.HD4"))?;
++        assert!(SourceTree::open(temp.path()).is_err());
++        let files = [
++            ("FOO.BIN", 4),
++            ("DUNGEON\\IMAGE\\S_TITLE\\USA\\LOGO_D03.IMG", 3),
++            ("DUNGEON\\IMAGE\\GAMEOVER.IMG", 2),
++            ("EVENT\\E400\\E448\\E448.IMG", 2),
++            ("MENU\\CFG\\ITEMDAT.CFG", 1),
++            ("MENU\\CFG7\\ITEMDAT.CFG", 1),
++        ];
++        fs::write(temp.path().join("DATA.HD3"), us_index(&files))?;
++        let source = SourceTree::open(temp.path())?;
++        let names: Vec<_> = source
++            .names()
++            .filter(|name| !name.starts_with("sound/") && !name.starts_with("movie/"))
++            .collect();
++        assert_eq!(
++            names,
++            [
++                "dungeon/image/gameover.img",
++                "dungeon/image/gameover/gameover_1.img",
++                "dungeon/image/s_title/logo_d03_1.img",
++                "dungeon/image/s_title/usa/logo_d03.img",
++                "event/e400/e448/e448.img",
++                "event/e400/e448/e448a.img",
++                "event/e400/e448/e448b.img",
++                "foo.bin",
++                "menu/cfg7/itemdat.cfg",
++            ]
++        );
++        assert_eq!(source.read("foo.bin")?, b"DATA");
++        assert_eq!(source.read("dungeon/image/s_title/logo_d03_1.img")?, b"DAT");
++        // A PAL disc also has a DATA.HD3; its DATA.HD4 stays the index.
++        fs::write(temp.path().join("DATA.HD4"), index())?;
++        assert_eq!(
++            SourceTree::open(temp.path())?
++                .names()
++                .filter(|name| !name.starts_with("sound/") && !name.starts_with("movie/"))
++                .collect::<Vec<_>>(),
++            ["foo.bin"]
++        );
++        Ok(())
++    }
++
+     fn record(name: &[u8], sector: u32, size: u32, directory: bool) -> Vec<u8> {
+         let length = 33 + name.len() + usize::from(name.len().is_multiple_of(2));
+         let mut bytes = vec![0u8; length];
+diff --git a/src/rust/audio.rs b/src/rust/audio.rs
+index d3ede3f..8f22f3b 100644
+--- a/src/rust/audio.rs
++++ b/src/rust/audio.rs
+@@ -901,6 +901,23 @@ fn stream(b: &[u8]) -> CoreResult<Vec<u8>> {
+     wav(&pcm, rate, channels)
+ }
+ 
++/// Ends a movie's sound with silence where its last samples are missing: two manual movies on the US disc
++/// (vtuto18 and vtuto30) stop 10 and 8 bytes before the length they give. A larger loss stays an error.
++fn complete_movie_sound(payload: &mut Vec<u8>) {
++    const LIMIT: usize = 64;
++    let Ok(header) = u32le(payload, 4) else {
++        return;
++    };
++    let body = 8 + header as usize;
++    let Ok(bytes) = u32le(payload, body + 4) else {
++        return;
++    };
++    let end = body + 8 + bytes as usize;
++    if payload.len() < end && end - payload.len() <= LIMIT {
++        payload.resize(end, 0);
++    }
++}
++
+ fn movie(b: &[u8]) -> CoreResult<Option<(Vec<u8>, Value)>> {
+     let (mut at, mut payload, mut first_video, mut first_pcm) = (0, Vec::new(), None, None);
+     while at + 6 <= b.len() {
+@@ -955,6 +972,7 @@ fn movie(b: &[u8]) -> CoreResult<Option<(Vec<u8>, Value)>> {
+     if payload.is_empty() {
+         return Ok(None);
+     }
++    complete_movie_sound(&mut payload);
+     let (mut pcm, rate, channels) = sshd(&payload)?;
+     let offset = (first_pcm.unwrap_or(0) - first_video.unwrap_or(0)) * rate as i64 / 90000;
+     if offset > 0 {
+@@ -2960,6 +2978,14 @@ mod tests {
+         assert_eq!((r, c), (48000, 2));
+         b.pop();
+         assert!(sshd(&b).is_err());
++        // A movie's missing last samples are silence, up to a limit.
++        b.pop();
++        complete_movie_sound(&mut b);
++        assert_eq!(sshd(&b).unwrap().0, [1, 3, 2, 0]);
++        let body = b.len() - 12;
++        b[body..body + 4].copy_from_slice(&100u32.to_le_bytes());
++        complete_movie_sound(&mut b);
++        assert!(sshd(&b).is_err());
+     }
+     #[test]
+     fn movie_pts_aligns_audio_and_trims_only_frames_before_video() {

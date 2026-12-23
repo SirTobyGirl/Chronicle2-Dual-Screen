@@ -21,10 +21,11 @@ import java.io.OutputStream;
 
 /**
  * The launcher entry. With current game data it hands straight over to ChronicleTwoActivity; without it (first run,
- * or an update that needs a newer conversion) the player picks their Dark Chronicle (PAL) disc image and it is
- * converted here on the Thor: copied into the app's folder (scoped storage gives no path to the original), converted
- * by kazarov's extractor (platform/android_setup.cpp), then the copy is deleted. Nothing is downloaded. The work is
- * ChronicleTwoSetupService's, so it goes on when the player looks at something else; this is its screen.
+ * or an update that needs a newer conversion) the player picks their Dark Chronicle (PAL) or Dark Cloud 2 (US) disc
+ * image and it is converted here on the Thor: copied into the app's folder (scoped storage gives no path to the
+ * original), converted by kazarov's extractor (platform/android_setup.cpp), then the copy is deleted. Nothing is
+ * downloaded. The work is ChronicleTwoSetupService's, so it goes on when the player looks at something else; this is
+ * its screen.
  *
  * The chosen image is remembered (a persisted read grant) so a later data version re-converts without asking again.
  * These are Thor preferences, kept apart from the game's saves (CLAUDE.md, save portability).
@@ -264,7 +265,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
         layout.setBackgroundColor(0xff000000);
 
         TextView title = new TextView(this);
-        title.setText("Dark Chronicle: game data");
+        title.setText("Dark Chronicle / Dark Cloud 2: game data");
         title.setTextColor(0xffe8b64c);
         title.setTextSize(28);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -272,7 +273,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
         layout.addView(title);
 
         body = new TextView(this);
-        body.setText("ChronicleTwo needs your own copy of Dark Chronicle (PAL). Put the disc image (.iso) on this "
+        body.setText("ChronicleTwo needs your own copy of Dark Chronicle (PAL) or Dark Cloud 2 (US). Put the disc image (.iso) on this "
                 + "Thor and choose it below. It is converted once, here on the device; that takes about "
                 + "ten minutes. Close other apps first and keep the Thor charging. Nothing is downloaded or uploaded.");
         body.setTextColor(0xffdddddd);

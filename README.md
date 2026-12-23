@@ -11,14 +11,14 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 ## What you need
 
 - An AYN Thor.
-- Your own copy of **Dark Chronicle (PAL)** as an `.iso` file. No game data comes with the app.
+- Your own copy of **Dark Chronicle** (PAL) or **Dark Cloud 2** (US) as an `.iso` file. No game data comes with the app.
 - About 11 GB of free space while the game data is set up (about 4 GB once it is done).
 
 No PC is needed: everything is set up on the Thor.
 
 ## Installing
 
-1. Copy your `Dark Chronicle (PAL).iso` onto the Thor, for example into `Download`.
+1. Copy your disc image (`.iso`) onto the Thor, for example into `Download`.
 2. Download the latest APK from the [Releases page](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases)
    and install it.
 3. Open **Dark Chronicle** and choose which face buttons your Thor has (white, black or coloured), so the game's
@@ -82,7 +82,8 @@ There is nothing to sign up for.
 
 This is a work in progress, built on a decompilation that is itself in progress, so expect rough edges.
 
-- PAL only for now; NTSC-U is planned.
+- PAL and US discs work; the Japanese one does not. The US version is in English only, and a few words the game takes from the app keep
+  their British spelling.
 - Ridepod information and controls are not built yet. The plan is to show them on the bottom screen while Max is in the Ridepod.
 - After a crash, the app offers to send a report the next time you open it. Nothing is sent without your say-so:
   [what it sends](docs/REPORTING_CRASHES.md#the-quick-way-let-the-app-send-it).

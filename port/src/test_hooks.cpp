@@ -574,7 +574,7 @@ bool StressProjectedBounds(std::array<float, 4> &bounds, std::array<float, 4> &f
             const StressPoint world{(corner & 1U) != 0 ? box.max[0] : box.min[0],
                                     (corner & 2U) != 0 ? box.max[1] : box.min[1],
                                     (corner & 4U) != 0 ? box.max[2] : box.min[2], 1.0f};
-            StressPoint       clip{};
+            StressPoint clip{};
             for (std::size_t row = 0; row < 4; ++row) {
                 for (std::size_t column = 0; column < 4; ++column) {
                     clip[row] += matrix[column * 4 + row] * world[column];
@@ -649,7 +649,7 @@ bool StressFitSetup() {
     }
     // Invert this frame's actual perspective ray and orthonormal camera rotation.
     const std::array     ray{(2.0f * center_x / static_cast<float>(mapping.pixel_width) - 1.0f - transform.projection[8]) / transform.projection[0],
-                             (2.0f * center_y / static_cast<float>(mapping.pixel_height) - 1.0f - transform.projection[9]) / transform.projection[5], 1.0f};
+                         (2.0f * center_y / static_cast<float>(mapping.pixel_height) - 1.0f - transform.projection[9]) / transform.projection[5], 1.0f};
     std::array<float, 3> direction{};
     for (std::size_t world_axis = 0; world_axis < 3; ++world_axis) {
         for (std::size_t view_axis = 0; view_axis < 3; ++view_axis) {
@@ -1205,7 +1205,9 @@ void RequireKnownItem(int item) {
  */
 std::optional<std::string> ReadEventTable() {
     std::vector<std::uint8_t> bytes;
-    if (!vfs::Read(vfs::Find(vfs::Base(), "event/view_pal.txt"), bytes) || bytes.empty()) {
+    // The US disc has the same list only under its first name.
+    if ((!vfs::Read(vfs::Find(vfs::Base(), "event/view_pal.txt"), bytes) || bytes.empty()) &&
+        (!vfs::Read(vfs::Find(vfs::Base(), "event/view.txt"), bytes) || bytes.empty())) {
         return std::nullopt;
     }
     return std::string(bytes.begin(), bytes.end());
@@ -2366,8 +2368,8 @@ bool GameDeveloperMenuRequested(int mode) {
 bool GameDebugPauseRequested(CGamePad &pad) {
     constexpr int modifier = PAD_L2 | PAD_SELECT;
     const bool    chord = GameDebugEnabled() && !pad.key_lock &&
-                          (pad.pad[0].button & modifier) == modifier &&
-                          !(pad.previous_pad[0].button & PAD_SELECT);
+                       (pad.pad[0].button & modifier) == modifier &&
+                       !(pad.previous_pad[0].button & PAD_SELECT);
     return chord || pad.Down2(PAD_SELECT);
 }
 

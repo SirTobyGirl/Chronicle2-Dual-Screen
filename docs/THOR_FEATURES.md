@@ -130,7 +130,7 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 
 - Party tab in towns (the game's town quick change).
 - Equip / Repair / Status in the item menu; throwable items (bombs) through the action state machine.
-- Ridepod parts, monster transformation badges, NTSC-U support.
+- Ridepod parts, monster transformation badges.
 - Cocoon launcher gray bar (true immersive fullscreen from third-party frontends) still needs checking.
 - Split title screen effect, loading splash and other polish (Phase 5).
 
