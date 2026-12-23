@@ -31,12 +31,12 @@ one player's floor to another's, not live play together.
 - **Found out:** nothing of a floor's medals counts boxes, only mimics. Boss floors have no box table, so a floor without the game's own boxes gets and takes none.
 - `fallen-chests.txt` beside `config.json` holds the device's number and the last 30 chests that were the player's own or are opened. A file `fallen-chests-test` there, with
   a line `ITEM RARE` for each chest (two at most, at the player's feet), stands in for the hub; `fall` on its first line has the player fall.
-- An older hub closes the connection and the floor stays as it is, so **the live hub must be updated before any of it is seen**.
+- An older hub closes the connection and the floor stays as it is, so nothing breaks with one.
 - **Seen on the Thor:** two chests from the hub placed on Rainbow Butterfly Wood 1, one opened (name over it, item got, remembered), a fall that left a chest, the player's own
   not offered again, 60 FPS, and the town's connection as before. Game Over there goes on with the same floor and the same boxes.
 - **Chests must stay 60 apart:** `PickupCollision` gives each box the whole of the 128 places left, so many within 40 units of the player overrun the list and crash
   (seen with sixty in one place). It is the original's; the floor's own boxes are 60 apart too.
-- Next: opening one with a full bag, a walk to a chest the hub sent, other dungeons, and the live hub's update.
+- Next: opening one with a full bag, a walk to a chest the hub sent, other dungeons. The live hub has the chests since 2026-12-23.
 
 ## 2. A partner in the dungeon
 
