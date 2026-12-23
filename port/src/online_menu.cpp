@@ -1,6 +1,5 @@
-#include "online_menu.hpp"
-
 #include "common.h"
+#include "online_menu.hpp"
 
 #ifdef __ANDROID__
 
@@ -85,7 +84,7 @@ std::vector<Item> Items(int page) {
             const bool full = group.players >= online::kGroupSize;
             Item       item{std::format("GROUP {}: {} / {}{}", group.number, group.players, online::kGroupSize, here ? "  YOU ARE HERE" : full ? "  FULL"
                                                                                                                                                : ""),
-                      {},
+                            {},
                       true};
             if (!here && !full) {
                 item.act = [number = group.number] { online::ChangeGroup(number); };
@@ -136,9 +135,9 @@ void Turn(int direction) {
 
 // The left stick as a D-pad, for the menu alone.
 uint16_t Buttons(const InputPadState &pad) {
-    uint16_t       buttons = pad.buttons | pad.stick_dpad;
-    constexpr int  kFar = 80;
-    const int      x = pad.left_x - kInputAxisCentre, y = pad.left_y - kInputAxisCentre;
+    uint16_t      buttons = pad.buttons | pad.stick_dpad;
+    constexpr int kFar = 80;
+    const int     x = pad.left_x - kInputAxisCentre, y = pad.left_y - kInputAxisCentre;
     buttons |= x < -kFar ? kInputLeft : x > kFar ? kInputRight
                                                  : 0;
     buttons |= y < -kFar ? kInputUp : y > kFar ? kInputDown
