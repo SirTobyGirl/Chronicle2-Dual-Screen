@@ -775,7 +775,9 @@ public final class DemoRoom {
 
     private void camera(Input in) {
         camYaw = wrap(camYaw + in.lookX * 2.6f * STEP);
-        camPitch = Math.max(0.08f, Math.min(1.0f, camPitch - in.lookY * 1.6f * STEP));
+        camPitch = Math.max(0.08f, Math.min(0.8f, camPitch - in.lookY * 1.6f * STEP));
+        // Back to where the windows and the wall can be seen, once she runs and the player leaves it alone.
+        if (in.lookY == 0 && speed > 60) camPitch += (0.30f - camPitch) * 0.012f;
         if (in.behind) camYaw = yaw;
         if (locked && target >= 0 && Math.abs(in.lookX) < 0.2f) {
             camYaw = turn(camYaw, angle(enemies[target].x - x, enemies[target].z - z), 0.035f);
