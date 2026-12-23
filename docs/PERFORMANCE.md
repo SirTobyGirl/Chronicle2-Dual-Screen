@@ -8,7 +8,7 @@ Every figure worth quoting, in one place. How the work was done is in `ANDROID_T
 - Each run is 75 seconds or a little more of the same scripted walk; the chips are read over about 40 seconds. Runs followed one another, so temperatures compare
   only roughly.
 - Battery draw was read with USB plugged in. It is good for comparing rows, not for working out hours of play.
-- **Not measured:** fan speed, hours of battery, the new build in High, the new build in heavy fights and cutscenes.
+- **Not measured:** fan speed, hours of battery, the new build in heavy fights and cutscenes.
 - "New" is the performance update (branch `thor-performance`), not yet released when this was written.
 
 ## Main results (2026-12-22)
@@ -43,6 +43,30 @@ Late images: in-between pictures shown later than planned. GPU work is busy shar
 - Turnip against the system driver in the update: same heat and battery, steadier pictures (forest 2 late against 84, town 24 against 68, both V39).
 - Palm Brinks still has moments in the 40s on every driver. The late images of the driver the update carries (26.3.3) were not counted.
 
+## High mode in the update (2026-12-23)
+
+No frame cap, extended view. The battery was at 90% with USB in and drew differently from the day before: compare its column only within this table.
+
+| Place | Build | Driver | V-Sync | FPS | Lowest | GPU work (MHz) | GPU (C) | Board (C) | Battery (mA) |
+|---|---|---|---|---|---|---|---|---|---|
+| Forest | New | System | On | 60.1 | 59.0 | 563 | 61 | 53.3 | 1006 |
+| Forest | New | System | On | 60.2 | 59.1 | 560 | 65 | 57.2 | 1106 |
+| Forest | New | System | On | 59.5 | 57.1 | 555 | 63 | 57.3 | 1118 |
+| Forest | New | System | On | 79.2 | 57.9 | 601 | 65 | 58.1 | 1124 |
+| Forest | New | System | Off | 59.5 | 59.1 | 557 | 64 | 57.4 | 1074 |
+| Forest | New | System | Off | 59.4 | 58.6 | 549 | 64 | 57.5 | 1063 |
+| Forest | 1345 | System | On | 60.2 | 58.0 | 569 | 65 | 57.8 | 1098 |
+| Forest | New | **Turnip 26.3.3** | On | 95.6 | 65.5 | 662 | 70 | 58.7 | 1319 |
+| Forest | New | **Turnip 26.3.3** | On | 95.7 | 65.2 | 660 | 73 | 61.4 | 1403 |
+| Forest | New | **Turnip 26.3.3** | Off | 94.9 | 64.8 | 671 | 72 | 61.1 | 1438 |
+| Palm Brinks | New | System | On | 103.7 | 59.5 | 580 | 63 | 54.5 | 986 |
+| Palm Brinks | New | **Turnip 26.3.3** | On | 103.8 | 63.4 | 634 | 68 | 58.0 | 1136 |
+
+- **System driver in High:** after a heavy spot it often stays at 60 with the GPU only 85% busy, and sometimes climbs back (79 here, 87 the day before). 1345
+  does the same, so it is not the update. Turnip did not do it in three runs.
+- Turnip in High is therefore faster in the forest, and warmer for it. In town they are level.
+- V-Sync makes no difference.
+
 ## Earlier work, already released (2026-12-22, system driver, 60 FPS cap)
 
 | Change | Place | Before | After |
@@ -60,3 +84,5 @@ walks). In `runs.csv`, leave out:
 - "wood" runs before 22:20: made before the dungeon walk existed, much lighter than the later ones.
 - "new Normal": an old build by mistake, really 1345 again.
 - "s2", "dbg", "pace", "ring", "slack": experiments on the way.
+
+The High runs of 2026-12-23 are in `~/.local/share/chronicle-performance/2026-12-23/`.
