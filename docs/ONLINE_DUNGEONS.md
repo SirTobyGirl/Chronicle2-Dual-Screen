@@ -8,7 +8,9 @@ one player's floor to another's, not live play together.
 
 - **Leaving one:** when the player dies (`IsRunDeadEvent`, dng_main.cpp) the game picks one item of the bag at random and sends dungeon, floor, item number,
   count and the made-up name. The player loses nothing.
-- **Only plain items:** things to use, eat, throw and make things from, one of each. Never key or story items, weapons, clothes, Ridepod parts, badges, photos or coins.
+- **Mostly plain items:** things to use, eat, throw and make things from, one of each. **A small chance of something rare** (the user's decision; 1 in 20 to start with): a
+  weapon or a piece of clothing the player had, new and at its first level, without what was built into it. Never key or story items, Ridepod parts, badges, photos or coins.
+  The finder's game makes the roll, so nobody can send only rare ones, and passes over a weapon far stronger than the finder's own.
   Both ends check: the hub refuses numbers outside its list, the game looks the item up again before it makes a chest.
 - **Finding one:** entering a floor asks the hub once for its chests. At most two, not the player's own, none opened before. The game's own
   `CTreasureBoxManager::PutTreasureBox` puts it where the floor has room (`CheckArea`, 24 slots, the floor's own first), so opening, the map mark and the bag's limits are the
@@ -20,8 +22,9 @@ one player's floor to another's, not live play together.
 
 ## 2. A partner in the dungeon
 
-- **Who:** someone met in town. A tap on them (or in a list on the lower screen) makes a copy of their look and name a partner; three can be kept, in a file of the
-  Thor's, never in a save. They play on; the partner is a copy that the game moves.
+- **Who:** someone met in town, a player or a ghost. All of it is on the lower screen (the user's decision), apart from the game's own party of Max, Monica and the
+  characters they recruit, which is never touched: in town a list of who is near, with ADD; in the dungeon the three kept, their energy, and CALL. They are kept in a
+  file of the Thor's, never in a save. They play on; the partner is a copy that the game moves.
 - **Calling:** a button on the lower screen, in play only. They come beside the player for 45 seconds, follow, and fight what the player has locked on to (`target_no`),
   or stay close with no target. Nothing hurts them.
 - **Energy:** their own, not the player's ABS. Each attack uses some. At none they leave and rest until the next floor, so the next partner is called.
@@ -33,9 +36,10 @@ one player's floor to another's, not live play together.
 
 ## 3. SirTobyGirl as Flotsam
 
-- Met rarely: in a town when the person is there or as a ghost, or once in a while on a floor (about one in thirty), standing by. Coming close, they join for that floor, free of energy.
+- Met in the towns, as the person or their ghost, not in the dungeons (the user's decision), and added like anyone else.
+- Called in a dungeon he looks and fights as Flotsam. Energy as for the others, but a throw costs more and does more.
 - Fights with dynamite: Flotsam's motions are already loaded in town (`online_visitor.cpp`), and explosions are damage kind `DAMAGE_KIND_ITEM`. Harms monsters only.
-- The hub keeps the rate and gives the look only as it does now (`KEPT`), so nobody else can pose as them.
+- The hub gives the look only as it does now (`KEPT`), so nobody else can pose as them. Their ghost is only where they have walked: Palm Brinks so far.
 
 ## Order
 
