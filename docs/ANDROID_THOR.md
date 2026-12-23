@@ -980,7 +980,8 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 ## Stick lights (2026-12-23, branch thor-lights; not run on the Thor yet)
 
 - **How they are set:** `/sys/class/sn3112l/led/brightness` (left) and `sn3112r` (right), which any app may write: `1-R:G:B`, each 0 to 255 already multiplied by the
-  brightness. Found in AYN's OdinSettings.apk. Reading them gives an I/O error. The player's own are in `Settings.System`: `joystick_led_light_picker_color`
+  brightness. Found in AYN's OdinSettings.apk. One write for the whole text (the shell's `echo`, not its `printf`), line ending or not. Reading them gives an I/O error.
+  The app is let in because this system's SELinux only logs (`permissive=1`); one that enforces would refuse, and the setting then says NOT HERE. The player's own are in `Settings.System`: `joystick_led_light_picker_color`
   (`#aarrggbb,#aarrggbb`), `joystick_light_enabled` (`1,1`), `led_light_brightness_percent` (0 to 1; the user's is 0.03, so 7 of 255).
 - **Not used:** `PServerBinder`, AYN's service that runs commands as root.
 - **What they show** (`platform/thor_lights.cpp`, `thor::ReadVitals`): Full: who is played (Max blue, Monica rose, ridepod green, monster violet), in towns and
