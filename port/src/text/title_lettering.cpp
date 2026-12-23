@@ -61,6 +61,8 @@ constexpr std::array<std::string_view, 5> kOnline[] = {
      "En algunas ciudades otros te ven y, más tarde, ven a tu fantasma"                                                                                                                                                                                  },
 };
 
+constexpr std::array<std::string_view, 5> kInstallDemo = {"Replay Install Demo", "Rejouer la démo", "Installationsdemo", "Rigioca la demo", "Repetir la demo"};
+
 // The lettering is ChronicleTwoTitle, ChronicleTwoMessage fitted to the English title atlas's buttons
 // (scripts/font/title_font.json), lit grey (217, 85% white, by eye). The buttons' has a fine near-black (13, 95%
 // black) stroke half a texel wide, about a pixel at 1080p, and that shape's shadow cast a texel and a half right
@@ -165,6 +167,13 @@ void DrawTitleOnline(mgCDrawPrim &prim, float x, float y, float note_x, float no
         const std::string_view note = kOnline[2][language];
         DrawLettering(prim, kPrompt, note, note_x, note_y, Fitted(note, 19.0f, 440.0f), 17.0f, 1.0f, 1.0f, LetteringAlign::InkCentre);
     }
+}
+
+void DrawTitleInstallDemo(mgCDrawPrim &prim, float x, float y) {
+    const auto        language = static_cast<std::size_t>(std::clamp<int>(LanguageCode - LANG_ENGLISH, 0, 4));
+    const TitleLabel &blank = kMenu[4];
+    const TitleLabel  plate{.x = 0, .y = 0, .w = kCellW, .h = kCellH, .plate_dy = 1, .text = {}};
+    DrawButton(prim, x, y, plate, kInstallDemo[language], blank.x, blank.y + blank.plate_dy - 1, kEm);
 }
 
 std::span<const TitleLabel> TitleLanguageLabels() { return kLanguage; }

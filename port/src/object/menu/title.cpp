@@ -38,6 +38,7 @@
 #include "nd_meswin.hpp"
 #include "online_hub.hpp"
 #include "pal_timing.hpp"
+#include "platform/install_demo.hpp"
 #include "prespr.hpp"
 #include "savedata.hpp"
 #include "sceneload.hpp"
@@ -1649,7 +1650,7 @@ static int TitleModeKey() {
                     TitlePhase = TITLE_PHASE_OPTION;
                     TitleScene->fade.FadeOut(0x1E, 0.0f, 0.0f, 0.0f);
                     MenuSePlay(SYSTEM_SE_DECIDE);
-                } else if (TitleInfo->select == TITLE_MENU_OMAKE && OmakePlayEnableAttr != 0) {
+                } else if (TitleInfo->select == TITLE_MENU_OMAKE && (OmakePlayEnableAttr != 0 || install_demo::Available())) {
                     TitlePhase = TITLE_PHASE_OMAKE_MENU;
                     TitleInfo->omake_alpha = 128.0f;
                     TitleInfo->omake_select = 0;
@@ -1736,8 +1737,11 @@ static int TitleModeKey() {
                 TitleInfo->omake_select = 0;
             }
 
-            if (TitleInfo->omake_num <= TitleInfo->omake_select) {
-                TitleInfo->omake_select = TitleInfo->omake_num - 1;
+            // The port's own row comes after retail's.
+            const int omake_rows = TitleInfo->omake_num + (install_demo::Available() ? 1 : 0);
+
+            if (omake_rows <= TitleInfo->omake_select) {
+                TitleInfo->omake_select = omake_rows - 1;
             }
 
             if (old_select != TitleInfo->omake_select) {
@@ -1745,7 +1749,11 @@ static int TitleModeKey() {
                 TitleInfo->idle_count = 0;
             }
 
-            if (push & MENU_PUSH_BUTTON_DECIDE) {
+            if ((push & MENU_PUSH_BUTTON_DECIDE) && TitleInfo->omake_select == TitleInfo->omake_num) {
+                MenuSePlay(SYSTEM_SE_DECIDE);
+                TitleInfo->idle_count = 0;
+                install_demo::Open(); // over the game, which is here again afterwards
+            } else if (push & MENU_PUSH_BUTTON_DECIDE) {
                 MenuSePlay(SYSTEM_SE_DECIDE);
                 TitlePhase = TITLE_PHASE_OMAKE;
                 TitleScene->fade.FadeOut(0x1E, 0.0f, 0.0f, 0.0f);
@@ -1801,7 +1809,7 @@ void TitleModeDraw() {
     int x = {};
     int y = {};
     int row_num = {};
-    int row_y[2];
+    int row_y[3];
     int row = {};
     TitleMapDraw();
 
@@ -1858,7 +1866,7 @@ void TitleModeDraw() {
         prim.Color(0, 0, 0, fptosi(TitleInfo->menu_alpha / 3.0f));
         PrimQuad(&prim, static_cast<float>(x + 4), static_cast<float>(y + 4), button_rect);
 
-        if ((i == TITLE_MENU_HDD_INSTALL && !online_row && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0)) {
+        if ((i == TITLE_MENU_HDD_INSTALL && !online_row && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0 && !install_demo::Available())) {
             prim.Color(0x48, 0x48, 0x48, fptosi(TitleInfo->menu_alpha));
         } else {
             prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->menu_alpha));
@@ -1887,8 +1895,10 @@ void TitleModeDraw() {
         prim.Begin(6);
         prim.Texture(Tex_Logo);
         row = 0;
-        row_y[0] = 0xD0 - TitleInfo->omake_num * 0x1B;
+        const bool demo_row = install_demo::Available();
+        row_y[0] = 0xD0 - (TitleInfo->omake_num + (demo_row ? 1 : 0)) * 0x1B;
         row_y[1] = row_y[0] + 0x3C;
+        row_y[2] = row_y[1] + 0x3C;
         cursor_goal_y = static_cast<float>(row_y[TitleInfo->omake_select]);
         prim.Color(0x80, 0x80, 0x80, static_cast<int>(TitleInfo->omake_alpha));
 
@@ -1899,7 +1909,11 @@ void TitleModeDraw() {
 
         if (OmakePlayEnableAttr & 1) {
             mgRect<int> gyorace_rect(0x5C, 0xCA, 0xD2, 0x36);
-            PrimQuad(&prim, 151.0f, static_cast<float>(row_y[row]), gyorace_rect);
+            PrimQuad(&prim, 151.0f, static_cast<float>(row_y[row++]), gyorace_rect);
+        }
+
+        if (demo_row) {
+            dc2::text::DrawTitleInstallDemo(prim, 151.0f, static_cast<float>(row_y[row]));
         }
 
         prim.End();

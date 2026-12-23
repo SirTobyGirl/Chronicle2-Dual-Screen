@@ -1,4 +1,0 @@
-- New Standard power mode, now the default: 60 FPS at full resolution, cooler and easier on the battery. High (120 FPS) is in Settings > Power, which now sets frame rate and resolution for you.
-- A faster open-source graphics driver is included: the app offers it at start, or see Settings > Graphics Driver.
-- Fixed leaves and grass that flickered in the forest.
-- Thank you for playing! Play by 1 January to keep the limited Diamond flair for your online name.

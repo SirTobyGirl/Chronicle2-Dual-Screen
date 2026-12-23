@@ -23,8 +23,8 @@ No PC is needed: everything is set up on the Thor.
    and install it.
 3. Open **Dark Chronicle** and choose which face buttons your Thor has (white, black or coloured), so the game's
    button prompts match them.
-4. Tap **Choose disc image** and pick the ISO. The game data is converted on the Thor, once, in about 8 minutes. Keep
-   the app open while it works.
+4. Tap **Choose disc image** and pick the ISO. The game data is converted on the Thor, once, in about ten minutes, with something to play meanwhile.
+   It carries on if you open another app or turn the screen off.
 5. The game starts. New versions download from GitHub and install themselves when you open the app, before you start
    playing.
 
@@ -59,6 +59,9 @@ There is nothing to sign up for.
 - **What is shared:** where you walk, how your character looks, the phrases you pick and the mark beside your name, only while you are in
   one of these towns. Not your saves, your real name or anything about your accounts. As with any online service, the server sees your internet
   address while you are connected; it is not kept with the walks.
+- **The Waiting Room:** what you play while the game installs, and later from **Extras > Replay Install Demo** on the title menu. Your neighbours' fights
+  show through the glass walls, live or as ghosts, and there is a high score table. It asks before it connects the first time. The server keeps your best score
+  there with your made-up name, and a scrambled random number so that you have one line in the table.
 - **Turning it off:** it starts switched on. Use **Online Features** on the title menu, or **Settings > Online Settings**.
 
 ## Made for the Thor

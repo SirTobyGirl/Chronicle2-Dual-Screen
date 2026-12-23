@@ -26,6 +26,11 @@ bool DrawTitleLettering(mgCDrawPrim &prim, float x, float y, mgRect<int> cell);
 void DrawTitleOnline(mgCDrawPrim &prim, float x, float y, float note_x, float note_y, bool on);
 
 /**
+ * Draws the Extras page's button for the install demo in the same way.
+ */
+void DrawTitleInstallDemo(mgCDrawPrim &prim, float x, float y);
+
+/**
  *
  * Returns what DrawTitleOnline writes in every PAL language: the button when on, when off, and the note.
  *

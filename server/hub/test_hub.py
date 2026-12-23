@@ -4,12 +4,14 @@ import asyncio
 import json
 import math
 import random
+import struct
 import tempfile
 import unittest
 import urllib.request
 
 import ghosts
 import hub
+import scores
 import seed
 from walker import LOOKS, Client
 
@@ -106,6 +108,121 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(1.05)
         first[0][0].send(bytes([hub.C_GO, 0]))  # a new one, away from the rest
         self.assertEqual((await self.next(first[0][0], hub.S_WELCOME))[5:7], b"\3\0")
+
+    def a_score(self, points: int, device: bytes = b"12345678") -> bytes:
+        return bytes([hub.C_SCORE]) + hub.SCORE.pack(device, points)
+
+    async def test_scores_are_kept_told_and_doubted(self):
+        a, welcome = await self.join(town=hub.ROOM)
+        b, _ = await self.join(town=hub.ROOM)
+        a.send(self.a_score(0))  # only asks
+        self.assertEqual(await self.next(a, hub.S_SCORES), bytes([hub.S_SCORES, 0]) + bytes(6))
+        await asyncio.sleep(1.05)
+        a.send(self.a_score(1500))
+        row = scores.ROW.pack(welcome[2:4], LOOKS[0][-1], 1500)
+        self.assertEqual(await self.next(a, hub.S_SCORES), bytes([hub.S_SCORES, 1]) + row + struct.pack("<HI", 1, 1500))
+        self.assertEqual(await self.next(b, hub.S_SCORES), bytes([hub.S_SCORES, 1]) + row + bytes(6))  # told too, without a place
+        for points in (4_000_000_000, 1505, 900):  # impossible, no multiple of ten, less than before
+            await asyncio.sleep(1.05)
+            a.send(self.a_score(points))
+            self.assertEqual((await self.next(a, hub.S_SCORES))[-4:], struct.pack("<I", 1500))
+        b.send(self.a_score(10)[:-1])
+        await self.gone(b)
+
+    def a_scene(self, x: float = 1.0, enemies: int = 2) -> bytes:
+        return hub.MOVE.pack(900, x, 0.0, 2.0, 0, 20, 7) + hub.FIGHT.pack(1200, 40, enemies) + bytes(range(4 * enemies))
+
+    async def test_a_neighbours_fight_is_seen(self):
+        a, _ = await self.join(town=hub.ROOM)
+        b, _ = await self.join(town=hub.ROOM)
+        a.send(bytes([hub.C_SCENE]) + self.a_scene())
+        self.assertEqual(await self.next(b, hub.S_SCENE), bytes([hub.S_SCENE, 0]) + self.a_scene())
+        c, _ = await self.join(town=hub.ROOM)  # and by who comes later
+        self.assertEqual(await self.next(c, hub.S_SCENE), bytes([hub.S_SCENE, 0]) + self.a_scene())
+        for wrong in (self.a_scene()[:-1], self.a_scene(enemies=17), self.a_scene(math.nan), b""):
+            d, _ = await self.join(town=hub.ROOM)
+            d.send(bytes([hub.C_SCENE]) + wrong)
+            await self.gone(d)
+        town, _ = await self.join(town=1)
+        town.send(bytes([hub.C_SCENE]) + self.a_scene())
+        await self.gone(town)
+
+    async def test_ghosts_only_in_the_rooms_next_door(self):
+        self.hurry()
+        for n in range(6):
+            walk = ghosts.Walk(bytes([n] * 4), b"\1\2", hub.LOOK.pack(*LOOKS[0]), [(i / 10, self.a_scene(i % 50, i % 5)) for i in range(400)])
+            again = ghosts.Walk.unpack(walk.pack())
+            self.assertEqual((again.steps, again.number), (walk.steps, walk.number))
+            self.hub.shelves[hub.ROOM].add(walk)
+        a, _ = await self.join(town=hub.ROOM)
+        a.send(bytes([hub.C_SCENE]) + self.a_scene())  # ghosts are picked by where the players are
+        await asyncio.sleep(1.2)
+        plaza = self.hub.groups(hub.ROOM)[0]
+        self.assertEqual(len(plaza.ghosts), 2)
+        self.assertEqual((await self.next(a, hub.S_SCENE))[1] >= 6, True)
+        for left in (1, 0, 0):
+            await self.join(town=hub.ROOM)
+            await asyncio.sleep(0.4)
+            self.assertEqual(len(plaza.ghosts), left)
+        b, _ = await self.join(town=hub.ROOM)  # and with all that the fights go on
+        for x in range(5):
+            a.send(bytes([hub.C_SCENE]) + self.a_scene(x + 10.0))
+            while (scene := await self.next(b, hub.S_SCENE))[1] != 0 or hub.MOVE.unpack_from(scene, 2)[1] != x + 10.0:
+                pass
+        self.assertEqual(self.hub.stumbled, "")
+
+    async def test_a_failing_group_does_not_stop_the_rest(self):
+        a, _ = await self.join(town=1)
+        b, _ = await self.join(town=1)
+        c, _ = await self.join(town=2)
+        self.hub.groups(2)[0].haunt = None  # cannot be called
+        await asyncio.sleep(0.3)
+        a.move(1, 2, 3)
+        await self.next(b, hub.S_STATE)
+        self.assertIn("NoneType", self.hub.stumbled)
+
+    async def test_a_name_stays_in_the_waiting_room(self):
+        async def join(wanted: bytes, town: int = hub.ROOM):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, town]) + hub.LOOK.pack(*LOOKS[0]) + wanted)
+            return client, await self.next(client)
+        a, welcome = await self.join(town=hub.ROOM)
+        a.send(self.a_score(1500))
+        await self.next(a, hub.S_SCORES)
+        a.close()
+        b, welcome = await join(b"\7\11")
+        self.assertEqual(welcome[2:4], b"\7\11")
+        b.send(self.a_score(0))  # the same device: the table calls them by the name they keep
+        self.assertEqual((await self.next(b, hub.S_SCORES))[2:4], b"\7\11")
+        _, welcome = await join(b"\7\11")
+        self.assertNotEqual(welcome[2:4], b"\7\11")  # somebody has it
+        for wrong, town in ((bytes([hub.OWN_NAME, 1]), hub.ROOM), (b"\7\40", hub.ROOM), (b"\7\11", 1)):
+            client = await self.connect()
+            client.send(bytes([hub.C_HELLO, hub.VERSION, town]) + hub.LOOK.pack(*LOOKS[0]) + wrong)
+            await self.gone(client)
+
+    async def test_scores_are_the_waiting_rooms_only(self):
+        a, _ = await self.join(town=1)
+        a.send(self.a_score(100))
+        await self.gone(a)
+
+    def test_the_score_table(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = f"{folder}/scores.json"
+            table = scores.Scores(path)
+            for n in range(scores.KEEP + 20):
+                table.add(table.whose(bytes([n] * 8), 0), bytes([n % 32, 1]), 0, 10 * (n + 1))
+            self.assertEqual(len(table.rows), scores.KEEP)
+            me = table.whose(b"whatever", 1)
+            self.assertTrue(table.add(me, bytes([hub.OWN_NAME, 1]), 4, 5000))
+            self.assertFalse(table.add(table.whose(b"another.", 1), bytes([hub.OWN_NAME, 1]), 4, 4000))  # the same person's
+            again = scores.Scores(path)
+            self.assertEqual(again.pack(me), table.pack(me))
+            self.assertEqual(again.pack(me)[0], scores.TOP)
+            self.assertNotIn(b"whatever".hex(), open(path).read())
+            with open(path, "w") as out:
+                out.write("[{]")
+            self.assertEqual(scores.Scores(path).rows, [])
 
     async def test_towns_are_apart(self):
         self.hurry()

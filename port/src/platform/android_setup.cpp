@@ -8,12 +8,17 @@
 #include <android/log.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -22,6 +27,7 @@
 #include <future>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -46,6 +52,29 @@ std::string Utf8(JNIEnv *env, jstring text) {
 
 std::atomic<long long> g_copied{0};
 
+// A line of /proc/meminfo, in bytes.
+static long long MemoryInfo(std::string_view name) {
+    std::ifstream in("/proc/meminfo");
+    for (std::string line; std::getline(in, line);) {
+        if (line.starts_with(name) && line.size() > name.size() && line[name.size()] == ':') {
+            return std::atoll(line.c_str() + name.size() + 1) * 1024;
+        }
+    }
+    return 0;
+}
+
+// The picked image's pages stay in the page cache whatever this app asks: the file is another user's, behind Android's storage service.
+// Below this much free memory the copy takes its time, so that the kernel can clear old cache behind it instead of stalling every app
+// (which is when the low-memory killer acts).
+constexpr long long kLowMemory = 600LL << 20;
+
+// Rests for longer than the last piece of work took. When memory is short that work is mostly the kernel clearing some for it, so the
+// shorter memory is the gentler this goes, and the stall Android measures stays a small part of the time.
+static void Rest(std::chrono::steady_clock::time_point since) {
+    using namespace std::chrono_literals;
+    std::this_thread::sleep_for(std::clamp<std::chrono::steady_clock::duration>((std::chrono::steady_clock::now() - since) * 2, 4ms, 200ms));
+}
+
 // Copies the picked image (an fd from the document provider) into the app folder. Every 64 MB the written part
 // goes to storage and both files leave the page cache: left there, 4.7 GB of it pushed the Thor into critical
 // memory pressure and the low-memory killer ended this app with the rest. Returns "" or the failure.
@@ -60,8 +89,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_org_themoonpeople_chronicletwo_Chronic
     std::vector<char> buffer(1 << 20);
     long long         done = 0;
     long long         flushed = 0;
+    bool              low = false;
     std::string       failure;
     while (true) {
+        const auto    start = std::chrono::steady_clock::now();
         const ssize_t count = ::read(source, buffer.data(), buffer.size());
         if (count == 0) {
             break;
@@ -94,6 +125,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_org_themoonpeople_chronicletwo_Chronic
             ::posix_fadvise(out, flushed, done - flushed, POSIX_FADV_DONTNEED);
             ::posix_fadvise(source, 0, 0, POSIX_FADV_DONTNEED);
             flushed = done;
+            low = MemoryInfo("MemFree") < kLowMemory;
+        }
+        if (low) {
+            Rest(start);
         }
     }
     ::fdatasync(out);
@@ -112,42 +147,63 @@ Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeDataMissing(
     return FirstRunDataMissing(std::filesystem::path(Utf8(env, root))) ? JNI_TRUE : JNI_FALSE;
 }
 
-// While the extractor runs, drops the disc image's and the output archive's pages from the page cache every half
-// second. Reading 4.7 GB through it kept free memory near zero, and Android's low-memory killer judges by free memory
-// (with pressure), so it ended the import although most of that memory was clean, reclaimable cache.
+// While the extractor runs, gives back the memory its big files fill: the disc image, which it maps whole, the archive it writes and
+// the bytes it spills. Reading 4.7 GB at the speed of the Thor's storage kept free memory near zero, and Android's low-memory killer
+// judges by free memory (with pressure), so it ended the import although most of that memory was clean, reclaimable cache.
 std::atomic<bool> g_janitor_stop{false};
 std::thread       g_janitor;
 
-void DropCache(const std::filesystem::path &path) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        return;
+constexpr std::uint64_t kBigFile = 64ULL << 20;
+
+// The mapped files: the page cache cannot let go of a page while it is mapped, so posix_fadvise alone leaves them. MADV_PAGEOUT does both,
+// and is harmless should the range have become something else since maps was read (MADV_DONTNEED would wipe it). Returns the mappings in use.
+int ReleaseMappings() {
+    std::ifstream maps("/proc/self/maps");
+    int           count = 0;
+    for (std::string line; std::getline(maps, line); count++) {
+        unsigned long long from = 0, to = 0;
+        if (std::sscanf(line.c_str(), "%llx-%llx", &from, &to) == 2 && to - from >= kBigFile && line.find(" /") != std::string::npos) {
+            ::madvise(reinterpret_cast<void *>(from), to - from, MADV_PAGEOUT);
+        }
     }
-    ::fdatasync(fd);
-    ::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
-    ::close(fd);
+    return count;
 }
 
-void JanitorStart(const std::string &image, const std::string &root) {
+// The open files, by what is open now: the archive has a temporary name until it is done, and the spill file none at all.
+void ReleaseFiles() {
+    std::error_code error;
+    for (const auto &entry : std::filesystem::directory_iterator("/proc/self/fd", error)) {
+        struct stat about {};
+
+        if (::stat(entry.path().c_str(), &about) != 0 || !S_ISREG(about.st_mode) || static_cast<std::uint64_t>(about.st_size) < kBigFile) {
+            continue;
+        }
+        const int fd = ::open(entry.path().c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            continue;
+        }
+        ::fdatasync(fd); // only written pages can go
+        ::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+        ::close(fd);
+    }
+}
+
+void JanitorStart() {
     if (g_janitor.joinable()) {
         g_janitor_stop = true;
         g_janitor.join();
     }
     g_janitor_stop = false;
-    g_janitor = std::thread([image, archive = std::filesystem::path(root).parent_path() / "data.zip"] {
+    g_janitor = std::thread([] {
         for (int tick = 0; !g_janitor_stop; tick++) {
-            DropCache(image);
-            DropCache(archive);
-            if (tick % 20 == 0) {
-                // Mappings in use: Linux allows a process 65530 (vm.max_map_count).
-                std::ifstream maps("/proc/self/maps");
-                int           count = 0;
-                for (std::string line; std::getline(maps, line);) {
-                    count++;
-                }
-                __android_log_print(ANDROID_LOG_INFO, "ChronicleTwo", "setup: %d mappings", count);
+            const int mappings = ReleaseMappings();
+            if (tick % 5 == 0) {
+                ReleaseFiles();
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            if (tick % 100 == 0) {
+                __android_log_print(ANDROID_LOG_INFO, "ChronicleTwo", "setup: %d mappings", mappings); // Linux allows a process 65530 (vm.max_map_count)
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     });
 }
@@ -162,7 +218,7 @@ extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleT
     // One worker: two grew to ~4 GB within seconds and the low-memory killer ended the import (docs/ANDROID_THOR.md).
     // The source is read a piece at a time and waiting bytes spill to a file (patches/kazarov-android-extract.patch).
     const unsigned jobs = requested_jobs > 0 ? static_cast<unsigned>(requested_jobs) : 1u;
-    JanitorStart(Utf8(env, image), Utf8(env, root));
+    JanitorStart();
     g_worker = std::async(std::launch::async, [image = Utf8(env, image), root = Utf8(env, root), jobs] {
         __android_log_print(ANDROID_LOG_INFO, "ChronicleTwo", "setup: extracting %s into %s with %u jobs",
                             image.c_str(), root.c_str(), jobs);
@@ -177,7 +233,7 @@ extern "C" JNIEXPORT void JNICALL Java_org_themoonpeople_chronicletwo_ChronicleT
     });
 }
 
-// "running\t<fraction>\t<stage>", "done", or "failed\t<message>".
+// "running\t<fraction>\t<stage>\t<files made>\t<the newest's name>", "done", or "failed\t<message>".
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeExtractPoll(JNIEnv *env, jclass) {
     std::scoped_lock lock(g_lock);
@@ -185,7 +241,8 @@ Java_org_themoonpeople_chronicletwo_ChronicleTwoSetupActivity_nativeExtractPoll(
     if (g_worker.valid()) {
         if (g_worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             const auto status = kazarov::extract_status();
-            answer = std::format("running\t{}\t{}", std::clamp(status.fraction, 0.0f, 1.0f), std::string(status.stage));
+            answer = std::format("running\t{}\t{}\t{}", std::clamp(status.fraction, 0.0f, 1.0f), std::string(status.stage),
+                                 std::string(kazarov::extract_newest()));
             return env->NewStringUTF(answer.c_str());
         }
         g_failure = g_worker.get();
