@@ -61,6 +61,8 @@ public final class DemoPreview {
             }
             none.attack = room.stage == DemoRoom.Stage.TITLE && room.stageTime > 3;
             room.tick(room.stage == DemoRoom.Stage.PLAY ? bot.think(room) : none);
+            lines.setupSeconds = 190 + tick / 60f;
+            lines.setup = 0.43f + tick * 0.00003f;
             lines.build(room, 16f / 9, tick / 60f); // every tick: the blade's trail needs it
             if (tick < Float.parseFloat(args[next]) * 60) continue;
             ImageIO.write(draw(lines, 1920, 1080), "png", new File(out, "demo-" + args[next] + ".png"));

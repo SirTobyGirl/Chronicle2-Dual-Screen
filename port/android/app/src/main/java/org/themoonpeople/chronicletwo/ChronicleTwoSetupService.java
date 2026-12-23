@@ -36,6 +36,7 @@ public final class ChronicleTwoSetupService extends Service {
     static final int LOG = 64;
     private static final String[] LOG_LINES = new String[LOG];
     static volatile int logged;
+    static volatile long began;
 
     static synchronized String line(int number) {
         return LOG_LINES[number % LOG];
@@ -61,9 +62,24 @@ public final class ChronicleTwoSetupService extends Service {
     private String notedStep = "";
     private long noted;
 
-    /** How far it is as one number: the copy is about a tenth of the time. */
+    // The extractor counts its work, not its time: half of the time it is under a third, and then it jumps by a sixth. These pairs are what
+    // it said and how much of the time had gone, on a Thor (docs/INSTALL_DEMO.md, 2026-12-23), so that the number keeps an even pace.
+    private static final float[] SAID = {0, 0.030f, 0.050f, 0.107f, 0.130f, 0.164f, 0.181f, 0.209f, 0.265f, 0.334f, 0.409f, 0.451f, 0.638f, 0.714f, 0.826f, 0.860f, 0.871f, 0.905f, 0.944f, 1};
+    private static final float[] GONE = {0, 0.014f, 0.035f, 0.094f, 0.192f, 0.290f, 0.364f, 0.442f, 0.481f, 0.540f, 0.601f, 0.640f, 0.659f, 0.679f, 0.836f, 0.855f, 0.894f, 0.973f, 0.990f, 1};
+    private static final float COPY = 0.08f; // the copy's part of the whole
+
+    private static volatile boolean converting;
+
+    static float time(float said) {
+        for (int i = 1; i < SAID.length; i++) {
+            if (said <= SAID[i]) return GONE[i - 1] + (GONE[i] - GONE[i - 1]) * (said - SAID[i - 1]) / (SAID[i] - SAID[i - 1]);
+        }
+        return 1;
+    }
+
+    /** How far it is as one number. */
     static float whole() {
-        return text.startsWith("Converting") ? 0.1f + 0.9f * fraction : 0.1f * fraction;
+        return converting ? COPY + (1 - COPY) * time(fraction) : COPY * fraction;
     }
 
     static Intent picked(Context context, Uri image) {
@@ -78,10 +94,12 @@ public final class ChronicleTwoSetupService extends Service {
     static void begin(Context context, Intent service) {
         state = State.RUNNING;
         logged = 0;
+        began = android.os.SystemClock.elapsedRealtime();
         log("> CHRONICLETWO FIRST SETUP");
         log("> YOUR DISC STAYS ON THIS THOR");
         text = "Starting";
         fraction = 0;
+        converting = false;
         seen(context);
         context.startForegroundService(service);
     }
@@ -132,7 +150,7 @@ public final class ChronicleTwoSetupService extends Service {
                 .setSmallIcon(running ? android.R.drawable.stat_sys_download : android.R.drawable.stat_sys_download_done)
                 .setContentTitle(title).setContentText(line).setContentIntent(open)
                 .setOnlyAlertOnce(true).setOngoing(running).setAutoCancel(!running);
-        if (running) builder.setProgress(1000, Math.round(fraction * 1000), false);
+        if (running) builder.setProgress(1000, Math.round(whole() * 1000), false);
         return builder.build();
     }
 
@@ -206,6 +224,8 @@ public final class ChronicleTwoSetupService extends Service {
             scratch.mkdirs();
             android.system.Os.setenv("TMPDIR", scratch.getAbsolutePath(), true);
 
+            fraction = 0;
+            converting = true;
             long start = System.currentTimeMillis();
             String lastStage = "";
             String newest = "";
@@ -227,7 +247,7 @@ public final class ChronicleTwoSetupService extends Service {
                         log(answer[3] + "  " + newest);
                     }
                     long seconds = (System.currentTimeMillis() - start) / 1000;
-                    show("Converting: " + stage + "  (" + Math.round(fraction * 100) + "%, "
+                    show("Converting: " + stage + String.format(java.util.Locale.ROOT, "  (%.2f%%, ", 100 * (COPY + (1 - COPY) * time(fraction)))
                             + seconds / 60 + " min " + seconds % 60 + " s)", fraction);
                     continue;
                 }

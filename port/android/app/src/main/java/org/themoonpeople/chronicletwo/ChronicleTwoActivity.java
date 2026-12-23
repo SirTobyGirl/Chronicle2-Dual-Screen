@@ -78,6 +78,11 @@ public final class ChronicleTwoActivity extends SDLActivity {
         saveSync.syncAsync();
     }
 
+    /** Extras > Replay Install Demo (platform/install_demo.cpp), from the game thread. */
+    public void installDemo() {
+        runOnUiThread(() -> startActivity(new android.content.Intent(this, org.themoonpeople.chronicletwo.demo.ChronicleTwoDemoActivity.class)));
+    }
+
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
         if (saveSync == null || !saveSync.onResult(request, result, data)) super.onActivityResult(request, result, data);

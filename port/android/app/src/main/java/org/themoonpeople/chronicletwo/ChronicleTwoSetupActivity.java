@@ -387,7 +387,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
                 progress.setVisibility(View.VISIBLE);
                 status.setTextColor(0xffaaaaaa);
                 status.setText(ChronicleTwoSetupService.text);
-                progress.setProgress(Math.round(ChronicleTwoSetupService.fraction * 1000));
+                progress.setProgress(Math.round(ChronicleTwoSetupService.whole() * 1000));
                 ticks.postDelayed(tick, 500);
                 break;
             case FAILED:

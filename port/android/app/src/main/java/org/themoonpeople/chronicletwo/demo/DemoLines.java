@@ -37,6 +37,7 @@ public final class DemoLines {
     public void build(DemoRoom room, float aspect, float now) {
         this.aspect = aspect;
         lines = 0;
+        setupShown = setupShown < 0 || setupDone ? setup : Math.max(setupShown, setupShown + (setup - setupShown) * 0.015f);
         view(room);
         roomLines(room);
         screen(room, now);
@@ -635,6 +636,11 @@ public final class DemoLines {
             text("MONICA HAS FALLEN", 0, 0.30f, 0.11f, 0.5f);
             ink(1, 0.85f, 0.4f, shown);
             text(m.record ? "NEW BEST: " + number(m.score) : "SCORE " + number(m.score), 0, 0.14f, 0.07f, 0.5f);
+            if (setup >= 0 && !setupDone) {
+                ink(0.45f, 1, 0.8f, shown);
+                text("YOUR INSTALL IS STILL RUNNING", 0, -0.52f, 0.045f, 0.5f);
+                text(percent() + "   " + clock(), 0, -0.63f, 0.065f, 0.5f);
+            }
             if (m.deadTime > 1.2f && (int) (now * 2.5f) % 2 == 0) {
                 ink(0.9f, 0.95f, 1, 1);
                 text("PRESS A TO TRY AGAIN", 0, -0.02f, 0.055f, 0.5f);
@@ -654,14 +660,29 @@ public final class DemoLines {
         }
     }
 
+    private float setupShown = -1; // follows the setup softly: it tells in jumps, and a number that stands looks like a setup that stopped
+    public float setupSeconds;
+    private int clockSaid = -1;
+    private String clockText = "";
+
+    /** Minutes and seconds since it began. */
+    private String clock() {
+        int n = (int) setupSeconds;
+        if (n != clockSaid) {
+            clockSaid = n;
+            clockText = (n / 60 < 10 ? "0" : "") + n / 60 + ":" + (n % 60 < 10 ? "0" : "") + n % 60;
+        }
+        return clockText;
+    }
+
     private int percentSaid = -1;
     private String percentText = "";
 
     private String percent() {
-        int n = Math.round(setup * 100);
+        int n = (int) (setupShown * 10000);
         if (n != percentSaid) {
             percentSaid = n;
-            percentText = n + "%";
+            percentText = n >= 10000 ? "100%" : n / 100 + (n % 100 < 10 ? ".0" : ".") + n % 100 + "%";
         }
         return percentText;
     }
@@ -705,7 +726,7 @@ public final class DemoLines {
         panel(right, low, left, low);
         panel(left, low, left, top);
         int blocks = 48;
-        float full = Math.min(1, setup) * blocks, each = (right - left - 2) / blocks;
+        float full = Math.min(1, setupShown) * blocks, each = (right - left - 2) / blocks;
         for (int i = 0; i < blocks; i++) {
             float bright = Math.min(1, full - i);
             if (bright <= 0) break;
@@ -714,6 +735,8 @@ public final class DemoLines {
             float x = left + 1 + i * each;
             for (int k = 0; k < 3; k++) panel(x + each * (0.2f + 0.3f * k), low + 1, x + each * (0.2f + 0.3f * k), top - 1);
         }
+        ink(0.55f, 1, 0.9f, 0.7f);
+        if (!setupDone) wallText(clock(), 10, h - 14, 7, 0.5f, 99);
         if (typing != logged) {
             typing = logged;
             typed = 0;
@@ -754,7 +777,7 @@ public final class DemoLines {
         ink(1, 0.85f, 0.4f, shown);
         text("THE WAITING ROOM", 0.34f, -0.58f, 0.115f, 0.5f);
         ink(0.8f, 0.9f, 1, shown * 0.8f);
-        text("KEEP THEM OFF MONICA WHILE YOUR GAME IS MADE", 0.34f, -0.67f, 0.034f, 0.5f);
+        text(setup < 0 ? "HOW LONG CAN MONICA HOLD OUT?" : "KEEP THEM OFF MONICA WHILE YOUR GAME IS MADE", 0.34f, -0.67f, 0.034f, 0.5f);
         if ((int) (now * 2) % 3 != 2) {
             ink(1, 1, 1, shown);
             text("PRESS A TO START", 0.34f, -0.83f, 0.07f, 0.5f);
@@ -807,7 +830,7 @@ public final class DemoLines {
             "W0610102323303046", "X00460640", "Y062346232320", "Z064646000040", "000060646464040000046", "1152626201030",
             "206464643430303000040", "30646464040001343", "4060303434640", "546060603034343404000", "646060600004040434303", "706464610",
             "800060646464040000343", "943030306064646404000", ":21222425", ".2021", "-1333", "+13332224", "/0046", "x00440440",
-            "!20212326", "%004606054140", "'2426", "_0040", ">05333301", ",2110", "=12323444", "#103630460242044", "(361414121230", ")163434323210"
+            "!20212326", "?05060646464343232322", "%004606054140", "'2426", "_0040", ">05333301", ",2110", "=12323444", "#103630460242044", "(361414121230", ")163434323210"
         };
         for (String each : all) STROKES[each.charAt(0)] = each.substring(1);
     }

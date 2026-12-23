@@ -16,6 +16,11 @@ public final class ChronicleTwoSetupStatus {
         return ChronicleTwoSetupService.line(number);
     }
 
+    /** Since it began. */
+    public static float seconds() {
+        return (android.os.SystemClock.elapsedRealtime() - ChronicleTwoSetupService.began) / 1000f;
+    }
+
     public static boolean failed() {
         return ChronicleTwoSetupService.state == ChronicleTwoSetupService.State.FAILED;
     }
@@ -27,7 +32,7 @@ public final class ChronicleTwoSetupStatus {
         float part = ChronicleTwoSetupService.whole();
         ChronicleTwoSetupService.State state = ChronicleTwoSetupService.state;
         if (state == ChronicleTwoSetupService.State.RUNNING) {
-            reader.status(part, "SETTING UP: " + Math.round(part * 100) + "%", false);
+            reader.status(part, String.format(java.util.Locale.ROOT, "SETTING UP: %.2f%%", part * 100), false);
         } else if (state == ChronicleTwoSetupService.State.DONE) {
             reader.status(1, "YOUR GAME IS READY! START TO PLAY IT", true);
         } else if (state == ChronicleTwoSetupService.State.FAILED) {

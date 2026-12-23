@@ -35,9 +35,14 @@ way of fighting. Agreed with the project's owner on 2026-12-23. The setup fix is
   be a screen on the north wall, and comes to Monica and the start screen; A skips. The log names the files as the converter makes them
   (`extract_newest`, `patches/kazarov-android-extract.patch`). In the fight the wall goes on showing it, and says when the game is ready; START goes there.
 - A whole setup with the demo played by scripted presses, memory as on an 8 GB Thor (2026-12-23): 522 s against 517 without, one other app ended, the same data.
+- **It must not look as if the setup had stopped** (the owner, 2026-12-23): two decimals that glide, a clock on the wall, and "your install is still running"
+  when Monica falls. The extractor's own number counts work, not time (28% after four of nine minutes, then 17% in ten seconds), so
+  `ChronicleTwoSetupService.time` turns it into the share of time gone, by pairs measured on one Thor over one import.
+- **Title menu > Extras > Replay Install Demo** (`platform/install_demo.cpp`, `object/menu/title.cpp`): Extras is open for it; retail's rows stay locked until
+  earned. Without a setup the wall shows the best score.
 - Not yet: played by a person. Standing still and pressing A reached 5900 points, which may be too kind.
 
 ## Order
 1. The room alone, offline: Monica, one enemy, the score. Fun as bare lines, or it stops here.
-2. The Extras entry.
+2. The Extras entry. Built.
 3. Ghosts and the high score table. 4. Players live, and joining a friend. 5. Detail that grows.

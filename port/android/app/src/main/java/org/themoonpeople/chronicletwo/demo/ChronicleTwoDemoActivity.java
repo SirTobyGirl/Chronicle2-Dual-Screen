@@ -25,7 +25,8 @@ public final class ChronicleTwoDemoActivity extends Activity {
         game = new DemoView(this);
         setContentView(game);
         // Before the first picture, so that it is the right one.
-        ChronicleTwoSetupStatus.read((part, text, done) -> game.setup(part, text, done, ChronicleTwoSetupStatus.logged(), ChronicleTwoSetupStatus::line));
+        ChronicleTwoSetupStatus.read((part, text, done) -> game.setup(part, text, done, ChronicleTwoSetupStatus.logged(), ChronicleTwoSetupStatus.seconds(),
+                    ChronicleTwoSetupStatus::line));
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         fullscreen();
     }
@@ -43,7 +44,8 @@ public final class ChronicleTwoDemoActivity extends Activity {
                 finish();
                 return;
             }
-            ChronicleTwoSetupStatus.read((part, text, done) -> game.setup(part, text, done, ChronicleTwoSetupStatus.logged(), ChronicleTwoSetupStatus::line));
+            ChronicleTwoSetupStatus.read((part, text, done) -> game.setup(part, text, done, ChronicleTwoSetupStatus.logged(), ChronicleTwoSetupStatus.seconds(),
+                    ChronicleTwoSetupStatus::line));
             if (lower != null) lower.refresh();
             ticks.postDelayed(this, 100);
         }
