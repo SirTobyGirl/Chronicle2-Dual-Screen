@@ -518,7 +518,7 @@ read. The row is missing where there is no file window, as in headless runs.
 The PS2 layout differs from the host's only in the 30 `USER_PICTURE_INFO` records of the
 inventory, 0x18 bytes there and 0x20 here because of their pointer. The check digits are
 verified over the PS2 layout first. Town layouts are read from the town records, as for
-the legacy saves. The photos' pictures are not part of a save file and stay behind.
+the legacy saves. Photos come with their pictures, which are in the save too.
 
 US saves (`BASCUS-97213...`) are taken as well, with their play time counted in 60ths;
 that they share the PAL layout is assumed and has not been checked with a real one.

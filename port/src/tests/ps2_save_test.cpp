@@ -49,13 +49,13 @@ void Sign(Bytes &save) {
 }
 
 // The port's image as the PS2 writes it: the photos' pointers have 4 bytes, and hold an address of the console's.
-Bytes OnPs2(const SAVEDATA_FORMAT &image) {
+Bytes OnPs2(const SAVEDATA_FORMAT &image, std::uint32_t pointer = 0x01234560) {
     Bytes       save(kPs2SaveBytes);
     const auto *from = reinterpret_cast<const std::byte *>(&image);
     std::memcpy(save.data(), from, kPhotosAt);
     for (std::size_t i = 0; i < 30; ++i) {
         std::memcpy(save.data() + kPhotosAt + (i * 0x18), from + kPhotosAt + (i * sizeof(USER_PICTURE_INFO)), 0x14);
-        Put(save, kPhotosAt + (i * 0x18) + 0x14, std::uint32_t{0x01234560});
+        Put(save, kPhotosAt + (i * 0x18) + 0x14, pointer);
     }
     const std::size_t rest = kPhotosAt + (std::size_t{30} * 0x18);
     std::memcpy(save.data() + rest, from + kPhotosAt + (30 * sizeof(USER_PICTURE_INFO)), kPs2SaveBytes - rest);
@@ -310,7 +310,11 @@ TEST_F(Ps2SaveTest, FilesOfOtherPrograms) {
         for (std::size_t i = 0; i < wanted->towns.size(); ++i) {
             Record(wanted->towns[i], copy->save_data.edit_data[i]);
         }
-        const Bytes save = OnPs2(*copy);
+        if (std::string_view(out).contains("BASCUS")) { // the US game counts in sixtieths of a second
+            copy->save_data.play_time = copy->save_data.play_time * 6 / 5;
+            copy->save_data.GetUserDataManager()->last_refresh_time = copy->save_data.GetUserDataManager()->last_refresh_time * 6 / 5;
+        }
+        const Bytes save = OnPs2(*copy, 0);
         std::ofstream(out, std::ios::binary).write(reinterpret_cast<const char *>(save.data()), static_cast<std::streamsize>(save.size()));
     }
     if (in != nullptr) {
