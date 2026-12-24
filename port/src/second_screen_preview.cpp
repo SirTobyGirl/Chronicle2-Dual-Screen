@@ -2,7 +2,7 @@
 //   DC2_SECOND_SCREEN=1280x960[:0.75]   its size, and how much of the top screen's width it spans
 //   DC2_SECOND_TOUCH="600:410,1005 660:500,300"   taps, as frame:x,y in its pixels
 //   DC2_SECOND_SHOT=path.png            the last frame's lower screen (with --frames)
-//   DC2_SECOND_RECORD=path[:first]      every frame from the first on: the top picture, then the lower, as raw RGBA
+//   DC2_SECOND_RECORD=path[:first]      every frame from the first on, raw RGBA: the lower to the right of the top
 #include "second_screen_preview.hpp"
 
 #include <algorithm>
@@ -158,8 +158,14 @@ void Tick(int frame, bool last) {
     lower.height = static_cast<uint32_t>(s.height);
     Compose(main, top_rows, lower);
     if (record) {
-        std::fwrite(main.rgba.data(), 1, static_cast<size_t>(main.width) * top_rows * 4, s.record);
-        std::fwrite(lower.rgba.data(), 1, lower.rgba.size(), s.record);
+        const std::vector<uint8_t> black(static_cast<size_t>(std::max(main.width, lower.width)) * 4, 0);
+        for (uint32_t y = 0; y < std::max(top_rows, lower.height); y++) {
+            const auto row = [&](const Picture &from, uint32_t rows) {
+                std::fwrite(y < rows ? &from.rgba[static_cast<size_t>(y) * from.width * 4] : black.data(), 4, from.width, s.record);
+            };
+            row(main, top_rows);
+            row(lower, lower.height);
+        }
         std::fflush(s.record);
     }
     if (shot && !gfx::WritePng(PathsFromUtf8(s.shot), lower.rgba.data(), lower.width, lower.height)) {

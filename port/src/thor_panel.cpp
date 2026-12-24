@@ -1654,6 +1654,8 @@ namespace {
 bool BarWanted() { return GetNowLoopNo() == LOOP_DUNGEON || GetNowLoopNo() == LOOP_EDIT; }
 
 // One item in a bar button: its picture, count and the start of its name.
+std::vector<std::string> Wrap(const std::string &text, size_t columns);
+
 void DrawSlotButton(const Box &box, const Snapshot::ActiveSlot &slot, Place place, const Snapshot &now, bool dim) {
     char       line[64];
     const bool held = g_hit == Hit::Place && g_src.active == place.active && g_src.index == place.index;
@@ -1668,8 +1670,13 @@ void DrawSlotButton(const Box &box, const Snapshot::ActiveSlot &slot, Place plac
         const bool has_icon = Icon(slot.item_no, box.x + 8, box.y + 8, 64, slot.spectrum_of);
         std::snprintf(line, sizeof line, "X%d", slot.count);
         Text(line, box.x + (has_icon ? 80.0f : 12.0f), box.y + 28, 3);
-        std::snprintf(line, sizeof line, "%.11s", slot.name.c_str());
-        Text(line, box.x + 8, box.y + 88, 2);
+        // Nine letters fit across the button.
+        const std::vector<std::string> name = Wrap(slot.name, 9);
+        float                          y = name.size() > 1 ? box.y + 70 : box.y + 84;
+        for (size_t i = 0; i < std::min<size_t>(name.size(), 2); i++, y += 26) {
+            std::snprintf(line, sizeof line, "%.9s", name[i].c_str());
+            Text(line, box.x + 5, y, 2);
+        }
     }
     if (dim) {
         Rect(box, 0, 0, 0, 110); // the character is busy (attacking...) or not in play: taps wait
@@ -3106,8 +3113,6 @@ void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, bool 
         Rect(box, 0, 0, 0, 110); // it does nothing towards the chosen build-up
     }
 }
-
-std::vector<std::string> Wrap(const std::string &text, size_t columns);
 
 void DrawSpectrumCard(const SpectrumCard &card, const Box &box) {
     Rect(box, kPlate.r, kPlate.g, kPlate.b, 170);

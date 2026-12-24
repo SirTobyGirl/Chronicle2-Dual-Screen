@@ -241,7 +241,7 @@ void Talk(uint8_t kind, const std::vector<uint8_t> &message, Floor about) {
     g_state.since = g_state.beat = Now();
 }
 
-// A file "fallen-chests-test" in the run directory: a line "ITEM RARE" for each chest, in place of the hub's and before the player's feet.
+// A file "fallen-chests-test" in the run directory: a line "ITEM RARE" for each chest ("name WHO" before them says whose), in place of the hub's and before the player's feet.
 // "fall" on the first line has the player fall four seconds later.
 bool Pretend() {
     std::ifstream in(File("fallen-chests-test"));
@@ -253,10 +253,14 @@ bool Pretend() {
         any = true;
         g_state.fall = std::exchange(g_state.fell, true) ? 0 : 120;
     }
+    std::string owner = "BRAVE TESTER";
+    if ((in >> std::ws).peek() == 'n') {
+        in >> owner >> owner;
+    }
     for (uint32_t id = 1; in >> item >> rare; id++) {
         any = true;
         if (const int inside = Contents(id, item, rare); inside != 0 && g_state.chests.size() < kMost) { // more in one place overrun the game's own collision list
-            g_state.chests.push_back({.id = id, .item = inside, .name = "BRAVE TESTER", .near = true});
+            g_state.chests.push_back({.id = id, .item = inside, .name = owner, .near = true});
         }
     }
     return any;
