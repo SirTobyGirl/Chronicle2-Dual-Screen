@@ -596,9 +596,11 @@ Ps2Import SaveSlotImportPs2(std::span<const std::byte> file) {
             continue;
         }
         if (save.name.starts_with("BASCUS")) { // the US game counts its time in sixtieths of a second, this one in fiftieths
-            CSaveData &data = document->image.save_data;
-            data.play_time = data.play_time * 5 / 6;
-            data.GetUserDataManager()->last_refresh_time = data.GetUserDataManager()->last_refresh_time * 5 / 6;
+            CSaveData        &data = document->image.save_data;
+            CUserDataManager &user = *data.GetUserDataManager();
+            for (s64 *clock : {&data.play_time, &user.last_refresh_time, &user.aquarium.last_time}) {
+                *clock = *clock * 5 / 6;
+            }
         }
         const SaveSlotList list = SaveSlotScan(false);
         const auto         converted = Identity(ConvertedInfo(document->image));

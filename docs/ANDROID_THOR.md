@@ -1117,5 +1117,6 @@ the window is SDL's (`file_pick.cpp`), called on the main stack because the game
   `.ps2`, `.psu` and `.max`, comes back the same in every value, towns included.
 - **On the Thor (test app, US disc):** a PAL save out of a `.ps2` card, imported, loaded and played to the dungeon map; the same
   save again ("already in your list"); a file without a save; and leaving the window, which changes nothing.
-- **Not checked:** a save that a PS2 or an emulator wrote itself, and any US save.
+- **With the real games:** six saves of the port, made into PS2 ones, loaded in AetherSX2 on the Thor in both the PAL and the US disc
+  (v1.00). The user walked on and saved there. Both new saves come in with only the place, clocks, health and floor counts changed.
 - Bringing in old images used to lose a town's culture points until the town was next analysed. Fixed here for the port's own legacy saves too.

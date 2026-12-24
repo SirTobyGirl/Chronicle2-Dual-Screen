@@ -520,8 +520,9 @@ inventory, 0x18 bytes there and 0x20 here because of their pointer. The check di
 verified over the PS2 layout first. Town layouts are read from the town records, as for
 the legacy saves. Photos come with their pictures, which are in the save too.
 
-US saves (`BASCUS-97213...`) are taken as well, with their play time counted in 60ths;
-that they share the PAL layout is assumed and has not been checked with a real one.
+US saves (`BASCUS-97213...`) have the same layout and are taken as well. The US game
+counts its clock in 60ths of a second, so the play time, the last parameter refresh and
+the aquarium's last refresh are turned into 50ths. It writes 0 as the save counter.
 
 ### Retail data fixes
 

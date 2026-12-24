@@ -187,6 +187,7 @@ protected:
         CUserDataManager &user = *image->save_data.GetUserDataManager();
         user.money = 4321;
         user.last_refresh_time = 6000;
+        user.aquarium.last_time = 4800;
         user.invent_data.shutter_num = 12;
         for (short i = 0; i < 30; ++i) {
             user.invent_data.photo[i].used = 1;
@@ -261,6 +262,7 @@ TEST_F(Ps2SaveTest, TheUsGamesClockIsConverted) {
     ASSERT_EQ(SaveSlotRead(SaveSlotPath(0), *document), SaveSlotState::Ready);
     EXPECT_EQ(document->image.save_data.play_time, 50000);
     EXPECT_EQ(document->image.save_data.GetUserDataManager()->last_refresh_time, 5000);
+    EXPECT_EQ(document->image.save_data.GetUserDataManager()->aquarium.last_time, 4000);
 }
 
 TEST_F(Ps2SaveTest, DamagedSavesAreRefused) {
@@ -313,6 +315,7 @@ TEST_F(Ps2SaveTest, FilesOfOtherPrograms) {
         if (std::string_view(out).contains("BASCUS")) { // the US game counts in sixtieths of a second
             copy->save_data.play_time = copy->save_data.play_time * 6 / 5;
             copy->save_data.GetUserDataManager()->last_refresh_time = copy->save_data.GetUserDataManager()->last_refresh_time * 6 / 5;
+            copy->save_data.GetUserDataManager()->aquarium.last_time = copy->save_data.GetUserDataManager()->aquarium.last_time * 6 / 5;
         }
         const Bytes save = OnPs2(*copy, 0);
         std::ofstream(out, std::ios::binary).write(reinterpret_cast<const char *>(save.data()), static_cast<std::streamsize>(save.size()));
