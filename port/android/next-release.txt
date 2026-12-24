@@ -7,3 +7,4 @@ Cloud saves are now on the save screen: pick "Cloud save", choose a folder, and 
 The lower map no longer shows black squares where lamps light the floor.
 Tap the group you are in to see who is online, and where in the world they are.
 Call SirTobyGirl in a dungeon and Flotsam himself comes, throwing dynamite.
+Bring in a save from a PS2 or an emulator: choose "PlayStation 2 save" at the end of the Continue screen and pick a .ps2, .psu or .max file.

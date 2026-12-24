@@ -1106,3 +1106,16 @@ name, read by `mgSetFrameAttr`), and the lower map draws only solid faces. The b
 third of its faces show black in their picture; water, waves and waterfalls are marked `app` too but have no black, so they stay.
 Sheets that darken what is behind (`ann`) are left out. The mark passes to the frames below. Compared on the PC, old and new, on 128 maps:
 39 look different, and the 15 that changed most were looked at: the black squares are gone and floors and furniture stay.
+
+## Saves from a PlayStation 2 or an emulator (2026-12-24)
+
+Asked for in issue #1. A row "PlayStation 2 save" at the end of the load screen opens Android's file window and adds the saves in the
+chosen file to the list; formats and layout are in `docs/PC.md`, "PlayStation 2 saves". Nothing in it is particular to Android:
+the window is SDL's (`file_pick.cpp`), called on the main stack because the game's threads are fibers that Java cannot run on.
+
+- **Checked on the PC:** 8 new tests. A copy of a real save of the port, turned into a PS2 one and packed by another program as
+  `.ps2`, `.psu` and `.max`, comes back the same in every value, towns included.
+- **On the Thor (test app, US disc):** a PAL save out of a `.ps2` card, imported, loaded and played to the dungeon map; the same
+  save again ("already in your list"); a file without a save; and leaving the window, which changes nothing.
+- **Not checked:** a save that a PS2 or an emulator wrote itself, and any US save.
+- Bringing in old images used to lose a town's culture points until the town was next analysed. Fixed here for the port's own legacy saves too.

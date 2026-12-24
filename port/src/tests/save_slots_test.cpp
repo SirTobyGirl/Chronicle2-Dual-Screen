@@ -33,6 +33,7 @@
 #include "menuop.hpp"
 #include "platform/clock.hpp"
 #include "platform/config.hpp"
+#include "platform/file_pick.hpp"
 #include "platform/files.hpp"
 #include "platform/game_loop_state.hpp"
 #include "platform/paths.hpp"
@@ -1962,4 +1963,73 @@ TEST_F(SaveSlotTest, TheAutosaveFollowsTheSaveBeingPlayed) {
     EXPECT_FALSE(SaveSlotCloudGame());
     EXPECT_TRUE(SaveSlotWriteAutosave(LOOP_EDIT));
     EXPECT_TRUE(fs::exists(local));
+}
+
+namespace {
+struct PickedFile {
+    file_pick::State       state = file_pick::State::Idle;
+    int                    picks = 0;
+    std::vector<std::byte> bytes;
+
+    PickedFile() {
+        file_pick::SetBackend({.state = [this] { return state; }, .pick = [this](std::size_t) { ++picks; }, .take = [this] {
+                                   state = file_pick::State::Idle;
+                                   return std::move(bytes); }});
+    }
+
+    ~PickedFile() { file_pick::SetBackend({}); }
+};
+} // namespace
+
+TEST_F(SaveSlotTest, APs2SaveIsChosenAndThenSelected) {
+    PickedFile file;
+    Write(SaveSlotPath(0));
+    manager.GetAllSaveFileInfo();
+    ASSERT_EQ(SaveSlots.saves.size(), 2);
+    EXPECT_TRUE(SaveSlots.saves[1].ps2_action);
+    EXPECT_EQ(manager.GetUpdateFile(), 0);
+    EXPECT_EQ(manager.CheckDataFileNum(), 1);
+    MenuRig rig;
+    rig.menu.mode = SAVE_MENU_MODE_LOAD;
+    rig.menu.select = 1;
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    EXPECT_EQ(file.picks, 1);
+    file.state = file_pick::State::Picking;
+    AwaitCloud(rig);
+    EXPECT_NE(rig.menu.phase, SAVE_LIST_PHASE_SELECT);
+    // All zero but for its header: no check digits, no photos, so nothing that lies elsewhere.
+    file.bytes.resize(0x659C0);
+    image->unique_counter = 5;
+    std::memcpy(file.bytes.data(), image.get(), 0x80);
+    file.state = file_pick::State::Chosen;
+    rig.menu.KeyStep();
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
+    ASSERT_EQ(SaveSlots.saves.size(), 3);
+    EXPECT_EQ(SaveSlots.saves[1].number, 1);
+    EXPECT_EQ(rig.menu.select, 1);
+}
+
+TEST_F(SaveSlotTest, LeavingThePs2PickerOrABadFileChangesNothing) {
+    PickedFile file;
+    manager.GetAllSaveFileInfo();
+    MenuRig rig;
+    rig.menu.mode = SAVE_MENU_MODE_LOAD;
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    AwaitCloud(rig);
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_SELECT);
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    file.bytes.resize(100);
+    file.state = file_pick::State::Chosen;
+    AwaitCloud(rig);
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
+    EXPECT_EQ(SaveSlots.saves.size(), 1);
+}
+
+TEST_F(SaveSlotTest, SavingOffersNoPs2Row) {
+    const PickedFile file;
+    SaveSlotRefresh(manager, false);
+    EXPECT_TRUE(SaveSlots.saves.empty());
 }

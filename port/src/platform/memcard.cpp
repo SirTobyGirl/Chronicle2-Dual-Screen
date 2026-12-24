@@ -30,6 +30,7 @@
 #include "menucommon.hpp"
 #include "menusys.hpp"
 #include "mg_memory.hpp"
+#include "platform/file_pick.hpp"
 #include "platform/files.hpp"
 #include "platform/paths.hpp"
 #include "platform/save_sync.hpp"
@@ -2338,6 +2339,12 @@ int SaveSlotRefresh(CMemoryCardManager &manager, bool include_autosave) {
         action.cloud_action = true;
         SaveSlots.saves.insert(SaveSlots.saves.begin(), action);
     }
+    if (include_autosave && file_pick::GetState() != file_pick::State::Unavailable) {
+        SaveSlot action;
+        action.number = -1;
+        action.ps2_action = true;
+        SaveSlots.saves.push_back(action); // below the saves: it is wanted once
+    }
     manager.InitError();
     std::memset(manager.file_info, 0, sizeof(manager.file_info));
     // A compatibility view for non-menu retail callers; save selection, title unlocks and newest-save
@@ -2408,7 +2415,7 @@ int CMemoryCardManager::SaveToMc(int row) {
     }
     const bool listed = std::cmp_less(row, SaveSlots.saves.size());
     const bool cloud = listed && SaveSlots.saves[row].cloud;
-    if ((!SaveSlotNew && (SaveSlots.saves[row].autosave || SaveSlots.saves[row].cloud_action || ReplacedSinceListed(SaveSlots.saves[row]))) ||
+    if ((!SaveSlotNew && (SaveSlots.saves[row].autosave || SaveSlots.saves[row].Action() || ReplacedSinceListed(SaveSlots.saves[row]))) ||
         !CreateSaveDirectory(cloud)) {
         error.code = MC_ERROR_FILE;
         return MC_STEP_DONE;

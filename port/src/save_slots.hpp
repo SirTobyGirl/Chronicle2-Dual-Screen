@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -22,11 +23,16 @@ enum class SaveSlotState {
 };
 
 struct SaveSlot {
-    int                   number = 0; // Retail file number, from zero; independent of the row in the list.
-    bool                  second_card = false;
-    bool                  autosave = false;
-    bool                  cloud = false;        // Kept in step with the chosen folder (platform/save_sync.hpp).
-    bool                  cloud_action = false; // The save screen's "Cloud save" row, which is no save.
+    int  number = 0; // Retail file number, from zero; independent of the row in the list.
+    bool second_card = false;
+    bool autosave = false;
+    bool cloud = false;        // Kept in step with the chosen folder (platform/save_sync.hpp).
+    bool cloud_action = false; // The save screen's "Cloud save" row, which is no save.
+    bool ps2_action = false;   // The load screen's "PlayStation 2 save" row, no save either.
+
+    // A row that does something in place of holding a save.
+    bool Action() const { return cloud_action || ps2_action; }
+
     std::filesystem::path path;
     SaveSlotState         state = SaveSlotState::Unreadable;
     SAVEDATA_INFO         info = {};
@@ -77,6 +83,25 @@ const char *SaveSlotStatus(SaveSlotState state);
  * Reads a whole save: a JSON file, or a legacy image converted in memory.
  */
 SaveSlotState SaveSlotRead(const std::filesystem::path &path, SaveDocument &document);
+
+/**
+ * What came of a file the player chose to bring saves in from (ps2_save.hpp).
+ */
+struct Ps2Import {
+    int found = 0;     // saves of the game in the file
+    int imported = 0;  // new saves of this device now
+    int already = 0;   // were brought in before, and are still there
+    int damaged = 0;   // incomplete, or their check digits or contents are wrong
+    int not_saved = 0; // good, but not written
+    int number = -1;   // of the first new one
+};
+
+/**
+ * Brings in every save of the game that a file made on a PlayStation 2 holds, each as a new save of this device. No save
+ * here is ever replaced, and the file itself is left as it is.
+ */
+Ps2Import SaveSlotImportPs2(std::span<const std::byte> file);
+
 /**
  * Lists the saves, after converting each legacy image, flat or on a card, into a JSON file once.
  */
