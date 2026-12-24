@@ -21,6 +21,7 @@
 #include "log/log.hpp"
 #include "maintex.hpp"
 #include "map.hpp"
+#include "mg_camera.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "monster.hpp"
@@ -121,8 +122,9 @@ struct Partner {
     bool                             struck = false;
     int                              rest = 0; // steps before the next combo
     int                              stuck = 0;
-    float                            side = 1.0f; // of the player, while following
-    int                              fuse = 0;    // steps the dynamite in the air has left; 0 without one
+    float                            side = 1.0f;     // of the picture, while following: 1 the right
+    bool                             no_room = false; // to step out of the camera's way
+    int                              fuse = 0;        // steps the dynamite in the air has left; 0 without one
     float                            stick[4] = {}, flight[3] = {};
     MoveCheckInfo                    check{};
 };
@@ -242,16 +244,35 @@ void Beside(const CActionChara &player) {
     g_partner.placed = true;
 }
 
-// Where they head for when they follow: a place at the player's shoulder, on the side they are on already. Straight at the player
-// they would end up between them and the camera, and hide them. With a wall there, the player after all.
-std::array<float, 2> Shoulder(const CActionChara &player) {
-    const float across_x = std::cos(player.rotation[1]), across_z = -std::sin(player.rotation[1]);
-    const float off = ((g_partner.position[0] - player.position[0]) * across_x) + ((g_partner.position[2] - player.position[2]) * across_z);
-    if (std::fabs(off) > 8.0f) {
-        g_partner.side = off > 0.0f ? 1.0f : -1.0f;
+// The player as the camera sees them: a step to the right of the picture, and how far right of the player and beyond them the partner is.
+struct Seen {
+    float right_x, right_z;
+    float right, beyond;
+};
+
+Seen Look(CScene *scene, const CActionChara &player) {
+    float into_x = std::sin(player.rotation[1]), into_z = std::cos(player.rotation[1]);
+    if (mgCCamera *camera = scene->GetCamera(scene->active_camera); camera != nullptr) {
+        float eye[4];
+        camera->GetPos(eye);
+        const float x = player.position[0] - eye[0], z = player.position[2] - eye[2];
+        if (const float far = std::hypot(x, z); far > 1.0f) {
+            into_x = x / far;
+            into_z = z / far;
+        }
+    }
+    const float x = g_partner.position[0] - player.position[0], z = g_partner.position[2] - player.position[2];
+    return {.right_x = -into_z, .right_z = into_x, .right = (z * into_x) - (x * into_z), .beyond = (x * into_x) + (z * into_z)};
+}
+
+// Where they head for when they follow: a place beside the player, on the side of the picture they are on already. Straight at the
+// player they would end up between them and the camera, and hide them. With a wall there, the player after all.
+std::array<float, 2> Shoulder(const CActionChara &player, const Seen &seen) {
+    if (std::fabs(seen.right) > 8.0f) {
+        g_partner.side = seen.right > 0.0f ? 1.0f : -1.0f;
     }
     const float out = g_partner.stuck > kStuck / 4 ? 0.0f : kShoulder * g_partner.side;
-    return {player.position[0] + (out * across_x), player.position[2] + (out * across_z)};
+    return {player.position[0] + (out * seen.right_x), player.position[2] + (out * seen.right_z)};
 }
 
 // Their blow is no row of the game's table: it hurts monsters only, wears nobody's weapon, and what it fells gives its experience to
@@ -545,8 +566,16 @@ void Step(CScene *scene) {
         }
     } else {
         const float away = Flat(g_partner.position, player->position);
-        if (away > kNear) {
-            const std::array<float, 2> goal = Shoulder(*player);
+        const Seen  seen = Look(scene, *player);
+        // Standing in the camera's way they step aside, once: where there is no room they stay.
+        const bool in_the_way = std::fabs(seen.right) < 12.0f && seen.beyond < 0.0f;
+        if (away > kNear || !in_the_way) {
+            g_partner.no_room = false;
+        } else if (g_partner.stuck > kStuck / 4) {
+            g_partner.no_room = true;
+        }
+        if (away > kNear || (in_the_way && !g_partner.no_room)) {
+            const std::array<float, 2> goal = Shoulder(*player, seen);
             toward = std::atan2(goal[0] - g_partner.position[0], goal[1] - g_partner.position[2]);
             ahead = away > kFar ? kRun : kWalk;
             motion = away > kFar ? running : walking;
