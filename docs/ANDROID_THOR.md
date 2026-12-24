@@ -1120,3 +1120,21 @@ the window is SDL's (`file_pick.cpp`), called on the main stack because the game
 - **With the real games:** six saves of the port, made into PS2 ones, loaded in AetherSX2 on the Thor in both the PAL and the US disc
   (v1.00). The user walked on and saved there. Both new saves come in with only the place, clocks, health and floor counts changed.
 - Bringing in old images used to lose a town's culture points until the town was next analysed. Fixed here for the port's own legacy saves too.
+
+## Other lower screens, and seeing one on the PC (2026-12-24)
+
+The lower screen was laid out for the Thor's 1240x1080 and stretched or framed on any other. It now takes the shape of the display:
+`SetPanelShape` gets its size, and how much of the top screen's width it spans from the pixels per inch both displays state (Java,
+`share`). Without a believable answer the two screens' pixels are taken to be the same size.
+
+- **Pages:** drawn in the same 1080 units of height. A wider screen gets a wider panel: everything stays where it is on the Thor, in the
+  middle, with the background, the bar and the dimming carried on to both sides. A narrower one keeps the Thor's shape.
+- **The picture carried on below:** rows and width follow the screen's shape, never more rows than the top screen has.
+- **On the Thor nothing changes:** its shape is recognised and keeps the numbers measured on it (950 rows, 0.568).
+- **Not run on any other handheld.** Seen on the PC only, at 1280x960 (Retroid Pocket Duo) and 1024x768 (AYANEO Pocket DS), with
+  pages opened by taps. Speed, drivers, and which display is which on those devices are unknown.
+- **PC preview** (`second_screen_preview.cpp`, not in the Android build): `DC2_SECOND_SCREEN=1280x960:0.75` turns the lower screen on,
+  `DC2_SECOND_TOUCH="690:480,893"` taps it at a frame, `DC2_SECOND_SHOT=out.png` saves the last frame's, `DC2_SECOND_RECORD=file:700`
+  writes both pictures of every frame from the 700th, raw.
+- **Found with it:** button labels sat right of and below their middle, and the Items page cut off the floor number, because text was
+  measured with an older font's width. `TextWidth` is right for the font in use.

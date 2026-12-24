@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
@@ -126,6 +127,7 @@ final class ChronicleTwoSecondScreen implements DisplayManager.DisplayListener, 
                 }
             };
             displayId = display.getDisplayId();
+            ChronicleTwoActivity.nativeSecondShare(share(display));
             presentation.show();
         } catch (RuntimeException failed) {
             // A display that refuses a presentation (it went away, or is not one): carry on with one screen.
@@ -133,6 +135,22 @@ final class ChronicleTwoSecondScreen implements DisplayManager.DisplayListener, 
             presentation = null;
             displayId = -1;
         }
+    }
+
+    /** The two screens' widths as the displays state their pixels per inch, or 0 when that cannot be right. */
+    private float share(Display lower) {
+        DisplayMetrics top = new DisplayMetrics();
+        DisplayMetrics bottom = new DisplayMetrics();
+        Display own = activity.getDisplay();
+        if (own == null) return 0;
+        own.getRealMetrics(top);
+        lower.getRealMetrics(bottom);
+        if (top.xdpi < 150 || top.xdpi > 700 || bottom.xdpi < 150 || bottom.xdpi > 700) return 0;
+        float topInches = top.widthPixels / top.xdpi;
+        float bottomInches = bottom.widthPixels / bottom.xdpi;
+        // Two handheld screens, not a television or a made-up density.
+        if (topInches < 3 || topInches > 9 || bottomInches < 2 || bottomInches > topInches) return 0;
+        return bottomInches / topInches;
     }
 
     private void dismiss() {

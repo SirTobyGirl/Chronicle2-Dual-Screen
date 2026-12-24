@@ -1,4 +1,5 @@
 #define MGLIB_IMPLICIT_TEX0_ASSIGNMENT
+#include "second_screen_preview.hpp"
 #include "thor_panel.hpp"
 #include "common.h"
 #include "mw_runtime.h"
@@ -2180,6 +2181,9 @@ void mgEndFrame(mgCDrawManager *manager) {
     CT_PROFILE_FRAME("Game");
     CT_PROFILE_MAIN_FRAME();
     CrashFrameEnd(frame_count);
+#ifndef __ANDROID__
+    second_screen_preview::Tick(frame_count, frame_count == exit_frames);
+#endif
 
     if (exit_frames > 0 && frame_count == exit_frames) {
         int status = kExitOk;

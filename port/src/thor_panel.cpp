@@ -177,10 +177,8 @@ int  g_reduced = 0; // 0: full size; 1 or 2: the extended raster is capped (kRed
 // display GPU time under which a scene at that level is light enough to go back to full size.
 constexpr uint32_t kReducedHeights[2] = {720, 540};
 constexpr double   kRestoreBelowMs[2] = {9.0, 5.0};
-constexpr double   kHeavyAboveMs = 22.0;          // a display frame needing more GPU time than this (about 45 fps) is too heavy as it is
-constexpr uint32_t kExtensionRows = 950;          // rows of the extended picture the lower screen shows, in top-screen pixels
-constexpr float    kExtensionShownWidth = 0.568f; // and its width as a share of the top screen's (1091 of 1920)
-constexpr float    kDragStart = 14.0f;            // design units a finger must travel before a press becomes a drag
+constexpr double   kHeavyAboveMs = 22.0; // a display frame needing more GPU time than this (about 45 fps) is too heavy as it is
+constexpr float    kDragStart = 14.0f;   // design units a finger must travel before a press becomes a drag
 
 struct TouchEvent {
     int   action;
@@ -191,7 +189,24 @@ struct TouchEvent {
 gfx::TextureHandle g_panel = gfx::kNullTexture;
 std::atomic<float> g_scale_x{1.0f}; // target pixels per design unit, as last drawn
 std::atomic<float> g_scale_y{1.0f};
-std::atomic<bool>  g_active{false}; // a second display is up (set from the Android UI thread)
+
+// The lower screen's shape. The Thor's own numbers until another screen says otherwise (SetPanelShape): a wider one gets
+// a wider panel, with everything where it is on the Thor and the backgrounds carried on to both sides.
+constexpr float       kThorShare = 0.568f;           // how much of the top screen's width the lower spans (1091 of 1920 pixels)
+std::atomic<float>    g_margin{0.0f};                // design units of panel to each side of the kWidth the pages use
+std::atomic<uint32_t> g_extension_rows{950};         // rows of the extended picture the lower screen shows, in top-screen pixels
+std::atomic<float>    g_extension_width{kThorShare}; // and its width as a share of the top screen's
+
+float PanelWidth() { return kWidth + g_margin.load() * 2.0f; }
+
+// The panel's mapping with x = 0 at the pages' left edge.
+gfx::LogicalMapping PanelMapping() {
+    gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
+    m.offset_x -= g_margin.load() * g_scale_x.load();
+    return m;
+}
+
+std::atomic<bool> g_active{false}; // a second display is up (set from the Android UI thread)
 // Never destroyed: the Android UI thread can still deliver a touch while the process is exiting.
 std::mutex              &g_touch_lock = *new std::mutex;
 std::vector<TouchEvent> &g_touches = *new std::vector<TouchEvent>;
@@ -270,7 +285,7 @@ bool PlaceAt(float x, float y, Place &out) {
 void Rect(const Box &box, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha = 255) {
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
-    const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
+    const gfx::LogicalMapping m = PanelMapping();
     auto                      V = [&](float x, float y) {
         return gfx::Vertex2D{
             (x * sx - m.offset_x) / m.scale_x,
@@ -349,12 +364,17 @@ void PressTint(const Box &box) {
 
 // Text at a design position; `size` is design units per font pixel.
 void Text(const char *text, float x, float y, float size) {
-    const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
+    const gfx::LogicalMapping m = PanelMapping();
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
     const int                 pixel = std::max(1, static_cast<int>(std::lround(std::min(sx, sy) * size)));
     OverlayDrawText(text, m, pixel, static_cast<int>(x * sx), static_cast<int>(y * sy));
 }
+
+// The overlay's font: every character 7 font pixels wide, with 2 of backing round the line, which is 16 tall with it.
+constexpr float kTextRows = 16.0f;
+
+float TextWidth(const char *text, float size) { return (7.0f * static_cast<float>(std::strlen(text)) + 4.0f) * size; }
 
 // The game's two icon sheets (256x768, 32x32 cells, 8 to a row), decoded from the user's data at first use and kept here:
 // the dungeon loads them only for a moment to fill its status bar and then deletes them, so the game's own copies are gone
@@ -423,7 +443,7 @@ bool Icon(int item_no, float x, float y, float size, int spectrum_of = 0) {
     }
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
-    const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
+    const gfx::LogicalMapping m = PanelMapping();
     const float               u = static_cast<float>(icon % 8) * 32.0f + 1.0f; // the cell's 30x30 picture, inside its border
     const float               v = static_cast<float>(icon / 8) * 32.0f + 1.0f;
     const uint8_t             alpha = spectrum ? 0x68 : 0x80;
@@ -470,19 +490,21 @@ void DrawBackground() {
         }
     }
     if (g_background == gfx::kNullTexture) {
-        Rect({0, 0, kWidth, kHeight}, 0x4A, 0x2E, 0x1C);
+        Rect({-g_margin.load(), 0, PanelWidth(), kHeight}, 0x4A, 0x2E, 0x1C);
         return;
     }
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
-    const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
+    const gfx::LogicalMapping m = PanelMapping();
     auto                      V = [&](float px, float py, float tu, float tv) {
         return gfx::Vertex2D{
             (px * sx - m.offset_x) / m.scale_x, (py * sy - m.offset_y) / m.scale_y, 0.0f, tu, tv, {0x80, 0x80, 0x80, 0x80}
         };
     };
     // One picture stretched over the whole panel.
-    const std::vector<gfx::Vertex2D> quad = {V(0, 0, 0, 0), V(kWidth, 0, 512, 0), V(kWidth, kHeight, 512, 512), V(0, kHeight, 0, 512)};
+    const float                      left = -g_margin.load();
+    const float                      right = kWidth + g_margin.load();
+    const std::vector<gfx::Vertex2D> quad = {V(left, 0, 0, 0), V(right, 0, 512, 0), V(right, kHeight, 512, 512), V(left, kHeight, 0, 512)};
     gfx::TextureBinding              binding;
     binding.texture = g_background;
     gfx::DrawState state;
@@ -493,10 +515,10 @@ void DrawBackground() {
 void ToDesign(const TouchEvent &event, float &x, float &y) {
     const float sx = g_scale_x.load();
     const float sy = g_scale_y.load();
-    const float tw = kWidth * sx;
+    const float tw = PanelWidth() * sx;
     const float th = kHeight * sy;
     const float fit = std::min(static_cast<float>(event.w) / tw, static_cast<float>(event.h) / th);
-    x = (event.x - (static_cast<float>(event.w) - tw * fit) / 2.0f) / fit / sx;
+    x = (event.x - (static_cast<float>(event.w) - tw * fit) / 2.0f) / fit / sx - g_margin.load();
     y = (event.y - (static_cast<float>(event.h) - th * fit) / 2.0f) / fit / sy;
 }
 
@@ -515,6 +537,21 @@ bool Filled(const Snapshot &now, Place place) {
 } // namespace
 
 void SetPanelActive(bool active) { g_active.store(active); }
+
+void SetPanelShape(int width, int height, float share) {
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    constexpr float kThorAspect = kWidth / kHeight;
+    const float     aspect = static_cast<float>(width) / static_cast<float>(height);
+    const bool      thor = std::abs(aspect - kThorAspect) < 0.01f;
+    // Unknown: as if the two screens' pixels were the same size, as they nearly are on these devices.
+    const float shown = thor ? kThorShare : std::clamp(share > 0.0f ? share : static_cast<float>(width) / 1920.0f, 0.4f, 1.0f);
+    g_margin.store(std::max(0.0f, std::round((kHeight * aspect - kWidth) / 2.0f)));
+    // No more rows than the top screen has: the raster is this much taller for them.
+    g_extension_rows.store(thor ? 950 : static_cast<uint32_t>(std::min(1080.0f, 1920.0f * shown / aspect)));
+    g_extension_width.store(shown);
+}
 
 void PanelTouch(int action, float x, float y, int view_width, int view_height) {
     CT_LOG_DEBUG_LIMIT(std::chrono::milliseconds(200), Menu, "thor: touch {} at {:.0f},{:.0f} in {}x{}", action, x, y, view_width, view_height);
@@ -1507,7 +1544,7 @@ namespace {
 bool g_covered = false; // a page has hidden the lower screen's part of the picture for a while
 
 void ApplyExtension() {
-    gfx::SetCanvasExtension(g_mode_current == Mode::Extended && !g_covered ? kExtensionRows : 0, kExtensionShownWidth, g_reduced > 0 ? kReducedHeights[g_reduced - 1] : 0);
+    gfx::SetCanvasExtension(g_mode_current == Mode::Extended && !g_covered ? g_extension_rows.load() : 0, g_extension_width.load(), g_reduced > 0 ? kReducedHeights[g_reduced - 1] : 0);
 }
 
 // Under an open page nobody sees the picture's part below the top screen, almost half its pixels: it is not drawn. It comes
@@ -1654,7 +1691,7 @@ struct Pen {
     void Tris(const std::vector<std::pair<float, float>> &pts, Rgb col) const {
         const float                sx = g_scale_x.load();
         const float                sy = g_scale_y.load();
-        const gfx::LogicalMapping  m = gfx::GetLogicalMapping(g_panel);
+        const gfx::LogicalMapping  m = PanelMapping();
         std::vector<gfx::Vertex2D> v;
         v.reserve(pts.size());
         for (const auto &[u, w] : pts) {
@@ -1971,8 +2008,8 @@ void DrawChatPage() {
 }
 
 void DrawBar(const Snapshot &now) {
-    Rect(kBar, 0x1C, 0x10, 0x08);
-    Rect({0, kBar.y, kWidth, 4}, kGold.r, kGold.g, kGold.b);
+    Rect({-g_margin.load(), kBar.y, PanelWidth(), kBar.h}, 0x1C, 0x10, 0x08);
+    Rect({-g_margin.load(), kBar.y, PanelWidth(), 4}, kGold.r, kGold.g, kGold.b);
     for (int i = 0; i < kTabs; i++) {
         if (!kTabShown[i]) {
             continue;
@@ -2037,7 +2074,7 @@ void DrawItemMenu(bool live) {
     if (!g_menu_open) {
         return;
     }
-    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 110);
+    Rect({-g_margin.load(), 0, PanelWidth(), kBar.y}, 0, 0, 0, 110);
     Plate(g_menu_box, kGoldBright, 245);
     char line[64];
     Icon(g_menu_item_no, g_menu_box.x + 14, g_menu_box.y + 8, 54, g_menu_spectrum_of);
@@ -2071,7 +2108,7 @@ void DrawItemsPage(const Snapshot &now) {
     std::snprintf(line, sizeof line, "%s", now.character == 1 ? "MONICA" : "MAX");
     Text(line, 40, 22, 4);
     std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
-    Text(line, 1200 - 6.0f * 3 * static_cast<float>(std::strlen(line)), 28, 3);
+    Text(line, 1200 - TextWidth(line, 3), 14, 3);
 
     const Box hp_box{40, 62, 1160, 44};
     Bar(hp_box, now.max_hp > 0 ? static_cast<float>(now.hp) / static_cast<float>(now.max_hp) : 0.0f, {0x3C, 0xC0, 0x4C});
@@ -2292,7 +2329,7 @@ void DrawShotProfile(const SphedaSnapshot &spheda) {
 void DrawTownView(const TownModel &town) {
     const float               sx = g_scale_x.load();
     const float               sy = g_scale_y.load();
-    const gfx::LogicalMapping m = gfx::GetLogicalMapping(g_panel);
+    const gfx::LogicalMapping m = PanelMapping();
     auto                      Logical = [&](float x, float y, uint8_t r, uint8_t g, uint8_t b, float u = 0.0f, float v = 0.0f) {
         return gfx::Vertex2D{
             (x * sx - m.offset_x) / m.scale_x,
@@ -2618,10 +2655,7 @@ void DrawTownView(const TownModel &town) {
              {ZoomOutBox(),   "-"    },
              {ViewResetBox(), "RESET"}
     }) {
-        Rect(entry.first, kPlate.r, kPlate.g, kPlate.b, 220);
-        PressTint(entry.first);
-        Frame(entry.first, 3, kGoldBright.r, kGoldBright.g, kGoldBright.b);
-        Text(entry.second, entry.first.x + entry.first.w / 2 - 9.0f * static_cast<float>(std::strlen(entry.second)), entry.first.y + entry.first.h / 2 - 10, 3);
+        DrawButton(entry.first, entry.second, true);
     }
     Text("DRAG TO TURN", TownView().x + 14, TownView().y + TownView().h - 34, 2);
     if (textured) {
@@ -3073,21 +3107,22 @@ void DrawSphereCard(const SphereCard &sphere, const Box &box, bool lifted, bool 
     }
 }
 
+std::vector<std::string> Wrap(const std::string &text, size_t columns);
+
 void DrawSpectrumCard(const SpectrumCard &card, const Box &box) {
     Rect(box, kPlate.r, kPlate.g, kPlate.b, 170);
     if (card.allowed) {
         PressTint(box);
     }
     Frame(box, 3, kGoldDim.r, kGoldDim.g, kGoldDim.b);
-    char        line[64];
-    const bool  has_icon = Icon(card.item_no, box.x + 8, box.y + 10, 64);
-    const float text_x = box.x + (has_icon ? 82.0f : 12.0f);
-    const int   per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / kCharW));
-    std::snprintf(line, sizeof line, "%.*s", per_line, card.name.c_str());
-    Text(line, text_x, box.y + 12, 2);
-    if (static_cast<int>(card.name.size()) > per_line) {
-        std::snprintf(line, sizeof line, "%.*s", per_line, card.name.c_str() + per_line);
-        Text(line, text_x, box.y + 36, 2);
+    char                           line[64];
+    const bool                     has_icon = Icon(card.item_no, box.x + 8, box.y + 10, 64);
+    const float                    text_x = box.x + (has_icon ? 82.0f : 12.0f);
+    const int                      per_line = std::max(4, static_cast<int>((box.x + box.w - 8 - text_x) / kCharW));
+    const std::vector<std::string> name = Wrap(card.name, static_cast<size_t>(per_line));
+    for (size_t i = 0; i < std::min<size_t>(name.size(), 2); i++) {
+        std::snprintf(line, sizeof line, "%.*s", per_line, name[i].c_str());
+        Text(line, text_x, box.y + 6 + 26.0f * static_cast<float>(i), 2);
     }
     std::snprintf(line, sizeof line, "X%d", card.count);
     Text(line, text_x, box.y + 60, 2);
@@ -3113,8 +3148,7 @@ void DrawButton(const Box &box, const char *label, bool enabled) {
     }
     const Rgb edge = enabled ? kGoldBright : kGoldDim;
     Frame(box, 3, edge.r, edge.g, edge.b);
-    const float width = 6.0f * 3 * static_cast<float>(std::strlen(label));
-    Text(label, box.x + (box.w - width) / 2, box.y + box.h / 2 - 10, 3);
+    Text(label, box.x + (box.w - TextWidth(label, 3)) / 2, box.y + (box.h - kTextRows * 3) / 2, 3);
     if (!enabled) {
         Rect(box, 0, 0, 0, 120);
     }
@@ -3199,7 +3233,7 @@ void DrawDialog(bool live) {
         return;
     }
     char line[96];
-    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
+    Rect({-g_margin.load(), 0, PanelWidth(), kBar.y}, 0, 0, 0, 170);
     Plate(kDialog, kGoldBright, 245);
     const float tx = kDialog.x + 40;
     if (g_dialog == Dialog::Blocked) {
@@ -3340,7 +3374,7 @@ void DrawIdeaPopup(const IdeaList &list) {
         g_idea_popup = -1;
         return;
     }
-    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
+    Rect({-g_margin.load(), 0, PanelWidth(), kBar.y}, 0, 0, 0, 170);
     const Box box{70, 130, 1100, 700};
     Rect(box, 0x1C, 0x10, 0x08);
     Plate(box);
@@ -3478,7 +3512,7 @@ void DrawAlertPopup() {
         g_idea_popup = -1; // the last one was taken, or the player went elsewhere
         return;
     }
-    Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
+    Rect({-g_margin.load(), 0, PanelWidth(), kBar.y}, 0, 0, 0, 170);
     const Box box{70, 90, 1100, 780};
     Rect(box, 0x1C, 0x10, 0x08);
     Plate(box);
@@ -3524,12 +3558,12 @@ void DrawInventPage(const Snapshot &now) {
         }
     }
     Plate({40, 30, 1160, 96});
-    Text("IDEAS IN THIS ROOM", 64, 44, 4);
+    Text("IDEAS IN THIS ROOM", 64, 34, 3);
     std::snprintf(line, sizeof line, "%d OF %d IN YOUR IDEA BOOK", learned, static_cast<int>(list.ideas.size()));
     Text(line, 64, 88, 2);
     Rect({560, 90, 20, 20}, 0xE8, 0x9A, 0x30);
     Text("PHOTO TAKEN", 590, 90, 2);
-    Text("TAP FOR A HINT", 610, 52, 2);
+    Text("TAP FOR A HINT", 590, 44, 2);
     DrawButton(kIdeaFilter, g_hide_found ? "SHOW FOUND" : "HIDE FOUND", true);
     g_idea_rows.clear();
     DrawAlertBanner(now);
@@ -3942,7 +3976,7 @@ const char *SettingLabel(SettingRow row) {
 const char *SettingHelp(SettingRow row) {
     switch (row) {
         case SettingRow::FaceButtons:
-            return "Prompts to match your Thor's buttons";
+            return "Prompts to match your own buttons";
         case SettingRow::Overlay:
             return thor_settings::GetOverlay() == thor_settings::Overlay::Details ? "Frame rate, battery and the time" : "Frame rate counter, top left";
         case SettingRow::Power:
@@ -4178,8 +4212,15 @@ void DrawPanel() {
     }
     was_active = true;
     LogPerformance();
+    static float panel_width = 0.0f;
+    if (g_panel != gfx::kNullTexture && panel_width != PanelWidth()) {
+        gfx::SetSecondarySource(gfx::kNullTexture); // another screen took the first one's place
+        gfx::DestroyTexture(g_panel);
+        g_panel = gfx::kNullTexture;
+    }
     if (g_panel == gfx::kNullTexture) {
-        g_panel = gfx::CreateRenderTarget(static_cast<uint32_t>(kWidth), static_cast<uint32_t>(kHeight), false);
+        panel_width = PanelWidth();
+        g_panel = gfx::CreateRenderTarget(static_cast<uint32_t>(panel_width), static_cast<uint32_t>(kHeight), false);
         if (g_panel == gfx::kNullTexture) {
             return;
         }
@@ -4228,7 +4269,7 @@ void DrawPanel() {
     gfx::Clear(true, black, true, 0.0f);
 
     const gfx::LogicalMapping mapping = gfx::GetLogicalMapping(g_panel);
-    g_scale_x.store(static_cast<float>(mapping.pixel_width) / kWidth);
+    g_scale_x.store(static_cast<float>(mapping.pixel_width) / PanelWidth());
     g_scale_y.store(static_cast<float>(mapping.pixel_height) / kHeight);
 
     if (g_page >= 0) {
@@ -4262,7 +4303,7 @@ void DrawPanel() {
                 break;
         }
         if (g_page == kPageItems && !in_play) {
-            Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 150); // the page waits, dimmed, while the game is not in play
+            Rect({-g_margin.load(), 0, PanelWidth(), kBar.y}, 0, 0, 0, 150); // the page waits, dimmed, while the game is not in play
         }
     }
     if (g_page == kPageItems) {
@@ -4289,5 +4330,16 @@ void DrawPanel() {
     }
     gfx::SetRenderTarget(before);
 }
+
+gfx::TextureHandle PanelTexture() { return g_active.load() ? g_panel : gfx::kNullTexture; }
+
+float PanelShare() {
+    if (g_mode_current != Mode::Extended || !BarWanted()) {
+        return 0.0f;
+    }
+    return g_page >= 0 ? 1.0f : kBarShare;
+}
+
+float PanelViewWidth() { return g_extension_width.load(); }
 
 } // namespace thor
