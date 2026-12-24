@@ -55,9 +55,14 @@ There is nothing to sign up for.
 - **Meeting a friend:** tap **HERE** on the bottom screen, or **Settings > Online Settings > Change Group**, and pick the same group.
 - **Ghosts:** the grey, see-through figures are recorded walks, some of players who were here before and some put in to start the towns off.
   Your own latest walk in each town may be shown to others, with your made-up name and clothes.
+- **Who is online:** tap the group you are in for its players, their made-up names and where they are.
+- **Partners:** on the Party tab in town, add up to three people you meet. In a dungeon, call one to fight beside you. It is a copy that your game moves; the
+  player goes on with their own game.
+- **Chests of the fallen:** fall in a dungeon and a chest with an item like one of yours is left on that floor for others; you lose nothing. You may find
+  other people's, and some were put in to start things off.
 - **Ridepod:** once the story has given you one, take it out in these towns with its button on the bottom screen, online or not.
 - **What is shared:** where you walk, how your character looks, the phrases you pick and the mark beside your name, only while you are in
-  one of these towns. Not your saves, your real name or anything about your accounts. As with any online service, the server sees your internet
+  one of these towns. In a dungeon, only which floor's chests to look for and, if you fall, an item or two and your made-up name. Not your saves, your real name or anything about your accounts. As with any online service, the server sees your internet
   address while you are connected; it is not kept with the walks.
 - **The Waiting Room:** what you play while the game installs, and later from **Extras > Replay Install Demo** on the title menu. Your neighbours' fights
   show through the glass walls, live or as ghosts, and there is a high score table. It asks before it connects the first time. The server keeps your best score
@@ -74,6 +79,9 @@ There is nothing to sign up for.
 - **Saves that move with you:** saves use the PC port's format and folder layout. On any save screen, pick "Cloud save"
   to keep a save in a folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC. Your other
   saves stay on the device.
+- **PlayStation 2 saves:** at the end of the Continue screen, choose "PlayStation 2 save" and pick a memory card (`.ps2`), a `.psu` or a `.max` from a PS2 or an
+  emulator. Its saves are added to your list, and none of yours is replaced.
+- **Stick lights** show who you are playing, and warn of low health or a weapon about to break. **Settings > Stick Lights** changes or stops it.
 - **Updates** from this page's releases: at start the app says when one exists and what it contains, and you choose to install or skip it. You can switch the check off in Settings.
 - **Turnip graphics driver:** the app carries [Mesa](https://www.mesa3d.org/)'s free, open-source driver (MIT licence) and offers it at the first
   start, for a steadier frame rate. Change it in **Settings > Graphics Driver**. Another Turnip package put in the app's `drivers` folder can be
