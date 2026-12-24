@@ -49,6 +49,16 @@ struct Snapshot {
     std::vector<ActiveSlot> bag;
 };
 
+// The little the stick lights need (platform/thor_lights.cpp).
+struct Vitals {
+    int  form = -1;        // who is being played: 0 Max, 1 Monica, 2 the ridepod, 3 a monster; -1 before a game is loaded
+    bool fighting = false; // in a dungeon, where the rest is live
+    int  hp = 0, max_hp = 0;
+    int  whp[2] = {}, max_whp[2] = {}; // the right hand's weapon, then the left's
+};
+
+Vitals ReadVitals();
+
 // The floor map the dungeon has revealed, read from the automap grid (the cells the game's own mini map draws).
 struct MapSnapshot {
     enum Kind : uint8_t {
@@ -218,6 +228,9 @@ struct IdeaList {
 };
 
 IdeaList ReadIdeas();
+
+// Whether an idea or scoop has been photographed: in the idea book, among the carried photos, or marked in the scoop memo.
+bool HasPhoto(int photo_no);
 
 // The hour (0 to 24) the current map is lit for, or -1 when there is none.
 float MapHour();

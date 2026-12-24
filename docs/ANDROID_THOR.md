@@ -565,8 +565,9 @@ the list marks missable (50 rows). A banner at the foot of the page counts the m
 a card with each one's trigger text. Dungeons are matched by number (0 to 6 = Underground Channel, Rainbow Butterfly Wood,
 Starlight Canyon, Ocean's Roar Cave, Mount Gundor, Moon Flower Palace, Zelmite Mines; number 1 confirmed on the Thor), Palm
 Brinks by its map name (`m01`); other towns are not matched yet. In Starlight Canyon the banner also says the time of day
-(`CMap::GetNowTime`) for the sun and moon photos. It does not know which scoops are already in the book (scoop names are not
-tied to scoop ids in the data read so far), so the banner shows even when they are all taken.
+(`CMap::GetNowTime`) for the sun and moon photos. Each row has the game's
+own photo number (`neta_id`, from `neta2.lst`; `PHOTO_NO` in the generator), and `thor::HasPhoto` leaves out what is in the idea
+book, among the carried photos or marked obtained in the scoop memo.
 
 ## Dungeon floors on the textured 3D map, bigger medal strip
 - The medal strip is a row of its own under the floor title (three 390x84 cells, size-4 text); the map view starts below it
@@ -1001,3 +1002,121 @@ tap on the value (`DrawSettingsPage` / `SettingsTouch` in `thor_panel.cpp`, valu
 - **Leaves flickered on the own driver only:** a leaf is two sides on the same corners. Qualcomm's driver loses the culling set before a pipeline change, so both were
   drawn and fought. The cull mode and front face are set again after each `vkCmdBindPipeline` (`draw.cpp`). `invariant gl_Position` and 24-bit depth did
   not help. Checked with `--frames 3000 --screenshot` on the same scripted walk: the own driver's image now matches Turnip's.
+
+## Stick lights (2026-12-23, branch thor-lights)
+
+- **How they are set:** `/sys/class/sn3112l/led/brightness` (left) and `sn3112r` (right), which any app may write: `1-R:G:B`, each 0 to 255 already multiplied by the
+  brightness. Found in AYN's OdinSettings.apk. One write for the whole text (the shell's `echo`, not its `printf`), line ending or not. Reading them gives an I/O error.
+  The app is let in because this system's SELinux only logs (`permissive=1`); one that enforces would refuse, and the setting then says NOT HERE. The player's own are in `Settings.System`: `joystick_led_light_picker_color`
+  (`#aarrggbb,#aarrggbb`), `joystick_light_enabled` (`1,1`), `led_light_brightness_percent` (0 to 1; the user's is 0.03, so 7 of 255).
+- **Not used:** `PServerBinder`, AYN's service that runs commands as root.
+- **What they show** (`platform/thor_lights.cpp`, `thor::ReadVitals`): Full: who is played (Max blue, Monica rose, ridepod green, monster violet), in towns and
+  dungeons. In a dungeon, Full and Warnings: health 40% amber, 20% a slow red pulse, on both; a weapon at 25% an amber pulse, 10% a red one, on its hand's ring.
+  A pulse takes 1.8 s: nothing flashes. Settings > Stick Lights: Off, Warnings, Full (`lights=` in `thor-settings.txt`; Full as it comes).
+- **The player's colours come back** at `onPause` and at exit; after a crash the marker `lights-in-use` has them put back at the next start
+  (`ChronicleTwoLights.java`). Rings switched off are never touched; unreadable settings leave the lights alone.
+- **On the Thor (2026-12-23):** the app reads those settings and writes the rings; a dungeon with Max gave blue on both, and leaving gave the player's colours back
+  (by the log and the marker, not by eye). **To check by eye:** the colours and fades at low brightness, the warnings, and whether AYN's software writes over them.
+
+## Player reports of 2026-12-23: throwing, taken photos, orb icons (built, not run on the Thor yet)
+- **Throwables in the three active slots did nothing** (and food that can be thrown, such as the Poisonous Apple, went to the character instead).
+  `GetUsedItemAfterEffect` is true for every item with a record, so it never told them apart. A tap on a slot whose item has `ITEM_ACTION_THROW`
+  now chooses that slot (`DngStatus.active_item`) and sets `PAD_BTN_ACTION_SQUARE` for the tick: `ProcessTick` runs before `DngStep`, whose action script
+  then throws as for the real button (`UsedItemAction`, `ThrowItemObject`). Max and Monica only, not the Ridepod or the monster.
+- The bag menu's USE is offered only for what can be drunk, eaten or applied.
+- **Missable photos** already taken are no longer listed (see above).
+- **Spectrumized spheres** showed as a bag in the SYNTHESIZE? and THROW AWAY? dialogs: `g_d_spectrum_of` carries the source item to the icon.
+
+## The US disc (Dark Cloud 2, SCUS-97213)
+
+The port plays from the US disc as well as the PAL one. Both US versions (v1.00 and v2.00) have the same program and
+differ in one script the port does not read. How the US disc differs, measured over all files:
+
+- **Index:** no `DATA.HD4`. `DATA.HD3` lists the same files in 16-byte records (name, size, sector, sector count), so the
+  converter reads that and drops the count.
+- **Names:** one language, so 15 pictures lack the `_1` the game asks for (Game Over, the dungeon title cards, the Spheda
+  bar and others). The converter also stores them under the PAL names (`pal_names` in `archive.rs`). `e448.img` is two
+  files on the PAL disc and gets both names.
+- **Old tables:** `menu/cfg`, `cfg2`, `cfg3` and `cfg4` are left out. The game reads `cfg7`, which is the same on both.
+- **Movies:** 30 fps rather than 25, and as long as the PAL ones, so subtitles (timed in seconds) fit. `vtuto18` and
+  `vtuto30` stop 10 and 8 bytes short of their stated sound length; the converter ends them with silence.
+- **Text:** the same message numbers with American spelling. `message_text.cpp` knows the US files by their header words
+  and says "Dark Cloud 2" where a message names the game.
+- **Scripts:** the port's scripts come from the PAL disc and play both. Apart from PAL's timing code, the US scripts
+  sampled differ in spelling and in later PAL changes.
+- **Language:** the US disc has no language list (`title/lang_select`), so the game starts in English without asking.
+
+All of it is in `patches/kazarov-us-disc.patch` and the files above. Saves are the same format under the same names, so a
+save moves between the two versions.
+
+**Checked on the PC** (headless, both discs with the same inputs): 201 map numbers, 14 dungeon floors, the five Georama
+areas, the title, menus and opening, and all 187 cutscenes in the event list ended the same way on both, including the
+few numbers that stop or crash on PAL too. These ran for 260 to 1200 frames, not to their ends. A save made on one
+version loads on the other, both ways. **Not yet checked on the Thor:** the conversion there, the lower screen and
+online play with US data.
+
+**PC build without the container:** the system clang builds it from a clean environment:
+`env -i HOME=$HOME PATH=/usr/bin:$HOME/.cargo/bin KZ_FFMPEG_DIR=$PWD/.kazarov/ffmpeg/linux-x64 cmake -S . -B <dir> -G Ninja
+-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DPLATFORM=PC -DCT_LTO=off
+-DCT_BUILD_TESTS=OFF`, then `ninja`. It had been broken by the frame pacing (`present.cpp`) and the stick lights
+(`thor_lights.cpp`) and builds again.
+
+## Turning parts on the lower map
+
+An anime point (`CObjAnime`) names a part, a piece and mostly a **frame** inside the piece, and the game turns that frame
+alone about its own origin. The map used to turn the whole piece, and without end: in the locomotive (`s08`) the gauge
+needles took the engine cab round with them. `thor_mapbake.cpp` now bakes such a frame as a model of its own, and follows
+the point's mode: loop, repeat, back and forth, or stop at the end. Clock hands, frames that look at the player and ones that
+tremble stay still, as before.
+
+Compared before and after on the PC (`--jump town:N`): 72 maps with turning parts, 64 of which gave a model, all with the
+same number of triangles as before. In `s08` 144 of 5231 turn, where 3365 did. Maps whose main piece used to turn (`s09`,
+`s37`, `d04b01`, `g03` and others) open zoomed out further, as their size is now measured with that piece in it.
+
+## Cloud saves on the save screen (2026-12-23)
+
+Replaces the rule of "Save sync" above that every save is sent. The folder and the way files are compared are unchanged.
+
+- **Row:** "Cloud save" stands above the files on every save and load screen (`menu_save.cpp`; a `SaveSlot` with `cloud_action`,
+  put in by `SaveSlotRefresh` where the platform has cloud saves). Without a folder it explains and opens the picker, then lists
+  what the folder holds. With one it makes a new cloud save, or on the load screen looks for newer ones.
+- **Which saves sync:** the folder's `saves/` is `cloud/saves/` under the save root; the device's own `saves/` is never sent. File
+  names and contents are the PC port's, so a PC can use the folder as its save root as before. Both kinds count their files
+  from 1, so a cloud save is marked "Cloud" and named so in the questions.
+- **Autosave:** goes with the save being played: to the cloud after loading or saving a cloud save, to the device after a new game.
+- **Still shared by all games:** `mc0/`, `mc1/`, `imported/` and `quick_loadout.txt` sync as before once a folder is chosen.
+- **Coming from an older build:** saves that were already synced (listed in `save_sync_state.json`) move to `cloud/saves/` once, at
+  the first start, so they stay in step.
+- **Another folder, or none:** the cloud saves are first brought up to date in the old folder. What could not be sent becomes a save
+  of the device, and after switching sync off all of them do. Copies go to `save_sync_backups/`.
+- **Same number, two games:** a save made here and another in the folder under one number, neither seen by a sync before: the one
+  here moves to the next free number. An overwrite is refused if a sync has replaced that save since it was listed.
+- **Checked on the PC:** 8 new tests in `save_slots_test.cpp`; the screens headless, with a stand-in for the picker; and
+  `ChronicleTwoSaveSync.java` on a desktop JVM with stand-ins for Android's classes and real folders (choosing, both directions,
+  two games on one number, offline, another folder, off, coming from an older build). Then on the Thor, in
+  the test app with the US disc and a folder on the device: choosing the folder, a new cloud save, an overwrite, a save added from
+  outside, a load, and a save of the device that stayed out of the folder. **Not yet run with Google Drive, nor the move from an
+  older build on real saves.**
+- **US disc on the Thor:** converted there through the setup screen in 7 min 54 s, 85960 entries as on the PC; title, dungeon and town start.
+
+## Glows on the lower map (2026-12-23)
+
+A lamp's light on the floor showed as a black square: the game adds that sheet to what is behind it (`app` after `--` in the frame's
+name, read by `mgSetFrameAttr`), and the lower map draws only solid faces. The baker now leaves such a sheet out when at least a
+third of its faces show black in their picture; water, waves and waterfalls are marked `app` too but have no black, so they stay.
+Sheets that darken what is behind (`ann`) are left out. The mark passes to the frames below. Compared on the PC, old and new, on 128 maps:
+39 look different, and the 15 that changed most were looked at: the black squares are gone and floors and furniture stay.
+
+## Saves from a PlayStation 2 or an emulator (2026-12-24)
+
+Asked for in issue #1. A row "PlayStation 2 save" at the end of the load screen opens Android's file window and adds the saves in the
+chosen file to the list; formats and layout are in `docs/PC.md`, "PlayStation 2 saves". Nothing in it is particular to Android:
+the window is SDL's (`file_pick.cpp`), called on the main stack because the game's threads are fibers that Java cannot run on.
+
+- **Checked on the PC:** 8 new tests. A copy of a real save of the port, turned into a PS2 one and packed by another program as
+  `.ps2`, `.psu` and `.max`, comes back the same in every value, towns included.
+- **On the Thor (test app, US disc):** a PAL save out of a `.ps2` card, imported, loaded and played to the dungeon map; the same
+  save again ("already in your list"); a file without a save; and leaving the window, which changes nothing.
+- **With the real games:** six saves of the port, made into PS2 ones, loaded in AetherSX2 on the Thor in both the PAL and the US disc
+  (v1.00). The user walked on and saved there. Both new saves come in with only the place, clocks, health and floor counts changed.
+- Bringing in old images used to lose a town's culture points until the town was next analysed. Fixed here for the port's own legacy saves too.

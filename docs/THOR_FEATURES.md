@@ -34,8 +34,8 @@ Status as of 2026-12-17. Branch `thor-dual-screen`, pushed to `SirTobyGirl/Chron
 ## Saves
 
 - Saves are kept in the app's files folder in the same layout and file names as the PC port.
-- **Save sync:** Settings > Game > Save sync folder mirrors `saves/mc0`, `saves/mc1` and `quick_loadout.txt` with a folder
-  the user picks (Android Storage Access Framework). Newer wins; the older copy goes to `save_sync_backups/`. Syncthing or PC
+- **Cloud saves:** the "Cloud save" row above the files on every save and load screen asks for a folder (Android Storage Access
+  Framework), lists the saves in it and saves into it. Only those saves are synced, with the album, Extras and loadouts. Newer wins; the older copy goes to `save_sync_backups/`. Syncthing or PC
   friendly. Verified with a local folder; a real cloud or PC round trip is still to be checked.
 
 ## Second display
@@ -130,7 +130,7 @@ opens over the whole screen; tapping its tab again closes it. PARTY is a placeho
 
 - Party tab in towns (the game's town quick change).
 - Equip / Repair / Status in the item menu; throwable items (bombs) through the action state machine.
-- Ridepod parts, monster transformation badges, NTSC-U support.
+- Ridepod parts, monster transformation badges.
 - Cocoon launcher gray bar (true immersive fullscreen from third-party frontends) still needs checking.
 - Split title screen effect, loading splash and other polish (Phase 5).
 

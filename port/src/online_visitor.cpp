@@ -94,8 +94,15 @@ Look Checked(Look look) {
     return look;
 }
 
-Visitor::Visitor(int slot) : slot_(slot) {
+Visitor::Visitor(int slot, bool battle) : slot_(slot), battle_(battle) {
     static const std::array<char, kBodies> keys{};
+    static const char                      battle_key = 0;
+    if (battle) { // only one, with the room the game gives its own
+        const int quadwords = GetCharaMemAllocSize() + CHARA_MEM_STACK_NUM * 4;
+        memory_.stSetBuffer(nullptr, 0);
+        memory_.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&battle_key, static_cast<std::size_t>(quadwords) * sizeof(u_long128))), quadwords);
+        return;
+    }
     memory_.stSetBuffer(nullptr, 0);
     memory_.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&keys[static_cast<std::size_t>(slot)], static_cast<std::size_t>(kQuadwords) * sizeof(u_long128))),
                         kQuadwords);
@@ -114,6 +121,7 @@ void Visitor::SetLook(const Look &look, bool ghost) {
 }
 
 void Visitor::Hear(const Move &move, double now) {
+    map_ = District(move.map, move.position[0], move.position[2]);
     // Messages that arrive in a bunch are spread out again.
     const double at = heard_.empty() ? now : std::clamp(heard_.back().at + kPeriod, now - kPeriod, now + kPeriod);
     heard_.push_back({at, move});
@@ -124,7 +132,8 @@ void Visitor::Hear(const Move &move, double now) {
 
 void Visitor::Unload() {
     fishing_ = 0;
-    rod_ = nullptr;
+    rod_ = dynamite_ = nullptr;
+    thrown_ = false;
     DropSounds();
     loaded_ = false;
     shown_ = false;
@@ -151,7 +160,7 @@ bool Visitor::Load() {
     dc2::text::Copy(mgTexManager.name_suffix, dc2::text::View(suffix));
     const bool ok = !(GetCharaMemAllocPtr(&memory_, stacks_.data(), riding ? USER_CHARA_ROBO : look_.chara == kFlotsam ? USER_CHARA_MAX
                                                                                                                        : look_.chara,
-                                          1) == 0 ||
+                                          battle_ ? 0 : 1) == 0 ||
                       !(riding ? LoadRidepod() : look_.chara == kFlotsam ? LoadFlotsam()
                                                                          : LoadPerson()));
     mgTexManager.name_suffix[0] = 0;
@@ -315,6 +324,17 @@ bool Visitor::LoadFlotsam() {
     body.texture_block = block;
     body.move_type = ACTION_MOVE_HUMAN;
     body.chara_type = ACTION_CHARA_MAX;
+    char stick[] = "item/dynamite.gltf";
+    if (battle_ && LoadFile2(stick, space, nullptr, LOAD_FILE_READ) != 0) {
+        part_[1] = std::make_unique<CActionChara>();
+        part_[1]->Initialize(nullptr);
+        part_[1]->LoadPackNoLine(reinterpret_cast<u_int *>(space.data()), info, stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
+        if (part_[1]->GetFrame() != nullptr) {
+            dynamite_ = part_[1].get();
+        } else {
+            part_[1].reset();
+        }
+    }
     return true;
 }
 
@@ -330,8 +350,16 @@ bool Visitor::LoadPerson() {
     };
     auto Item = [&](int item) { return item > 0 && Read(ItemFilePath(item, 0)); };
 
-    const auto model = MainCharaModelName(look_.chara, 1);
-    if (!model || !Read(dc2::character::ModelAssetPath("chara", *model, false))) {
+    const bool monica = look_.chara == USER_CHARA_MONICA;
+    int        usual[6] = {};
+    GetCharaDefaultWeapon(look_.chara, usual);
+    auto model = MainCharaModelName(look_.chara, 1);
+    if (battle_) { // as MainCharaModelName, for the weapon this one holds
+        const CDataWeapon *weapon = GetWeaponInfoData(usual[CHARA_EQUIP_MELEE]);
+        const int          number = weapon != nullptr ? std::clamp<int>(static_cast<signed char>(weapon->model_no), 0, 3) : 0;
+        model = std::format("{}{}.gltf", monica ? "c02_base" : "c01_base", number + (monica ? 0 : 2));
+    }
+    if (!model || !Read(dc2::character::ModelAssetPath(battle_ ? "mainchr" : "chara", *model, false))) {
         return false;
     }
     part_[0] = std::make_unique<CActionChara>();
@@ -361,7 +389,9 @@ bool Visitor::LoadPerson() {
             part_[count++] = std::move(part);
         }
     };
-    const bool monica = look_.chara == USER_CHARA_MONICA;
+    if (battle_) {
+        Wear(usual[CHARA_EQUIP_MELEE], stacks_[2], monica ? "sword_hand" : "ef00");
+    }
     if (monica) {
         Wear(look_.arm, stacks_[3], "wr");
     }
@@ -491,6 +521,44 @@ void Visitor::Place(CScene *scene, const Move &move) {
     seen_ = std::clamp(seen_ + ((going_ ? -1.0f : 1.0f) / kFadeTicks), 0.0f, 1.0f);
 }
 
+bool Visitor::Animate(CScene *scene, const float position[4], float turn, const char *motion, int flags) {
+    shown_ = false;
+    if (!loaded_) {
+        return false;
+    }
+    if (!Live()) {
+        Unload();
+        return false;
+    }
+    CActionChara &body = *part_[0];
+    float         place[4] = {position[0], position[1], position[2], 1.0f};
+    float         rotation[4] = {0.0f, turn, 0.0f, 0.0f};
+    body.SetPosition(place);
+    body.SetRotation(rotation);
+    std::string name = motion;
+    body.CCharacter2::SetMotion(name.data(), flags);
+    float feet[4];
+    if (body.GetEntryObjectPos(1, feet) != 0) {
+        body.SetFloor(feet[1]);
+    }
+    body.SetWind(scene->wind_power, scene->wind_dir);
+    body.Step();
+    shown_ = true;
+    seen_ = std::clamp(seen_ + ((going_ ? -1.0f : 1.0f) / kFadeTicks), 0.0f, 1.0f);
+    return true;
+}
+
+void Visitor::Throw(const float *at, float spin) {
+    thrown_ = at != nullptr && dynamite_ != nullptr && Live();
+    if (thrown_) {
+        float place[4] = {at[0], at[1], at[2], 1.0f};
+        float rotation[4] = {spin, part_[0]->rotation[1], 0.0f, 0.0f};
+        dynamite_->SetPosition(place);
+        dynamite_->SetRotation(rotation);
+        dynamite_->Step();
+    }
+}
+
 float Visitor::Away(const float from[4]) const {
     float away = 0.0f;
     for (int i = 0; i < 3; i++) {
@@ -596,6 +664,9 @@ void Visitor::Draw(CScene *scene, bool lined) {
         }
     }
     body.DrawDirect();
+    if (thrown_) {
+        dynamite_->DrawDirect();
+    }
     for (const auto &[line, width] : widths) {
         line->width = width;
     }

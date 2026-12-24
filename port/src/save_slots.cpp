@@ -22,6 +22,7 @@
 #include <memory>
 #include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -32,6 +33,7 @@
 #include "log/log.hpp"
 #include "platform/files.hpp"
 #include "platform/paths.hpp"
+#include "ps2_save.hpp"
 #include "save_slots.hpp"
 #include "userdata.hpp"
 
@@ -49,6 +51,9 @@ constexpr char               kAutosave[] = "autosave";
 constexpr char               kVersion2[] = "dc2Ver2";
 constexpr char               kVersion4[] = "dc2Ver4";
 SaveSlotImportHook           import_hook;
+bool                         cloud_game = false;
+
+fs::path LocalAutosavePath() { return SaveSlotsRoot() / (std::string(kAutosave) + kJson); }
 
 bool ValidSpawn(const AutosaveSpawn &spawn) {
     if (spawn.counter == 0 || spawn.map_no < 0 || spawn.map_no >= 256) {
@@ -126,16 +131,9 @@ SaveSlotState ReadJsonText(const fs::path &path, std::uintmax_t size, std::strin
     return SaveSlotState::Ready;
 }
 
-// Reads a legacy image of the port's host layout and converts it as loading it would: a Ver2 image's cards through
-// the retail routine, and the towns' layouts out of their records.
-SaveSlotState ReadImage(const fs::path &path, std::uintmax_t size, SaveDocument &document) {
-    if (size != sizeof(SAVEDATA_FORMAT)) {
-        return SaveSlotState::WrongSize;
-    }
-    auto image = std::make_unique<SAVEDATA_FORMAT>();
-    if (FilesRead(path, image.get(), sizeof(*image)) != sizeof(*image)) {
-        return SaveSlotState::Unreadable;
-    }
+// Converts an image as loading it would: a Ver2 image's cards through the retail routine, and the towns' layouts out of
+// their records. The check digits are of the save data as it was written, which on a PS2 is laid out differently.
+SaveSlotState ConvertImage(std::unique_ptr<SAVEDATA_FORMAT> image, const char *data, std::size_t size, SaveDocument &document) {
     const bool old_version = std::memcmp(image->version, kVersion2, sizeof(kVersion2)) == 0;
     if (!old_version && std::memcmp(image->version, kVersion4, sizeof(kVersion4)) != 0) {
         return SaveSlotState::WrongVersion;
@@ -144,9 +142,8 @@ SaveSlotState ReadImage(const fs::path &path, std::uintmax_t size, SaveDocument 
         return SaveSlotState::Incomplete;
     }
     // Retail accepts Ver2 without check digits, and older images with zero digits.
-    const char *data = reinterpret_cast<const char *>(&image->save_data);
-    if (!old_version && ((image->check_digit && image->check_digit != CheckDigit(data, sizeof(CSaveData))) ||
-                         (image->check_digit_half && image->check_digit_half != CheckDigit(data, sizeof(CSaveData) / 2)))) {
+    if (!old_version && ((image->check_digit && image->check_digit != CheckDigit(data, size)) ||
+                         (image->check_digit_half && image->check_digit_half != CheckDigit(data, size / 2)))) {
         return SaveSlotState::BadChecksum;
     }
     std::memcpy(static_cast<void *>(&document.image), image.get(), sizeof(*image));
@@ -163,12 +160,27 @@ SaveSlotState ReadImage(const fs::path &path, std::uintmax_t size, SaveDocument 
     for (std::size_t i = 0; i < document.towns.size(); ++i) {
         document.towns[i] = TownLayoutFromRecord(image->save_data.edit_data[i]);
         document.image.save_data.edit_data[i].InitPlaceData();
+        // It clears these too, and only the town's own loop counts them again.
+        document.image.save_data.edit_data[i].culture_point = image->save_data.edit_data[i].culture_point;
     }
     for (auto &photo : document.image.save_data.GetUserDataManager()->GetInventUserData()->photo) {
         photo.image = nullptr;
     }
     document.spawn.reset();
     return SaveSlotState::Ready;
+}
+
+// Reads a legacy image of the port's host layout.
+SaveSlotState ReadImage(const fs::path &path, std::uintmax_t size, SaveDocument &document) {
+    if (size != sizeof(SAVEDATA_FORMAT)) {
+        return SaveSlotState::WrongSize;
+    }
+    auto image = std::make_unique<SAVEDATA_FORMAT>();
+    if (FilesRead(path, image.get(), sizeof(*image)) != sizeof(*image)) {
+        return SaveSlotState::Unreadable;
+    }
+    const char *data = reinterpret_cast<const char *>(&image->save_data);
+    return ConvertImage(std::move(image), data, sizeof(CSaveData), document);
 }
 
 SaveSlotState ReadImageHeader(const fs::path &path, std::uintmax_t size, SAVEDATA_INFO &info) {
@@ -442,10 +454,10 @@ void ImportLegacyAutosave() {
     if (!fs::is_regular_file(legacy.source, error)) {
         return;
     }
-    if (!fs::exists(SaveSlotAutosavePath(), error)) {
+    if (!fs::exists(LocalAutosavePath(), error)) {
         auto document = std::make_unique<SaveDocument>();
         if (SaveSlotRead(legacy.source, *document) != SaveSlotState::Ready ||
-            SaveSlotWrite(SaveSlotAutosavePath(), *document, false) != FilesResult::kWritten) {
+            SaveSlotWrite(LocalAutosavePath(), *document, false) != FilesResult::kWritten) {
             return;
         }
     }
@@ -467,11 +479,19 @@ std::optional<AutosaveSpawn> SaveSlotTakePendingSpawn(int map_no) {
 
 fs::path SaveSlotsRoot() { return PathsSaveRoot() / "saves"; }
 
-fs::path SaveSlotPath(int number, bool second_card) {
-    return SaveSlotsRoot() / (std::string(kPrefix) + std::to_string(number) + (second_card ? kSecondCard : "") + kJson);
+fs::path SaveSlotsCloudRoot() { return PathsSaveRoot() / "cloud" / "saves"; }
+
+fs::path SaveSlotPath(int number, bool second_card, bool cloud) {
+    return (cloud ? SaveSlotsCloudRoot() : SaveSlotsRoot()) / (std::string(kPrefix) + std::to_string(number) + (second_card ? kSecondCard : "") + kJson);
 }
 
-fs::path SaveSlotAutosavePath() { return SaveSlotsRoot() / (std::string(kAutosave) + kJson); }
+fs::path SaveSlotAutosavePath() {
+    return cloud_game ? SaveSlotsCloudRoot() / (std::string(kAutosave) + kJson) : LocalAutosavePath();
+}
+
+void SaveSlotSetCloudGame(bool cloud) { cloud_game = cloud; }
+
+bool SaveSlotCloudGame() { return cloud_game; }
 
 int SaveSlotNumber(const std::string &name, bool &second_card) {
     std::string_view text(name);
@@ -561,6 +581,46 @@ SaveSlotState SaveSlotRead(const fs::path &path, SaveDocument &document) {
     return state;
 }
 
+Ps2Import SaveSlotImportPs2(std::span<const std::byte> file) {
+    Ps2Import result;
+    for (const Ps2Save &save : Ps2SavesIn(file)) {
+        ++result.found;
+        constexpr std::size_t kHeader = offsetof(SAVEDATA_FORMAT, save_data);
+        auto                  document = std::make_unique<SaveDocument>();
+        // The tail after the save data is not under the check digits.
+        const auto state = ConvertImage(Ps2SaveImage(save), reinterpret_cast<const char *>(save.bytes.data()) + kHeader, kPs2SaveBytes - kHeader - sizeof(SAVEDATA_FORMAT::unk_659B0), *document);
+        auto       again = std::make_unique<SaveDocument>();
+        if (state != SaveSlotState::Ready || SaveJsonRead(SaveJsonWrite(*document), *again) != SaveJsonError::None) {
+            CT_LOG_WARN(Save, "PS2 save \"{}\": {}", save.name, state != SaveSlotState::Ready ? SaveSlotStatus(state) : "contents out of range");
+            ++result.damaged;
+            continue;
+        }
+        if (save.name.starts_with("BASCUS")) { // the US game counts its time in sixtieths of a second, this one in fiftieths
+            CSaveData        &data = document->image.save_data;
+            CUserDataManager &user = *data.GetUserDataManager();
+            for (s64 *clock : {&data.play_time, &user.last_refresh_time, &user.aquarium.last_time}) {
+                *clock = *clock * 5 / 6;
+            }
+        }
+        const SaveSlotList list = SaveSlotScan(false);
+        const auto         converted = Identity(ConvertedInfo(document->image));
+        if (std::ranges::any_of(list.saves, [&](const SaveSlot &slot) { return slot.state == SaveSlotState::Ready && Identity(slot.info) == converted; })) {
+            ++result.already;
+            continue;
+        }
+        if (list.first_free < 0 || FilesCreateDirectory(SaveSlotsRoot()) == FilesResult::kFailed ||
+            SaveSlotWrite(SaveSlotPath(list.first_free), *document, false) != FilesResult::kWritten) {
+            ++result.not_saved;
+            continue;
+        }
+        CT_LOG_INFO(Save, "PS2 save \"{}\" is now save {}", save.name, list.first_free + 1);
+        if (result.imported++ == 0) {
+            result.number = list.first_free;
+        }
+    }
+    return result;
+}
+
 SaveSlotList SaveSlotScan(bool include_autosave) {
     SaveSlotList                             list;
     std::map<std::pair<int, bool>, fs::path> entries;
@@ -603,11 +663,38 @@ SaveSlotList SaveSlotScan(bool include_autosave) {
     }
     ImportLegacyAutosave();
     std::set<fs::path> seen;
+    // The cloud saves come first. An unreadable directory of theirs takes no new save, and leaves the others alone.
+    std::set<int> cloud_occupied;
+    paths.clear();
+    const bool            cloud_read = ListDirectory(SaveSlotsCloudRoot(), paths);
+    std::vector<SaveSlot> cloud;
+    for (const auto &path : paths) {
+        SaveSlot slot;
+        slot.cloud = true;
+        slot.path = path;
+        slot.autosave = path.filename() == std::string(kAutosave) + kJson;
+        slot.number = slot.autosave ? -1 : SaveSlotNumber(path.filename().string(), slot.second_card);
+        if (!IsJson(path) || (slot.number < 0 && !slot.autosave)) {
+            continue;
+        }
+        if (!slot.autosave) {
+            cloud_occupied.insert(slot.number);
+        }
+        seen.insert(path);
+        slot.state = CachedInfo(path, slot.info);
+        slot.info.file_no = slot.number;
+        if (slot.state != SaveSlotState::Unreadable && (!slot.autosave || include_autosave)) {
+            cloud.push_back(slot);
+        }
+    }
+    std::ranges::sort(cloud, {}, [](const SaveSlot &slot) { return std::pair(slot.number, slot.second_card); });
+    list.saves = std::move(cloud);
+    list.cloud_first_free = cloud_read ? FirstFree(cloud_occupied) : -1;
     if (include_autosave) {
         SaveSlot slot;
         slot.number = -1;
         slot.autosave = true;
-        slot.path = SaveSlotAutosavePath();
+        slot.path = LocalAutosavePath();
         std::error_code error;
         if (!fs::exists(slot.path, error) && fs::exists(SaveSlotsRoot() / kAutosave, error)) {
             slot.path = SaveSlotsRoot() / kAutosave;
@@ -649,7 +736,7 @@ FilesResult SaveSlotWrite(const fs::path &path, const SaveDocument &document, bo
 }
 
 FilesResult SaveSlotWrite(const SaveSlot &slot, const SaveDocument &document) {
-    const auto target = SaveSlotPath(slot.number, slot.second_card);
+    const auto target = SaveSlotPath(slot.number, slot.second_card, slot.cloud);
     if (slot.path == target) {
         return SaveSlotWrite(target, document, true);
     }

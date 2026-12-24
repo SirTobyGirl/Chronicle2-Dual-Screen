@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Words over a character's head on the top screen.
@@ -27,5 +28,8 @@ bool Place(Label &label);
 void Arrange(std::vector<Label> &labels);
 // Draws a placed label; the furthest go first.
 void DrawLabel(const Label &label);
+// Rows of words at the lower left, in up to `columns` columns below the first row, the page's titles. Each with how it looks: 0 white,
+// 1 gold, 2 grey.
+void DrawPanel(const std::vector<std::vector<std::pair<std::string, int>>> &rows, int columns);
 
 } // namespace online

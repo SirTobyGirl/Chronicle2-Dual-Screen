@@ -1,6 +1,10 @@
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
+#include <format>
+#include <string>
+#include <utility>
 
 #include "dngmenu.hpp"
 #include "mainloop.hpp"
@@ -15,6 +19,9 @@
 #include "mg_math.hpp"
 #include "mg_memory.hpp"
 #include "mglib.hpp"
+#include "platform/file_pick.hpp"
+#include "platform/save_sync.hpp"
+#include "ps2_save.hpp"
 #include "save_slots.hpp"
 #include "sound.hpp"
 
@@ -23,8 +30,39 @@ extern mgCMemory SaveMenuStack;
 namespace {
 constexpr const char *kReadFailedNotice = "Could not read the save folder. Return and try again.";
 
+// The port's own steps of the file list, past the retail ones (SAVE_LIST_PHASE_*).
+constexpr int kPhaseAskCloudFolder = 100; // choose a folder for the cloud saves?
+constexpr int kPhaseCloudWait = 101;      // the picker is open, or the folder is being read
+constexpr int kPhasePs2Wait = 102;        // the picker for a PlayStation 2 save is open
+
 CSaveMenuClass *active_menu;
 int             input_wait;
+bool            cloud_picked;  // the wait began with the folder picker
+bool            cloud_retried; // reading the chosen folder has been tried again from here
+int             cloud_frames;
+
+// The state asks Android, so it is read a few times a second and at once after a request.
+save_sync::State CloudState(bool now = false) {
+    static save_sync::State                      state = save_sync::State::Unavailable;
+    static std::chrono::steady_clock::time_point read;
+    const auto                                   time = std::chrono::steady_clock::now();
+    if (now || time - read > std::chrono::milliseconds(250)) {
+        state = save_sync::GetState();
+        read = time;
+    }
+    return state;
+}
+
+// The folder's name as the menu's font can show it.
+std::string CloudFolder(std::size_t length) {
+    std::string name = save_sync::Folder();
+    for (char &c : name) {
+        if (c < ' ' || c > '~') {
+            c = '?';
+        }
+    }
+    return name.size() > length ? name.substr(0, length - 2) + ".." : name;
+}
 
 void Text(CDC2Mes *message, const char *text) {
     // CDC2Mes's string path rebuilds and resets the fade every StepMsg. Build
@@ -65,6 +103,153 @@ void Notice(CSaveMenuClass &menu, const char *text) {
 
 void Notice(CSaveMenuClass &menu, int message) {
     NoticeWindow(menu)->MakeMsg(message);
+}
+
+void Ask(CSaveMenuClass &menu, const std::string &text, int phase) {
+    menu.ExeScript(const_cast<char *>("FILE_OKBTN"));
+    auto *message = MenuDCMsg[2];
+    message->MsgPreset(MENU_SCRIPT_MES_YESNO, LanguageCode);
+    message->SetAbsPos(5);
+    Text(message, text.c_str());
+    message->SetMsgCursor(1);
+    MenuMesForm[2]->draw_flag = true;
+    menu.phase = phase;
+    input_wait = 4;
+}
+
+void CloudWait(CSaveMenuClass &menu, bool pick) {
+    pick ? save_sync::Pick() : save_sync::Now();
+    cloud_picked = pick;
+    cloud_frames = 0;
+    Notice(menu, pick ? "Choose a folder for your cloud saves." : "Reading the cloud folder...");
+    menu.phase = kPhaseCloudWait;
+}
+
+int CloudSaves() {
+    return static_cast<int>(std::ranges::count_if(SaveSlots.saves, [](const SaveSlot &slot) { return slot.cloud && !slot.cloud_action; }));
+}
+
+// The folder has been read, or not: shows what came of it.
+void CloudDone(CSaveMenuClass &menu, CMemoryCardManager &manager) {
+    const bool saving = menu.mode == SAVE_MENU_MODE_SAVE;
+    const auto state = CloudState(true);
+    SaveSlotRefresh(manager, !saving);
+    ShowList(menu);
+    menu.select = 0;
+    menu.top = 0;
+    menu.list_jump = true;
+    if (state == save_sync::State::Failed) {
+        if (cloud_retried && !cloud_picked) {
+            Ask(menu, "The cloud folder cannot be read.\nChoose a folder again?", kPhaseAskCloudFolder);
+        } else {
+            Notice(menu, "The cloud folder could not be read.\nPlease try again.");
+        }
+        cloud_retried = true;
+        return;
+    }
+    if (state != save_sync::State::Ready) {
+        return; // the picker was left without a choice
+    }
+    cloud_retried = false;
+    if (const int count = CloudSaves(); count > 0) {
+        Notice(menu, std::format("{} cloud save{} in this folder.", count, count == 1 ? "" : "s").c_str());
+    } else {
+        Notice(menu, saving ? "No saves in this folder yet.\nChoose Cloud save again to save there." : "No saves in this folder yet.");
+    }
+}
+
+// The "Cloud save" row was chosen.
+void CloudAction(CSaveMenuClass &menu) {
+    MenuSePlay(SYSTEM_SE_DECIDE);
+    switch (CloudState(true)) {
+        case save_sync::State::Unavailable:
+            return;
+        case save_sync::State::Off:
+            Ask(menu, "Cloud saves are kept in a folder you\nchoose, on this device or in the cloud,\nsuch as Google Drive. Choose one now?", kPhaseAskCloudFolder);
+            return;
+        case save_sync::State::Ready:
+            if (menu.mode == SAVE_MENU_MODE_SAVE && SaveSlots.cloud_first_free >= 0) {
+                menu.save_kind = SAVE_FILE_NEW;
+                Ask(menu, "Save to the cloud folder\nas a new cloud save?", SAVE_LIST_PHASE_CONFIRM_SAVE);
+                return;
+            }
+            [[fallthrough]];
+        case save_sync::State::Failed:
+        case save_sync::State::Picking:
+        case save_sync::State::Syncing:
+            CloudWait(menu, false);
+            return;
+    }
+}
+
+// The "PlayStation 2 save" row was chosen.
+void Ps2Action(CSaveMenuClass &menu) {
+    MenuSePlay(SYSTEM_SE_DECIDE);
+    file_pick::Pick(kPs2FileMaxBytes);
+    cloud_frames = 0;
+    Notice(menu, "Choose a save file (.psu, .max)\nor a memory card (.ps2).");
+    menu.phase = kPhasePs2Wait;
+}
+
+std::string Ps2Result(const Ps2Import &result) {
+    if (result.found == 0) {
+        return "There is no save of this game\nin that file.";
+    }
+    if (result.not_saved > 0) {
+        return "The save could not be written.\nIs there room on this device?";
+    }
+    if (result.imported > 0) {
+        return result.imported == 1 ? std::format("Done. It is now File {}.", result.number + 1) : std::format("Done. {} saves were added.", result.imported);
+    }
+    return result.already > 0 ? "This save is already in your list." : "This save is damaged\nand cannot be used.";
+}
+
+void Ps2Done(CSaveMenuClass &menu, CMemoryCardManager &manager, file_pick::State state) {
+    if (state == file_pick::State::Idle) { // left without a choice
+        ShowList(menu);
+        return;
+    }
+    const auto      bytes = file_pick::Take(); // also after a failure, which is over with it
+    const Ps2Import result = state == file_pick::State::Chosen ? SaveSlotImportPs2(bytes) : Ps2Import{};
+    SaveSlotRefresh(manager, true);
+    ShowList(menu);
+    if (result.imported > 0) {
+        const auto row = std::ranges::find_if(SaveSlots.saves, [&](const SaveSlot &slot) { return !slot.Action() && !slot.cloud && !slot.autosave && !slot.second_card && slot.number == result.number; });
+        menu.select = row != SaveSlots.saves.end() ? static_cast<int>(row - SaveSlots.saves.begin()) : 0;
+        menu.top = std::max(0, menu.select - 2);
+        menu.list_jump = true;
+    }
+    Notice(menu, state == file_pick::State::Chosen ? Ps2Result(result).c_str() : "This file could not be read.");
+}
+
+const char *CloudRowText(bool saving) {
+    static std::string text;
+    switch (CloudState()) {
+        case save_sync::State::Picking:
+        case save_sync::State::Off:
+        case save_sync::State::Unavailable:
+            text = "No folder chosen. Select to choose one.";
+            break;
+        case save_sync::State::Syncing:
+            text = "Syncing...";
+            break;
+        case save_sync::State::Failed:
+            text = "Folder not read yet. Select to try again.";
+            break;
+        case save_sync::State::Ready: {
+            // Its name asks Android as well: kept until the next change of state.
+            static std::chrono::steady_clock::time_point read;
+            static std::string                           folder;
+            const auto                                   now = std::chrono::steady_clock::now();
+            if (folder.empty() || now - read > std::chrono::seconds(1)) {
+                folder = CloudFolder(20);
+                read = now;
+            }
+            text = std::format("{}: {}", folder, saving ? "new cloud save" : "look for new saves");
+            break;
+        }
+    }
+    return text.c_str();
 }
 
 void Close(CSaveMenuClass &menu) {
@@ -152,7 +337,12 @@ int CSaveMenuClass::KeyStep() {
         slot = 0;
         step = SAVE_MENU_STEP_READY;
         SaveSlotRefresh(*manager, !saving);
-        select = std::max(0, manager->GetUpdateFile());
+        cloud_retried = false;
+        select = manager->GetUpdateFile();
+        if (select < 0) {
+            // Nothing saved yet: a plain new save, below the cloud row, stays the one that is offered.
+            select = !SaveSlots.saves.empty() && SaveSlots.saves[0].cloud_action && saving ? static_cast<int>(SaveSlots.saves.size()) : 0;
+        }
         top = std::max(0, select - 2);
         list_jump = true;
         chapter8_start = saving ? CheckStartChapter8(GetSaveData()) : 0;
@@ -160,7 +350,7 @@ int CSaveMenuClass::KeyStep() {
         MenuDCMsg[3]->MakeMsg(saving ? 0xC1D : 0xC1E);
         if (SaveSlots.read_failed) {
             Notice(*this, kReadFailedNotice);
-        } else if (!saving && SaveSlots.saves.empty()) {
+        } else if (!saving && std::ranges::all_of(SaveSlots.saves, &SaveSlot::Action)) {
             Notice(*this, "No saves found.");
         }
     }
@@ -235,6 +425,14 @@ int CSaveMenuClass::KeyStep() {
                 }
                 bool            is_new = SaveSlotIsNew(SaveSlots, select, saving);
                 const SaveSlot *entry = is_new ? nullptr : &SaveSlots.saves[select];
+                if (entry && entry->cloud_action) {
+                    CloudAction(*this);
+                    break;
+                }
+                if (entry && entry->ps2_action) {
+                    Ps2Action(*this);
+                    break;
+                }
                 if (!saving && entry->state != SaveSlotState::Ready) {
                     Notice(*this, SaveSlotStatus(entry->state));
                     break;
@@ -248,6 +446,14 @@ int CSaveMenuClass::KeyStep() {
                 // The autosave has no file number for the confirmation to name.
                 if (!saving && entry->autosave) {
                     Load(*this, *manager);
+                    MenuSePlay(SYSTEM_SE_DECIDE);
+                    break;
+                }
+                // The two kinds of save count their files from 1 each, so a cloud save is named as one.
+                if (entry && entry->cloud && mode != SAVE_MENU_MODE_GYORACE_LOAD && !chapter8_start) {
+                    save_kind = SAVE_FILE_OVERWRITE;
+                    Ask(*this, std::format("{} cloud save {}?", saving ? "Overwrite" : "Load", entry->number + 1),
+                        saving ? SAVE_LIST_PHASE_CONFIRM_SAVE : SAVE_LIST_PHASE_CONFIRM_LOAD);
                     MenuSePlay(SYSTEM_SE_DECIDE);
                     break;
                 }
@@ -282,6 +488,26 @@ int CSaveMenuClass::KeyStep() {
                 input_wait = 4;
                 break;
             }
+            case kPhaseCloudWait: {
+                // A request takes a moment to show, and the first frames would still find the state from before it.
+                const auto state = CloudState();
+                ++cloud_frames;
+                if (cloud_frames > 30 && state != save_sync::State::Picking && state != save_sync::State::Syncing) {
+                    CloudDone(*this, *manager);
+                } else if (pushed == MENU_PUSH_BUTTON_CANCEL && !input_wait) {
+                    ShowList(*this); // it goes on in the background
+                    MenuSePlay(SYSTEM_SE_CANCEL);
+                }
+                break;
+            }
+            case kPhasePs2Wait: {
+                const auto state = file_pick::GetState();
+                if (++cloud_frames > 30 && state != file_pick::State::Picking) {
+                    Ps2Done(*this, *manager, state);
+                }
+                break;
+            }
+            case kPhaseAskCloudFolder:
             case SAVE_LIST_PHASE_CONFIRM_SAVE:
             case SAVE_LIST_PHASE_CONFIRM_LOAD: {
                 int before = message->GetMsgCursor();
@@ -296,7 +522,9 @@ int CSaveMenuClass::KeyStep() {
                     ShowList(*this);
                     MenuSePlay(SYSTEM_SE_CANCEL);
                 } else if (pushed == MENU_PUSH_BUTTON_DECIDE) {
-                    if (phase == SAVE_LIST_PHASE_CONFIRM_SAVE) {
+                    if (phase == kPhaseAskCloudFolder) {
+                        CloudWait(*this, true);
+                    } else if (phase == SAVE_LIST_PHASE_CONFIRM_SAVE) {
                         EnvSetSave(save_kind);
                     } else {
                         Load(*this, *manager);
@@ -406,6 +634,16 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
         // Message drawing changes the shared clip. Restore it for each row,
         // including an unused-file row following a chapter message.
         SetMenuScissor({0, 162, mgScreenWidth - 1, 402});
+        if (std::cmp_less(row, SaveSlots.saves.size()) && SaveSlots.saves[row].cloud_action) {
+            font.DrawDirect(const_cast<char *>("Cloud save"), x, y + 12);
+            font.DrawDirect(const_cast<char *>(CloudRowText(menu.mode == SAVE_MENU_MODE_SAVE)), x, y + 40);
+            continue;
+        }
+        if (std::cmp_less(row, SaveSlots.saves.size()) && SaveSlots.saves[row].ps2_action) {
+            font.DrawDirect(const_cast<char *>("PlayStation 2 save"), x, y + 12);
+            font.DrawDirect(const_cast<char *>("Bring in a save from a PS2 or an emulator"), x, y + 40);
+            continue;
+        }
         auto      &row_message = row_messages[row - first];
         const auto messages = GetMenuMainMessageBuffer();
         row_message.SetMessData(messages, messages);
@@ -424,10 +662,14 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
             row_message.SetMsgAlpha(alpha);
             row_message.StepMsg();
             row_message.DrawMsg();
+            SetMenuScissor({0, 162, mgScreenWidth - 1, 402});
             if (slot) {
                 font.DrawDirect(const_cast<char *>(SaveSlotStatus(slot->state)), x, y + 38);
                 if (slot->autosave) {
                     font.DrawDirect(const_cast<char *>("Autosave"), x, y + 12);
+                }
+                if (slot->cloud) {
+                    font.DrawDirect(const_cast<char *>("Cloud"), x + 380, y + 12);
                 }
             }
             continue;
@@ -470,6 +712,10 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
         row_message.SetMsgAlpha(alpha);
         row_message.StepMsg();
         row_message.DrawMsg();
+        SetMenuScissor({0, 162, mgScreenWidth - 1, 402});
+        if (slot->cloud) {
+            font.DrawDirect(const_cast<char *>("Cloud"), x + 380, y + 12);
+        }
         if (slot->second_card) {
             font.DrawDirect(const_cast<char *>("(import 2)"), x + 290, y + 40);
         }

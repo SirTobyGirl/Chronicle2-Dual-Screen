@@ -16,6 +16,7 @@
 #include "mglib.hpp"
 #include "nowload.hpp"
 #include "padcontrol.hpp"
+#include "platform/datapacks.hpp"
 #include "savedata.hpp"
 #include "scenesnd.hpp"
 #include "snd_mngr.hpp"
@@ -656,15 +657,21 @@ void SCElogoFade(int fade_out, mgCMemory *memory) {
     if (!fade_out) {
         GamePad__2.WaitEnable();
         GamePad__2.UpDate();
-        TitleLangSelInit(memory);
 
-        do {
-            mgBeginFrame(nullptr);
-            language = TitleLangSelKey();
-            TitleLangSelDraw();
-            GamePad__2.UpDate();
-            mgEndFrame(nullptr);
-        } while (!(0 < language));
+        // The US disc has one language and no picture of a language list.
+        if (datapacks::Asset("textures/title/lang_select.json")) {
+            TitleLangSelInit(memory);
+
+            do {
+                mgBeginFrame(nullptr);
+                language = TitleLangSelKey();
+                TitleLangSelDraw();
+                GamePad__2.UpDate();
+                mgEndFrame(nullptr);
+            } while (!(0 < language));
+        } else {
+            language = LANG_ENGLISH;
+        }
 
         LanguageCode = language;
         char path[0x80];

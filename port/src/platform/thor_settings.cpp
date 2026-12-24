@@ -1,7 +1,5 @@
 #include "platform/thor_settings.hpp"
 
-#ifdef __ANDROID__
-
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -22,13 +20,19 @@ namespace thor_settings {
 
 namespace {
 
+#ifdef __ANDROID__
+constexpr const char *kFile = "thor-settings.txt";
+#else
+constexpr const char *kFile = "online-settings.txt"; // the online ones are all a desktop has
+#endif
+
 std::filesystem::path RunDir() {
     return (PathsSaveRoot() / "..").lexically_normal();
 }
 
 std::map<std::string, std::string> Read() {
     std::map<std::string, std::string> values;
-    std::ifstream                      in(RunDir() / "thor-settings.txt");
+    std::ifstream                      in(RunDir() / kFile);
     for (std::string line; std::getline(in, line);) {
         if (const auto eq = line.find('='); eq != std::string::npos) {
             values[line.substr(0, eq)] = line.substr(eq + 1);
@@ -40,11 +44,125 @@ std::map<std::string, std::string> Read() {
 void Write(const std::string &key, const std::string &value) {
     auto values = Read();
     values[key] = value;
-    std::ofstream out(RunDir() / "thor-settings.txt", std::ios::trunc);
+    std::ofstream out(RunDir() / kFile, std::ios::trunc);
     for (const auto &[k, v] : values) {
         out << k << "=" << v << "\n";
     }
 }
+
+} // namespace
+
+bool Online() {
+    return Read()["online"] != "off";
+}
+
+bool OnlineFlotsam() {
+    static const bool flotsam = Read()["online_model"] == "flotsam"; // asked for every second
+    return flotsam;
+}
+
+std::vector<uint8_t> OnlineKey() {
+    const std::string    text = Read()["online_key"];
+    std::vector<uint8_t> key;
+    if (text.size() == 32 && text.find_first_not_of("0123456789abcdef") == std::string::npos) {
+        for (std::size_t i = 0; i < text.size(); i += 2) {
+            key.push_back(static_cast<uint8_t>(std::stoi(text.substr(i, 2), nullptr, 16)));
+        }
+    }
+    return key;
+}
+
+namespace {
+
+std::filesystem::path FlairMark(int flair) { return RunDir() / ("flair-" + std::to_string(flair)); }
+
+bool Marked(int flair) {
+    std::error_code failed;
+    if (std::filesystem::exists(FlairMark(flair), failed)) {
+        return true;
+    }
+    if (flair == online::kBugHunter) { // reports sent before there were marks left a copy
+        for (const auto &file : std::filesystem::directory_iterator(RunDir() / "sent_reports", failed)) {
+            if (file.path().extension() == ".zip") {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+struct Flairs {
+    std::array<bool, online::kFlairs> has{};
+    int                               shown = 0;
+    Uint64                            read = 0;
+};
+
+Flairs g_flairs;
+
+const Flairs &GetFlairs() {
+    if (g_flairs.read == 0 || SDL_GetTicks() - g_flairs.read > 1000) { // drawn every frame
+        std::string picked = Read()["flair"];
+        if (picked.empty()) {
+            std::ifstream(RunDir() / "flair-newest") >> picked;
+        }
+        g_flairs.shown = 0;
+        for (int flair = 1; flair < online::kFlairs; flair++) {
+            const bool has = Marked(flair);
+            g_flairs.has[static_cast<std::size_t>(flair)] = has;
+            if (has && (picked == std::to_string(flair) || (picked.empty() && flair == online::kBugHunter))) {
+                g_flairs.shown = flair;
+            }
+        }
+        g_flairs.read = std::max<Uint64>(SDL_GetTicks(), 1);
+    }
+    return g_flairs;
+}
+
+} // namespace
+
+int OnlineFlair() { return GetFlairs().shown; }
+
+bool HasFlair(int flair) { return flair > 0 && flair < online::kFlairs && GetFlairs().has[static_cast<std::size_t>(flair)]; }
+
+void StepFlair(int direction) {
+    int flair = OnlineFlair();
+    do {
+        flair = (flair + direction + online::kFlairs) % online::kFlairs;
+    } while (flair != 0 && !HasFlair(flair));
+    Write("flair", std::to_string(flair));
+    g_flairs.read = 0;
+}
+
+void SetOnline(bool on) {
+    Write("online", on ? "on" : "off");
+}
+
+void Season() {
+    static bool done = false;
+    if (std::exchange(done, true)) {
+        return;
+    }
+    std::tm end{};
+    end.tm_year = 2027 - 1900;
+    end.tm_mday = 2; // the first moment of 2 January 2027, by the device's clock
+    end.tm_isdst = -1;
+    if (std::time(nullptr) >= std::mktime(&end) || HasFlair(online::kDiamond)) {
+        return;
+    }
+    std::ofstream(FlairMark(online::kDiamond)).flush();
+    // Shown until the player picks another.
+    std::ofstream(RunDir() / "flair-newest", std::ios::trunc) << online::kDiamond;
+    g_flairs.read = 0;
+    CT_LOG_INFO(Menu, "flair: the season's diamond");
+}
+
+} // namespace thor_settings
+
+#ifdef __ANDROID__
+
+namespace thor_settings {
+
+namespace {
 
 // The three power modes as the game's own options.
 struct PowerValues {
@@ -181,6 +299,27 @@ void StartedWell() {
     std::filesystem::remove(RunDir() / "driver-start.txt", error);
 }
 
+namespace {
+
+int g_lights = -1; // read once: asked for several times a second
+
+} // namespace
+
+int Lights() {
+    if (g_lights < 0) {
+        const std::string text = Read()["lights"];
+        g_lights = text == "off" ? 0 : text == "warnings" ? 1
+                                                          : 2;
+    }
+    return g_lights;
+}
+
+void SetLights(int mode) {
+    g_lights = mode;
+    Write("lights", mode == 0 ? "off" : mode == 1 ? "warnings"
+                                                  : "full");
+}
+
 bool AutoUpdate() {
     std::error_code error;
     return !std::filesystem::exists(RunDir() / "no-auto-update", error);
@@ -193,110 +332,6 @@ void SetAutoUpdate(bool on) {
     } else {
         std::ofstream(RunDir() / "no-auto-update") << "set on the Thor's Settings tab\n";
     }
-}
-
-bool Online() {
-    return Read()["online"] != "off";
-}
-
-bool OnlineFlotsam() {
-    static const bool flotsam = Read()["online_model"] == "flotsam"; // asked for every second
-    return flotsam;
-}
-
-std::vector<uint8_t> OnlineKey() {
-    const std::string    text = Read()["online_key"];
-    std::vector<uint8_t> key;
-    if (text.size() == 32 && text.find_first_not_of("0123456789abcdef") == std::string::npos) {
-        for (std::size_t i = 0; i < text.size(); i += 2) {
-            key.push_back(static_cast<uint8_t>(std::stoi(text.substr(i, 2), nullptr, 16)));
-        }
-    }
-    return key;
-}
-
-namespace {
-
-std::filesystem::path FlairMark(int flair) { return RunDir() / ("flair-" + std::to_string(flair)); }
-
-bool Marked(int flair) {
-    std::error_code failed;
-    if (std::filesystem::exists(FlairMark(flair), failed)) {
-        return true;
-    }
-    if (flair == online::kBugHunter) { // reports sent before there were marks left a copy
-        for (const auto &file : std::filesystem::directory_iterator(RunDir() / "sent_reports", failed)) {
-            if (file.path().extension() == ".zip") {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-struct Flairs {
-    std::array<bool, online::kFlairs> has{};
-    int                               shown = 0;
-    Uint64                            read = 0;
-};
-
-Flairs g_flairs;
-
-const Flairs &GetFlairs() {
-    if (g_flairs.read == 0 || SDL_GetTicks() - g_flairs.read > 1000) { // drawn every frame
-        std::string picked = Read()["flair"];
-        if (picked.empty()) {
-            std::ifstream(RunDir() / "flair-newest") >> picked;
-        }
-        g_flairs.shown = 0;
-        for (int flair = 1; flair < online::kFlairs; flair++) {
-            const bool has = Marked(flair);
-            g_flairs.has[static_cast<std::size_t>(flair)] = has;
-            if (has && (picked == std::to_string(flair) || (picked.empty() && flair == online::kBugHunter))) {
-                g_flairs.shown = flair;
-            }
-        }
-        g_flairs.read = std::max<Uint64>(SDL_GetTicks(), 1);
-    }
-    return g_flairs;
-}
-
-} // namespace
-
-int OnlineFlair() { return GetFlairs().shown; }
-
-bool HasFlair(int flair) { return flair > 0 && flair < online::kFlairs && GetFlairs().has[static_cast<std::size_t>(flair)]; }
-
-void StepFlair(int direction) {
-    int flair = OnlineFlair();
-    do {
-        flair = (flair + direction + online::kFlairs) % online::kFlairs;
-    } while (flair != 0 && !HasFlair(flair));
-    Write("flair", std::to_string(flair));
-    g_flairs.read = 0;
-}
-
-void SetOnline(bool on) {
-    Write("online", on ? "on" : "off");
-}
-
-void Season() {
-    static bool done = false;
-    if (std::exchange(done, true)) {
-        return;
-    }
-    std::tm end{};
-    end.tm_year = 2027 - 1900;
-    end.tm_mday = 2; // the first moment of 2 January 2027, by the device's clock
-    end.tm_isdst = -1;
-    if (std::time(nullptr) >= std::mktime(&end) || HasFlair(online::kDiamond)) {
-        return;
-    }
-    std::ofstream(FlairMark(online::kDiamond)).flush();
-    // Shown until the player picks another.
-    std::ofstream(RunDir() / "flair-newest", std::ios::trunc) << online::kDiamond;
-    g_flairs.read = 0;
-    CT_LOG_INFO(Menu, "flair: the season's diamond");
 }
 
 } // namespace thor_settings
@@ -330,37 +365,17 @@ const std::string &StartedDriver() {
     return none;
 }
 
+int Lights() {
+    return 0;
+}
+
+void SetLights(int) {}
+
 bool AutoUpdate() {
     return true;
 }
 
 void SetAutoUpdate(bool) {}
-
-bool Online() {
-    return false;
-}
-
-void SetOnline(bool) {}
-
-bool OnlineFlotsam() {
-    return false;
-}
-
-std::vector<uint8_t> OnlineKey() {
-    return {};
-}
-
-int OnlineFlair() {
-    return 0;
-}
-
-bool HasFlair(int) {
-    return false;
-}
-
-void StepFlair(int) {}
-
-void Season() {}
 
 } // namespace thor_settings
 

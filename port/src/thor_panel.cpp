@@ -21,13 +21,16 @@
 #include "log/log.hpp"
 #include "mainloop.hpp"
 #include "online_hub.hpp"
+#include "online_visitor.hpp"
 #include "online_words.hpp"
+#include "partner.hpp"
 #include "platform/config.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/face_buttons.hpp"
 #include "platform/gpu_driver.hpp"
 #include "platform/overlay.hpp"
 #include "platform/save_sync.hpp"
+#include "platform/thor_lights.hpp"
 #include "platform/thor_settings.hpp"
 #include "thor_bridge.hpp"
 #include "thor_idea_hints.hpp"
@@ -102,7 +105,19 @@ int g_party_press = -1; // the switch button a finger went down on
 
 constexpr int kPageInvent = 5;
 constexpr int kPageSettings = 6;
-constexpr int kPageChat = 7; // the hub's; no tab of its own
+constexpr int kPageChat = 7;     // the hub's; no tab of its own
+constexpr int kPagePartners = 8; // the Party tab's in town, and behind a button of its page in a dungeon
+
+// The three partners who are kept, and in town who could be one.
+Box PartnerRow(int i) { return {40, 150.0f + (165.0f * static_cast<float>(i)), 1160, 150}; }
+
+Box PartnerButton(int i) { return {PartnerRow(i).x + 860, PartnerRow(i).y + 25, 280, 100}; }
+
+Box PartnerNear(int i) { return {40.0f + (590.0f * static_cast<float>(i % 2)), 710.0f + (105.0f * static_cast<float>(i / 2)), 570, 95}; }
+
+constexpr Box         kPartnersOpen{255, 50, 240, 100}; // on Max's card, beside his name
+constexpr Box         kPartnersBack{960, 40, 220, 80};
+constexpr std::size_t kNearShown = 4;
 
 std::vector<std::function<void()>> g_setting_jobs; // the Settings tab's changes, run by ProcessTick
 
@@ -607,6 +622,7 @@ WeaponRef   g_d_weapon;
 int         g_d_bag = -1;
 Place       g_d_place;
 int         g_d_item_no = 0;
+int         g_d_spectrum_of = 0;        // the item it was Spectrumized from, when it was
 int         g_d_left = 0, g_d_cost = 0; // synthesis points the weapon has and the sphere uses
 int         g_d_total = 0;              // how many of the item are in the stack (throwing away)
 std::string g_d_name, g_d_name2;
@@ -742,6 +758,7 @@ void MenuTap(int row) {
         case ItemCommand::Spectrumize:
             g_d_bag = g_menu_place.index;
             g_d_item_no = g_menu_item_no;
+            g_d_spectrum_of = g_menu_spectrum_of;
             g_d_name = g_menu_name;
             g_d_limit = command.arg;
             g_d_count = 1;
@@ -750,6 +767,7 @@ void MenuTap(int row) {
         case ItemCommand::Discard:
             g_d_place = g_menu_place;
             g_d_item_no = g_menu_item_no;
+            g_d_spectrum_of = g_menu_spectrum_of;
             g_d_name = g_menu_name;
             g_d_total = g_menu_count;
             g_dialog = Dialog::Discard;
@@ -913,6 +931,7 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                     g_d_name = card.name;
                     g_d_name2 = card.builds[g_w_build].name;
                     g_d_item_no = card.builds[g_w_build].item_no;
+                    g_d_spectrum_of = 0;
                     g_dialog = Dialog::BuildUp;
                 }
                 break;
@@ -924,6 +943,7 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                         g_d_weapon = g_ws.weapons[weapon].ref;
                         g_d_bag = g_ws.spheres[g_w_src].bag;
                         g_d_item_no = g_ws.spheres[g_w_src].item_no;
+                        g_d_spectrum_of = g_ws.spheres[g_w_src].spectrum_of;
                         g_d_name = g_ws.spheres[g_w_src].name;
                         g_d_name2 = g_ws.weapons[weapon].name;
                         g_d_left = g_ws.weapons[weapon].points_left;
@@ -939,6 +959,7 @@ bool WeaponsTouch(int action, float x, float y, bool live) {
                     if (card.allowed) {
                         g_d_bag = card.bag;
                         g_d_item_no = card.item_no;
+                        g_d_spectrum_of = 0;
                         g_d_name = card.name;
                         g_d_limit = card.limit;
                         g_d_count = 1;
@@ -1049,7 +1070,7 @@ bool TownTouch(int action, float x, float y) {
 // actions for the game for ProcessTick. Called from the draw, so the tabs answer in a town or a menu too. items_live: the
 // character is in play, so the items can be used and moved.
 bool        SettingsTouch(int action, float x, float y);
-extern bool g_setting_online, g_setting_groups;
+extern bool g_setting_online, g_setting_groups, g_setting_who;
 
 // In a town, where the bar's three item buttons are no use: Chat and how many are here while others can be, and the Ridepod's
 // between them once Max has one. Without it Chat has that place too.
@@ -1064,6 +1085,18 @@ Box ChatBox() {
 }
 
 Box PhraseBox(int i) { return {50.0f + 390.0f * static_cast<float>(i % 3), 170.0f + 185.0f * static_cast<float>(i / 3), 360, 160}; }
+
+// Who is near in town and not kept yet.
+std::vector<online::Person> PartnersNear() {
+    std::vector<online::Person> people = online::People(kNearShown + partner::kKept);
+    std::erase_if(people, [](const online::Person &who) {
+        return std::ranges::any_of(partner::Cards(), [&](const partner::Card &card) { return card.who.name == who.name; });
+    });
+    if (people.size() > kNearShown) {
+        people.resize(kNearShown);
+    }
+    return people;
+}
 
 bool HubTouch(int action, float x, float y) {
     static bool held = false; // the finger went down on one of these
@@ -1093,11 +1126,58 @@ bool HubTouch(int action, float x, float y) {
         const bool open = g_page == kPageSettings && g_setting_groups;
         g_page = open ? -1 : kPageSettings;
         g_setting_online = g_setting_groups = !open;
+        g_setting_who = false;
     } else if (g_page == kPageChat) {
         for (int i = 0; i < static_cast<int>(online::kEmotes.size()); i++) {
             if (PhraseBox(i).Contains(x, y)) {
                 online::Say(i);
                 g_page = -1; // back to the town, to see it said
+            }
+        }
+    }
+    return true;
+}
+
+// In town the Party tab is the partners' page; in a dungeon it has a button for it.
+bool PartnersOpen() { return g_page == kPagePartners || (g_page == kPageParty && !InDungeon()); }
+
+bool PartnersTouch(int action, float x, float y) {
+    static bool held = false;
+    if (action == 0) {
+        held = TabAt(x, y) < 0 && y < kBar.y;
+        return held;
+    }
+    if (!held) {
+        return false;
+    }
+    if (action != 1) {
+        return true;
+    }
+    held = false;
+    const auto &cards = partner::Cards();
+    if (InDungeon() && kPartnersBack.Contains(x, y)) {
+        g_page = kPageParty;
+        return true;
+    }
+    for (int i = 0; i < static_cast<int>(cards.size()); i++) {
+        if (!PartnerButton(i).Contains(x, y)) {
+            continue;
+        }
+        if (!InDungeon()) {
+            partner::Drop(static_cast<std::size_t>(i));
+        } else if (partner::Called() == i) {
+            partner::SendBack();
+        } else if (InPlay()) {
+            partner::Call(static_cast<std::size_t>(i));
+        }
+        return true;
+    }
+    if (!InDungeon()) {
+        const auto people = PartnersNear();
+        for (int i = 0; i < static_cast<int>(people.size()); i++) {
+            if (PartnerNear(i).Contains(x, y)) {
+                partner::Keep(people[static_cast<std::size_t>(i)]);
+                break;
             }
         }
     }
@@ -1183,6 +1263,9 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         if (g_page == kPageMap && TownTouch(event.action, x, y)) {
             continue;
         }
+        if (PartnersOpen() && PartnersTouch(event.action, x, y)) {
+            continue;
+        }
         if (g_page == kPageParty) {
             for (int c = 0; c < 2; c++) {
                 if (c == 1 && !g_monica_shown) {
@@ -1214,6 +1297,12 @@ void HandleTouches(const Snapshot &now, bool items_live) {
                 continue;
             }
             if (g_party_press != -1) {
+                continue;
+            }
+            if (kPartnersOpen.Contains(x, y)) {
+                if (event.action == 1 && !g_finger_moved) {
+                    g_page = kPagePartners;
+                }
                 continue;
             }
         }
@@ -1300,7 +1389,7 @@ void HandleTouches(const Snapshot &now, bool items_live) {
         } else if (event.action == 1) {
             if (g_hit == Hit::Tab) {
                 if (TabBox(g_tab_src).Contains(x, y) && kTabUsable[g_tab_src]) {
-                    g_page = g_page == g_tab_src ? -1 : g_tab_src; // the open page's tab closes it
+                    g_page = g_page == g_tab_src || (g_page == kPagePartners && g_tab_src == kPageParty) ? -1 : g_tab_src; // the open page's tab closes it
                     CT_LOG_INFO(Menu, "thor: page {}", g_page < 0 ? "closed" : kTabName[g_page]);
                     g_selected = {false, -1};
                     g_idea_popup = g_idea_press = -1;
@@ -1889,7 +1978,7 @@ void DrawBar(const Snapshot &now) {
             continue;
         }
         const Box  box = TabBox(i);
-        const bool open = g_page == i;
+        const bool open = g_page == i || (i == kPageParty && g_page == kPagePartners);
         const bool pressed = g_hit == Hit::Tab && g_tab_src == i;
         Rect(box, open ? 0x5A : kPlate.r, open ? 0x3A : kPlate.g, open ? 0x1C : kPlate.b, pressed ? 120 : 220);
         if (kTabUsable[i]) {
@@ -3121,7 +3210,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "OK", true);
     } else if (g_dialog == Dialog::Fuse) {
         Text("SYNTHESIZE?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 100, 3);
         std::snprintf(line, sizeof line, "INTO %.34s", g_d_name2.c_str());
@@ -3146,7 +3235,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "SYNTHESIZE", live);
     } else if (g_dialog == Dialog::BuildUp) {
         Text("BUILD UP?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 100, 3);
         std::snprintf(line, sizeof line, "BECOMES %.30s", g_d_name2.c_str());
@@ -3156,7 +3245,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "BUILD UP", live);
     } else if (g_dialog == Dialog::Discard) {
         Text("THROW AWAY?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 110, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 110, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 116, 3);
         std::snprintf(line, sizeof line, "ALL %d WILL BE LOST", g_d_total);
@@ -3165,7 +3254,7 @@ void DrawDialog(bool live) {
         DrawButton(DialogButton(1), "THROW AWAY", live);
     } else {
         Text("SPECTRUMIZE?", tx, kDialog.y + 36, 4);
-        Icon(g_d_item_no, tx, kDialog.y + 96, 72);
+        Icon(g_d_item_no, tx, kDialog.y + 96, 72, g_d_spectrum_of);
         std::snprintf(line, sizeof line, "%.40s", g_d_name.c_str());
         Text(line, tx + 90, kDialog.y + 100, 3);
         Text("BECOMES A SYNTHSPHERE AT THE TOP OF THE LIST", tx + 90, kDialog.y + 140, 2);
@@ -3306,7 +3395,8 @@ std::string IdeaHint(const Idea &idea, const IdeaList &list) {
     return text;
 }
 
-// Photos worth a warning where the player stands: every scoop of the dungeon or area, and the ideas that can be lost for good.
+// Photos worth a warning where the player stands and not taken yet: every scoop of the dungeon or area, and the ideas that can be
+// lost for good.
 // The dungeons in the order the game numbers them; towns are matched by their map file's name, where it is known.
 const char *AlertArea(const Snapshot &now) {
     static const char *const kDungeon[7] = {"Underground Channel", "Rainbow Butterfly Wood", "Starlight Canyon", "Ocean's Roar Cave",
@@ -3328,7 +3418,7 @@ std::vector<const AlertRow *> AlertsHere(const Snapshot &now) {
         return found;
     }
     for (const AlertRow &row : AlertRows()) {
-        if (std::string(row.area).rfind(area, 0) == 0) {
+        if (std::string(row.area).rfind(area, 0) == 0 && !HasPhoto(row.photo_no)) {
             found.push_back(&row);
         }
     }
@@ -3384,6 +3474,10 @@ void DrawAlertBanner(const Snapshot &now) {
 void DrawAlertPopup() {
     const Snapshot now = ReadSnapshot();
     const auto     alerts = AlertsHere(now);
+    if (alerts.empty()) {
+        g_idea_popup = -1; // the last one was taken, or the player went elsewhere
+        return;
+    }
     Rect({0, 0, kWidth, kBar.y}, 0, 0, 0, 170);
     const Box box{70, 90, 1100, 780};
     Rect(box, 0x1C, 0x10, 0x08);
@@ -3505,7 +3599,65 @@ void DrawInventPage(const Snapshot &now) {
 
 // ---- The Party tab: Max and Monica, and one tap to switch ----------------------------------------------------------------
 
+void DrawPartnersPage(bool live) {
+    const bool dungeon = InDungeon();
+    Plate({40, 30, 1160, 100});
+    Text("PARTNERS", 70, 56, 5);
+    if (dungeon) {
+        DrawButton(kPartnersBack, "BACK", true);
+    } else {
+        Text("CALL THEM IN DUNGEONS", 700, 66, 2);
+    }
+    const auto &cards = partner::Cards();
+    for (int i = 0; i < static_cast<int>(partner::kKept); i++) {
+        const Box row = PartnerRow(i);
+        if (i >= static_cast<int>(cards.size())) {
+            Rect(row, 0x08, 0x05, 0x03, 150);
+            Frame(row, 2, kGoldDim.r, kGoldDim.g, kGoldDim.b);
+            Text(dungeon ? "EMPTY: ADD SOMEONE YOU MEET IN TOWN" : "EMPTY: ADD SOMEONE BELOW", row.x + 30, row.y + 60, 2);
+            continue;
+        }
+        const partner::Card &card = cards[static_cast<std::size_t>(i)];
+        const bool           here = dungeon && partner::Called() == i;
+        Plate(row, here ? kGoldBright : kGoldDim, 200);
+        Text(card.who.name.c_str(), row.x + 24, row.y + 20, 3);
+        Text(card.who.chara == online::kFlotsam ? "FLOTSAM" : card.who.chara == USER_CHARA_MONICA ? "MONICA"
+                                                                                                  : "MAX",
+             row.x + 620, row.y + 30, 2);
+        char line[32];
+        std::snprintf(line, sizeof line, "ENERGY %d", static_cast<int>(std::ceil(card.energy)));
+        const Box bar{row.x + 24, row.y + 90, 800, 36};
+        Bar(bar, card.energy / partner::kFull, {0x38, 0x88, 0xE0});
+        Text(line, bar.x + 12, bar.y + 8, 2);
+        const bool rests = dungeon && card.energy <= 0.0f;
+        DrawButton(PartnerButton(i), !dungeon ? "REMOVE" : here ? "SEND BACK"
+                                                       : rests  ? "RESTING"
+                                                                : "CALL",
+                   !dungeon || here || (live && !rests));
+    }
+    if (dungeon) {
+        Text("THEY FIGHT WHAT YOU LOCK ON TO, AND REST ON THE NEXT FLOOR", 60, 690, 2);
+        return;
+    }
+    Text(online::InHub() ? "NEAR YOU: TAP TO ADD" : "GO TO A TOWN WITH OTHER PLAYERS TO MEET SOMEONE", 50, 662, 2);
+    const auto people = PartnersNear();
+    const bool room = cards.size() < partner::kKept;
+    for (int i = 0; i < static_cast<int>(people.size()); i++) {
+        const online::Person &who = people[static_cast<std::size_t>(i)];
+        const Box             box = PartnerNear(i);
+        Plate(box, room ? kGold : kGoldDim, 200);
+        PressTint(box);
+        Text(who.name.c_str(), box.x + 20, box.y + 16, 2);
+        Text(who.ghost ? "GHOST" : "HERE NOW", box.x + 20, box.y + 54, 2);
+        Text(room ? "ADD" : "FULL", box.x + 460, box.y + 34, 3);
+    }
+}
+
 void DrawPartyPage(bool live) {
+    if (!InDungeon()) {
+        DrawPartnersPage(live);
+        return;
+    }
     const PartySnapshot party = ReadParty();
     if (!party.valid) {
         Text("THE PARTY CAN BE SWITCHED IN DUNGEONS", 40, 40, 3);
@@ -3525,6 +3677,9 @@ void DrawPartyPage(bool live) {
         const Box card = PartyCard(c);
         Plate(card, member.active ? kGoldBright : kGoldDim, 200);
         Text(kName[c], card.x + 24, card.y + 20, 5);
+        if (c == 0) {
+            DrawButton(kPartnersOpen, partner::Called() >= 0 ? "WITH YOU" : "PARTNERS", true);
+        }
         const Box button = PartySwitchBox(c);
         // The second form: Max's ridepod, Monica's monster.
         {
@@ -3596,6 +3751,7 @@ enum class SettingRow {
     Overlay,
     Power,
     Driver,
+    Lights,
     Autosave,
     SkipIntro,
     AutoUpdate,
@@ -3611,6 +3767,7 @@ constexpr int kOnlineRow = static_cast<int>(SettingRow::Online);
 constexpr Box kSettingOther{790, 36, 400, 68};
 bool          g_setting_online = false; // the second page is open
 bool          g_setting_groups = false; // and over it the town's groups
+bool          g_setting_who = false;    // and over those, who is in the player's own
 
 constexpr int kGroupsShown = 14; // and the button for a new one
 
@@ -3619,13 +3776,13 @@ Box GroupBox(int i) { return {40.0f + 393.0f * static_cast<float>(i % 3), 190.0f
 // One wide button in place of a value and its arrows.
 bool Wide(SettingRow row) { return row == SettingRow::SaveSync || row == SettingRow::Group || row == SettingRow::Report; }
 
-Box SettingBox(int row) { return {40, 130.0f + 99.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 90}; }
+Box SettingBox(int row) { return {40, 124.0f + 89.0f * static_cast<float>(row < kOnlineRow ? row : row - kOnlineRow), 1160, 83}; }
 
-Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 9, 72, 72}; }
+Box SettingPrev(int row) { return {SettingBox(row).x + 640, SettingBox(row).y + 6, 72, 71}; }
 
-Box SettingValue(int row) { return {SettingBox(row).x + 720, SettingBox(row).y + 9, 340, 72}; }
+Box SettingValue(int row) { return {SettingBox(row).x + 720, SettingBox(row).y + 6, 340, 71}; }
 
-Box SettingNext(int row) { return {SettingBox(row).x + 1068, SettingBox(row).y + 9, 72, 72}; }
+Box SettingNext(int row) { return {SettingBox(row).x + 1068, SettingBox(row).y + 6, 72, 71}; }
 
 int g_setting_press = -1; // row * 3 + (0 prev, 1 value, 2 next)
 
@@ -3682,6 +3839,10 @@ std::string SettingValueText(SettingRow row) {
             return "";
         case SettingRow::Driver:
             return DriverName(config.gpu_driver);
+        case SettingRow::Lights: {
+            constexpr const char *kModes[] = {"OFF", "WARNINGS", "FULL"};
+            return thor_lights::Available() ? kModes[static_cast<int>(thor_lights::GetMode())] : "NOT HERE";
+        }
         case SettingRow::Autosave:
             return config.autosave ? "ON" : "OFF";
         case SettingRow::SkipIntro:
@@ -3731,6 +3892,9 @@ void StepSetting(SettingRow row, int direction) {
             ConfigChange(config);
             break;
         }
+        case SettingRow::Lights:
+            thor_lights::SetMode(static_cast<thor_lights::Mode>(cycle(static_cast<int>(thor_lights::GetMode()), 3)));
+            break;
         case SettingRow::Autosave: {
             Config config = ConfigGet();
             config.autosave = !config.autosave;
@@ -3771,7 +3935,7 @@ void StepSetting(SettingRow row, int direction) {
 }
 
 const char *SettingLabel(SettingRow row) {
-    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "GRAPHICS DRIVER", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "CHANGE GROUP", "FEEDBACK"};
+    constexpr const char *kLabels[] = {"BUTTON COLOURS", "TOP SCREEN INFO", "POWER", "GRAPHICS DRIVER", "STICK LIGHTS", "AUTOSAVE", "SKIP INTRO", "AUTO UPDATES", "SAVE SYNC", "ONLINE FEATURES", "FLAIR", "CHANGE GROUP", "FEEDBACK"};
     return kLabels[static_cast<int>(row)];
 }
 
@@ -3795,6 +3959,16 @@ const char *SettingHelp(SettingRow row) {
             return "";
         case SettingRow::Driver:
             return ConfigGet().gpu_driver != thor_settings::StartedDriver() ? "From the next time the game starts" : "Turnip keeps a steadier frame rate";
+        case SettingRow::Lights:
+            switch (thor_lights::GetMode()) {
+                case thor_lights::Mode::Off:
+                    return "Your own colours, always";
+                case thor_lights::Mode::Warnings:
+                    return "Health or a weapon is low";
+                case thor_lights::Mode::Full:
+                    return "Who you play, and low health or weapon";
+            }
+            return "";
         case SettingRow::Autosave:
             return "Saves on reaching a town or a floor";
         case SettingRow::SkipIntro:
@@ -3804,7 +3978,7 @@ const char *SettingHelp(SettingRow row) {
         case SettingRow::SaveSync: {
             const std::string  status = SaveSyncStatus();
             static std::string line;
-            line = status == "Off" ? std::string("Keep saves in step with a folder") : status.substr(0, 40);
+            line = status == "Off" ? std::string("The folder your cloud saves are kept in") : status.substr(0, 40);
             return line.c_str();
         }
         case SettingRow::Online:
@@ -3855,20 +4029,39 @@ void DrawGroupsPage() {
         DrawButton(box, "", here || !full);
         Text(title.c_str(), box.x + 24, box.y + 24, 4);
         char line[40];
-        std::snprintf(line, sizeof line, "%d / %d  %s", group.players, online::kGroupSize, here ? "YOU ARE HERE" : full ? "FULL"
-                                                                                                                        : "TAP TO JOIN");
+        std::snprintf(line, sizeof line, "%d / %d  %s", group.players, online::kGroupSize, here ? "HERE: SEE WHO" : full ? "FULL"
+                                                                                                                         : "TAP TO JOIN");
         Text(line, box.x + 24, box.y + 84, 2);
+    }
+}
+
+// Who is in the player's own group, and where: so that friends in one town find each other.
+void DrawMembersPage() {
+    const std::vector<online::Member> members = online::Members();
+    for (std::size_t i = 0; i < members.size(); i++) {
+        const online::Member &member = members[i];
+        const Box             box{40, 134.0f + (90.0f * static_cast<float>(i)), 1160, 80};
+        Plate(box, member.you ? kGoldBright : kGoldDim, 200);
+        Text((member.name + (member.you ? " (YOU)" : "")).c_str(), box.x + 24, box.y + 26, 3);
+        Text(member.place.empty() ? "SOMEWHERE IN TOWN" : member.place.c_str(), box.x + 600, box.y + 26, 3);
     }
 }
 
 void DrawSettingsPage() {
     g_setting_groups = g_setting_groups && g_setting_online && online::InHub();
+    g_setting_who = g_setting_who && g_setting_groups;
     Plate({40, 30, 1160, 80});
-    Text(g_setting_groups ? "CHANGE GROUP" : g_setting_online ? "ONLINE SETTINGS"
-                                                              : "SETTINGS",
-         70, 48, 5);
+    const std::string title = g_setting_who      ? "GROUP " + std::to_string(online::GetStatus().group)
+                              : g_setting_groups ? "CHANGE GROUP"
+                              : g_setting_online ? "ONLINE SETTINGS"
+                                                 : "SETTINGS";
+    Text(title.c_str(), 70, 48, 5);
     if (online::Available()) {
         DrawButton(kSettingOther, g_setting_online ? "BACK" : "ONLINE SETTINGS", true);
+    }
+    if (g_setting_who) {
+        DrawMembersPage();
+        return;
     }
     if (g_setting_groups) {
         DrawGroupsPage();
@@ -3878,8 +4071,8 @@ void DrawSettingsPage() {
         const auto row = static_cast<SettingRow>(i);
         const Box  box = SettingBox(i);
         Plate(box, kGoldDim, 200);
-        Text(SettingLabel(row), box.x + 24, box.y + 13, 3);
-        Text(SettingHelp(row), box.x + 24, box.y + 56, 2);
+        Text(SettingLabel(row), box.x + 24, box.y + 10, 3);
+        Text(SettingHelp(row), box.x + 24, box.y + 51, 2);
         const std::string value = SettingValueText(row);
         if (Wide(row)) {
             const Box button{SettingPrev(i).x, SettingValue(i).y, SettingNext(i).x + SettingNext(i).w - SettingPrev(i).x, SettingValue(i).h};
@@ -3900,6 +4093,9 @@ bool SettingsTouch(int action, float x, float y) {
     auto hit = [&]() {
         if (online::Available() && kSettingOther.Contains(x, y)) {
             return kSettingRows * 3;
+        }
+        if (g_setting_who) {
+            return -1;
         }
         if (g_setting_groups) {
             const int shown = std::min(static_cast<int>(online::Groups().size()), kGroupsShown);
@@ -3933,14 +4129,16 @@ bool SettingsTouch(int action, float x, float y) {
         g_setting_press = hit();
     } else if (action == 1) {
         if (g_setting_press == kSettingRows * 3 && hit() == g_setting_press) {
-            if (!std::exchange(g_setting_groups, false)) {
+            if (!std::exchange(g_setting_who, false) && !std::exchange(g_setting_groups, false)) {
                 g_setting_online = !g_setting_online;
             }
         } else if (g_setting_press > kSettingRows * 3 && hit() == g_setting_press) {
             const std::vector<online::Group> &groups = online::Groups();
             const auto                        i = static_cast<std::size_t>(g_setting_press - (kSettingRows * 3) - 1);
             const bool                        fresh = i >= std::min(groups.size(), static_cast<std::size_t>(kGroupsShown));
-            if (!fresh || online::GetStatus().here > 1) {
+            if (!fresh && groups[i].number == online::GetStatus().group) {
+                g_setting_who = true;
+            } else if (!fresh || online::GetStatus().here > 1) {
                 online::ChangeGroup(fresh ? 0 : groups[i].number);
             }
         } else if (g_setting_press >= 0 && hit() == g_setting_press) {
@@ -4056,6 +4254,9 @@ void DrawPanel() {
                 break;
             case kPageChat:
                 DrawChatPage();
+                break;
+            case kPagePartners:
+                DrawPartnersPage(in_play);
                 break;
             default:
                 break;

@@ -474,9 +474,10 @@ payloads and archived originals are never modified. No import markers are read o
 written; any existing `.save-imports/` directory is left untouched. When moving or
 backing up a save root, include `saves/`, both card directories and `imported/`.
 
-The save data uses the host layout of `CSaveData`; PS2-console save images (0x659C0
-bytes) are not converted and stay listed as "Unusable save (size)". Photo album and
-separate bonus-data storage keep their raw files and existing paths.
+The save data uses the host layout of `CSaveData`; a PS2-console save image (0x659C0
+bytes) lying in a card directory is not converted and stays listed as "Unusable save
+(size)". It can be brought in from the load screen instead, see "PlayStation 2 saves".
+Photo album and separate bonus-data storage keep their raw files and existing paths.
 
 Save rows, the unused-file row, new-save/overwrite/load prompts, operation failure
 notices and Finny Frenzy confirmations use the disc's retail localized messages.
@@ -503,6 +504,25 @@ menu available for retry. A process interrupted before publication leaves the
 previous save and may leave a `<filename>.<hex>.tmp` file; these temporary files
 can be removed while the game is closed. A load reads and validates the complete
 file before changing the live game state.
+
+#### PlayStation 2 saves
+
+The load screen ends with a row "PlayStation 2 save", which opens the system's file
+window (`file_pick.cpp`). It takes a memory card image (`.ps2`, with or without the 16
+check bytes per page), a `.psu`, a `.max`, or the bare save file `BESCES-51190dkcl<N>`;
+the contents decide what a file is, not its name (`ps2_save.cpp`). Every save of the
+game found in it becomes a new JSON save under the first free number. No save is ever
+replaced, a save that is already listed is not added again, and the chosen file is only
+read. The row is missing where there is no file window, as in headless runs.
+
+The PS2 layout differs from the host's only in the 30 `USER_PICTURE_INFO` records of the
+inventory, 0x18 bytes there and 0x20 here because of their pointer. The check digits are
+verified over the PS2 layout first. Town layouts are read from the town records, as for
+the legacy saves. Photos come with their pictures, which are in the save too.
+
+US saves (`BASCUS-97213...`) have the same layout and are taken as well. The US game
+counts its clock in 60ths of a second, so the play time, the last parameter refresh and
+the aquarium's last refresh are turned into 50ths. It writes 0 as the save counter.
 
 ### Retail data fixes
 

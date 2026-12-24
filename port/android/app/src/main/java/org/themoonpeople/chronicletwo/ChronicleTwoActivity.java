@@ -52,10 +52,12 @@ public final class ChronicleTwoActivity extends SDLActivity {
         applyImmersive();
         if (secondScreen != null) secondScreen.start();
         if (saveSync != null) saveSync.startPolling();
+        ChronicleTwoLights.resume(this, runDir());
     }
 
     @Override
     protected void onPause() {
+        ChronicleTwoLights.pause(runDir());
         if (secondScreen != null) secondScreen.stop();
         if (saveSync != null) saveSync.stopPolling();
         super.onPause();
@@ -66,8 +68,16 @@ public final class ChronicleTwoActivity extends SDLActivity {
         return saveSync != null ? saveSync.status() : "Off";
     }
 
+    public String saveSyncState() {
+        return saveSync != null ? saveSync.state() : "off";
+    }
+
+    public String saveSyncFolder() {
+        return saveSync != null ? saveSync.folder() : "";
+    }
+
     public void saveSyncPick() {
-        runOnUiThread(() -> saveSync.pick());
+        if (saveSync.askToPick()) runOnUiThread(() -> saveSync.pick());
     }
 
     public void saveSyncClear() {

@@ -11,14 +11,14 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 ## What you need
 
 - An AYN Thor.
-- Your own copy of **Dark Chronicle (PAL)** as an `.iso` file. No game data comes with the app.
+- Your own copy of **Dark Chronicle** (PAL) or **Dark Cloud 2** (US) as an `.iso` file. No game data comes with the app.
 - About 11 GB of free space while the game data is set up (about 4 GB once it is done).
 
 No PC is needed: everything is set up on the Thor.
 
 ## Installing
 
-1. Copy your `Dark Chronicle (PAL).iso` onto the Thor, for example into `Download`.
+1. Copy your disc image (`.iso`) onto the Thor, for example into `Download`.
 2. Download the latest APK from the [Releases page](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases)
    and install it.
 3. Open **Dark Chronicle** and choose which face buttons your Thor has (white, black or coloured), so the game's
@@ -55,9 +55,14 @@ There is nothing to sign up for.
 - **Meeting a friend:** tap **HERE** on the bottom screen, or **Settings > Online Settings > Change Group**, and pick the same group.
 - **Ghosts:** the grey, see-through figures are recorded walks, some of players who were here before and some put in to start the towns off.
   Your own latest walk in each town may be shown to others, with your made-up name and clothes.
+- **Who is online:** tap the group you are in for its players, their made-up names and where they are.
+- **Partners:** on the Party tab in town, add up to three people you meet. In a dungeon, call one to fight beside you. It is a copy that your game moves; the
+  player goes on with their own game.
+- **Chests of the fallen:** fall in a dungeon and a chest with an item like one of yours is left on that floor for others; you lose nothing. You may find
+  other people's, and some were put in to start things off.
 - **Ridepod:** once the story has given you one, take it out in these towns with its button on the bottom screen, online or not.
 - **What is shared:** where you walk, how your character looks, the phrases you pick and the mark beside your name, only while you are in
-  one of these towns. Not your saves, your real name or anything about your accounts. As with any online service, the server sees your internet
+  one of these towns. In a dungeon, only which floor's chests to look for and, if you fall, an item or two and your made-up name. Not your saves, your real name or anything about your accounts. As with any online service, the server sees your internet
   address while you are connected; it is not kept with the walks.
 - **The Waiting Room:** what you play while the game installs, and later from **Extras > Replay Install Demo** on the title menu. Your neighbours' fights
   show through the glass walls, live or as ghosts, and there is a high score table. It asks before it connects the first time. The server keeps your best score
@@ -71,8 +76,12 @@ There is nothing to sign up for.
 - **Power modes:** Standard (60 FPS at full resolution, cool and quiet, how it starts), High (up to 120 FPS, warmer) or Saver (30 FPS at the
   PS2's resolution, for the longest battery life). They set the frame rate and resolution, so those rows are locked in the game's own options.
 - **Top screen info:** off, a frame-rate counter, or frame rate with battery level and the time.
-- **Saves that move with you:** saves use the PC port's format and folder layout. Save sync keeps them in step with a
-  folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC.
+- **Saves that move with you:** saves use the PC port's format and folder layout. On any save screen, pick "Cloud save"
+  to keep a save in a folder you choose (Google Drive, Syncthing...), so the same save plays on the Thor and on a PC. Your other
+  saves stay on the device.
+- **PlayStation 2 saves:** at the end of the Continue screen, choose "PlayStation 2 save" and pick a memory card (`.ps2`), a `.psu` or a `.max` from a PS2 or an
+  emulator. Its saves are added to your list, and none of yours is replaced.
+- **Stick lights** show who you are playing, and warn of low health or a weapon about to break. **Settings > Stick Lights** changes or stops it.
 - **Updates** from this page's releases: at start the app says when one exists and what it contains, and you choose to install or skip it. You can switch the check off in Settings.
 - **Turnip graphics driver:** the app carries [Mesa](https://www.mesa3d.org/)'s free, open-source driver (MIT licence) and offers it at the first
   start, for a steadier frame rate. Change it in **Settings > Graphics Driver**. Another Turnip package put in the app's `drivers` folder can be
@@ -82,7 +91,8 @@ There is nothing to sign up for.
 
 This is a work in progress, built on a decompilation that is itself in progress, so expect rough edges.
 
-- PAL only for now; NTSC-U is planned.
+- PAL and US discs work; the Japanese one does not. The US version is in English only, and a few words the game takes from the app keep
+  their British spelling.
 - Ridepod information and controls are not built yet. The plan is to show them on the bottom screen while Max is in the Ridepod.
 - After a crash, the app offers to send a report the next time you open it. Nothing is sent without your say-so:
   [what it sends](docs/REPORTING_CRASHES.md#the-quick-way-let-the-app-send-it).

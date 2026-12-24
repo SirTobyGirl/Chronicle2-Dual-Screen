@@ -13,6 +13,60 @@ with open(root / "scripts/data/dark_cloud_2_ideas_and_scoops.csv", newline="", e
         if r["Name"].strip() and (r["Type"].strip() == "Scoop" or r["Missable"].strip() == "Yes"):
             alerts.append(r)
 
+# The game's own number for each photo of the alerts, which its idea book and scoop memo keep.
+PHOTO_NO = {
+    "Brave Little Linda": 1013,
+    "Clown Robo's Attack": 1014,
+    "Blackstone One": 246,
+    "Night Stalker": 1006,
+    "Runaway Dragon": 200,
+    "King Mardan": 2008,
+    "R. Butterfly United": 1015,
+    "Coal": 231,
+    "Fire House": 232,
+    "Hmmmm! Jurak": 2001,
+    "Gyumo's Yell": 1011,
+    "Phantom Memo-Eater": 1003,
+    "Flying Battleship": 2010,
+    "Charging Ram": 1002,
+    "Face Behind the Devil Mask": 1021,
+    "Changing Dog Statue": 1004,
+    "Hurray for Rock Man!": 1009,
+    "Spinning Ivanoff": 1001,
+    "Puppet Shingala": 1016,
+    "Doctor Jaming": 1027,
+    "Geyser": 112,
+    "Cinders": 239,
+    "Fire Squall": 2011,
+    "The Ultimate Gaspard": 1017,
+    "Paznos": 2004,
+    "Faintin' Bone Lord": 1005,
+    "Dead Tree": 192,
+    "Griffon's Real Face": 1026,
+    "Moon Flower Palace": 2014,
+    "Ixion": 2012,
+    "Kazarov Stonehenge": 2015,
+    "Gigantor Paznos": 2016,
+    "Flower of the Sun": 2022,
+    "Flower Chandelier": 156,
+    "Flower Bathed in Light": 174,
+    "Golden Door": 154,
+    "Labyrinth Door": 155,
+    "Alexandria's Bed": 220,
+    "Lotus Blossom": 175,
+    "Moon Column": 190,
+    "Relaxation Fountain": 181,
+    "Road to Golbad": 191,
+    "Starlight Tunnel": 188,
+    "Camellia Tree": 184,
+    "Gold Gate": 185,
+    "Crescent-Shaped Light": 211,
+    "Legend of the Moon": 2013,
+    "Flotsam Revived!": 1024,
+    "Mr. Big Shot's Shadow": 249,
+    "Zelmite Found!": 250,
+}
+
 def lit(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -26,7 +80,7 @@ for r in rows:
 out += ['    };', '    return kRows;', '}', '',
         'const std::span<const AlertRow> AlertRows() {', '    static const AlertRow kRows[] = {']
 for r in alerts:
-    out.append("        {%s, %s, %s, %s, %s}," % (lit(r["Name"].strip()), lit(r["Area"].strip()),
+    out.append("        {%d, %s, %s, %s, %s, %s}," % (PHOTO_NO[r["Name"].strip()], lit(r["Name"].strip()), lit(r["Area"].strip()),
                "true" if r["Type"].strip() == "Scoop" else "false", "true" if r["Missable"].strip() == "Yes" else "false",
                lit(r["Location / How to Get"].strip())))
 out += ['    };', '    return kRows;', '}', '', '} // namespace thor', '']

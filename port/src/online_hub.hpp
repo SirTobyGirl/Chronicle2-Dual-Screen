@@ -10,9 +10,10 @@ class CScene;
 namespace online {
 
 // Whether this build has a hub to join: without one the title menu does not offer it.
-bool Available();
-bool Enabled();
-void SetEnabled(bool on);
+bool        Available();
+bool        Enabled();
+std::string HubAddress();
+void        SetEnabled(bool on);
 
 // Every pass of the game's loops, outside a frame: leaves when the player is no longer in the town that was joined.
 void Watch();
@@ -50,11 +51,31 @@ struct Status {
 
 Status GetStatus();
 
+// Who is within sight in town, the nearest first, players and ghosts: to be kept as a partner for the dungeons (partner.hpp).
+struct Person {
+    std::string name;
+    bool        known = false; // by a name of their own
+    bool        ghost = false;
+    int         chara = 0; // and what they wear, as in Look
+    int         arm = 0, head = 0, feet = 0, clothes = 0;
+};
+
+std::vector<Person> People(std::size_t most);
+
 // The town's plazas, to meet a friend in: players only, ghosts make way. Asked for again while this is called.
 struct Group {
     int number;
     int players;
 };
+
+// The players of this group, ghosts left out: the player first, then the others by name.
+struct Member {
+    std::string name;
+    std::string place; // the game's name for where they are; empty until they have been heard from
+    bool        you = false;
+};
+
+std::vector<Member> Members();
 
 inline constexpr int      kGroupSize = 8;
 const std::vector<Group> &Groups();

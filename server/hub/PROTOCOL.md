@@ -14,6 +14,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 7 Go, to another group; one a second | its number u8, 0 for a new one |
 | 9 Scene, in the waiting room instead of a move | a move, points u32, health u8, count u8 (16 at most), then 4 bytes for each enemy |
 | 8 Score, in the waiting room; one a second | the device's number 8 bytes, points u32: a game just over, or 0 to ask |
+| 10 Fell, first and only | version u8, dungeon u8, floor u8, chest u32, item u16, rare item u16 or 0; 16 more for someone with a key |
+| 11 Chests, first and only | version u8, dungeon u8, floor u8, then 4 bytes for each chest already known, 30 at most |
 
 | To the game | Bytes after the kind |
 |---|---|
@@ -26,6 +28,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 7 Groups | count u8, 30 at most, then for each: number u8, players u8 |
 | 9 Scene, instead of a state | id u8, then a scene as above |
 | 8 Scores | count u8, 10 at most, then for each: name u8 u8, flair u8, points u32; then this player's place u16 (0 none) and best u32 |
+| 10 Fell | nothing: it was heard |
+| 11 Chests | count u8, 2 at most, then for each: chest u32, item u16, rare item u16, name u8 u8 |
 
 - **Town:** 1 Palm Brinks, 2 Jurak Mall, 3 Starlight Temple, 4 Luna Lab, 5 Gundorada Workshop, each with its houses. Players and ghosts of one town
   are never in another. Another town is another connection.
@@ -42,6 +46,10 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 - **Groups:** a plaza is a group of the town and numbered in it. A hello gets the fullest one with fewer than six players (`CROWD`), so that two
   places stay for those who Go there on purpose, and a new one when there is none. Go is answered with another welcome, and all joins again, or
   with the list when that group is full or gone. Players only are counted.
+- **Chests** (`chests.py`): someone who falls in a dungeon leaves one, and others find it on that floor. No group and no hello: the game connects, asks one
+  thing, and closes when it has the answer. The chest's number is the game's own, at random, so it can say which were its own or are opened. Kept in the file `HUB_CHESTS` names:
+  the newest 30 of a floor for 14 days, ten a day from one address, with a made-up name of the hub's. **The game that finds one decides** whether
+  the items may be in a chest at all, and whether it is the plain one or the rare one: the hub knows only that the numbers are small.
 - **Look:** character u8 (0 Max, 1 Monica, 2 Flotsam, who wears none of the items), then u16 item numbers for armband, head, feet and clothes,
   then for the Ridepod they are in: arm, body, energy pack and legs, or four zeros on foot, then flair u8 (0 none,
   1 bug hunter, 2 thumbs up, 3 thumbs down; below 16): the game's word, checked by nobody.
@@ -69,6 +77,11 @@ item of that kind for that character.
 `sudo ./install.sh --caddy online.example.org` installs `chronicle-hub.service` on the loopback, with the walks in `/var/lib/chronicle-hub`, and adds the
 site to Caddy, which gives TLS. The app is then built with `CHRONICLE_HUB_URL=wss://online.example.org/hub`. A `hub.env` beside the
 script (never in git) sets `HUB_OWN_NAMES`. Run it again to update.
+
+## How many play
+
+`days.py` keeps totals a day in the file `HUB_DAYS` names: players, visits, the most at once, minutes, and visits by place. No names and no addresses; how a player is
+counted once is at the top of it. Someone with a name of their own is not counted. On the server: `sudo python3 -B /opt/chronicle-hub/days.py`.
 
 ## Running it
 

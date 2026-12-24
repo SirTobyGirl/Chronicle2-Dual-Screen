@@ -28,6 +28,7 @@
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "npccfg.hpp"
+#include "padcontrol.hpp"
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
 #include "sphida.hpp"
@@ -127,6 +128,33 @@ Snapshot ReadSnapshot() {
     snapshot.selected = DngStatus.active_item;
     snapshot.valid = true;
     return snapshot;
+}
+
+Vitals ReadVitals() {
+    Vitals            vitals;
+    const int         loop = GetNowLoopNo();
+    CUserDataManager *user = GetUserDataMan();
+    if (user == nullptr || (loop != LOOP_DUNGEON && loop != LOOP_EDIT)) {
+        return vitals;
+    }
+    vitals.form = user->GetActiveChrNo();
+    CBattleCharaInfo *chara = loop == LOOP_DUNGEON ? GetBattleCharaInfo() : nullptr;
+    if (chara == nullptr) {
+        return vitals;
+    }
+    vitals.fighting = true;
+    vitals.hp = chara->GetNowHp_i();
+    vitals.max_hp = chara->GetMaxHp_i();
+    for (int i = 0; i < 2; i++) {
+        const CGameDataUsed *held = chara->GetEquipTablePtr(i);
+        if (held != nullptr && held->item_no != 0) {
+            int whp[2] = {0, 0};
+            chara->GetNowWhp(i, whp);
+            vitals.whp[i] = whp[0];
+            vitals.max_whp[i] = whp[1];
+        }
+    }
+    return vitals;
 }
 
 namespace {
@@ -587,8 +615,9 @@ void AppendSpinners(TownModel &model) {
                 continue;
             }
             const mapbake::Spinner &spin = baked->spinners[static_cast<size_t>(instance.spinner)];
-            float                   turn[12];
-            EulerRotation(spin.param[0] + spin.speed[0] * ticks, spin.param[1] + spin.speed[1] * ticks, spin.param[2] + spin.speed[2] * ticks, turn);
+            float                   angles[3], turn[12];
+            spin.Angles(ticks, angles);
+            EulerRotation(angles[0], angles[1], angles[2], turn);
             float local[12], world[12];
             mapbake::Multiply(instance.m, turn, local);
             mapbake::Multiply(placement.m, local, world);
@@ -1123,6 +1152,15 @@ TownModel ModelFromFloor(const MapSnapshot &map) {
     return base;
 }
 
+bool HasPhoto(int photo_no) {
+    CInventUserData *book = GetInventUserDataPtr();
+    if (book == nullptr || photo_no <= 0) {
+        return false;
+    }
+    const SCOOP_INFO *scoop = book->GetScoopData()->GetScoopInfo(photo_no); // null for an idea
+    return book->CheckNetaFlag(photo_no) >= 0 || book->CheckNetaFlagHavePhoto(photo_no) >= 0 || (scoop != nullptr && scoop->obtained != 0);
+}
+
 IdeaList ReadIdeas() {
     static CScene                   *built_scene = nullptr;
     static std::vector<const CMap *> built_maps;
@@ -1408,6 +1446,17 @@ bool CanAct() {
     return InPlay() && MainChara__2->CheckRunEvent() != 0;
 }
 
+namespace {
+// The kinds of the item's use, as CActionChara::UsedItemAction tells them apart: whatever can be thrown is thrown, food too.
+u32 ItemActions(int item_no) {
+    USEITEM_EFFECT effect{};
+    return GetUsedItemAfterEffect(item_no, &effect) != 0 ? effect.action_flags : 0;
+}
+
+constexpr u32 kThrown = ITEM_ACTION_THROW | ITEM_ACTION_THROW_ALT;
+constexpr u32 kTaken = ITEM_ACTION_USE | ITEM_ACTION_DRINK_WATER | ITEM_ACTION_EAT;
+} // namespace
+
 bool UseItemAt(Place place) {
     if (!CanAct()) {
         return false;
@@ -1417,9 +1466,19 @@ bool UseItemAt(Place place) {
     if (chara == nullptr || item == nullptr || item->item_no == 0) {
         return false;
     }
-    USEITEM_EFFECT effect{};
-    if (GetUsedItemAfterEffect(item->item_no, &effect) == 0) {
-        return false; // not a drink-or-apply item: throwing items run through the character's action state
+    if (place.active && (ItemActions(item->item_no) & kThrown) != 0) {
+        // The game's own item button on this slot: the character's script, which runs later in this tick, does the throw and
+        // takes one from the stack as it leaves the hand, so the slot stays the chosen one.
+        if (chara->chr_no != USER_CHARA_MAX && chara->chr_no != USER_CHARA_MONICA) {
+            return false;
+        }
+        DngStatus.active_item = place.index;
+        PadCtrl.btn[PAD_BTN_ACTION_SQUARE].value = 1;
+        CT_LOG_INFO(Menu, "thor: throw slot {} item {}", place.index, item->item_no);
+        return true;
+    }
+    if ((ItemActions(item->item_no) & kTaken) == 0) {
+        return false; // nothing to drink, eat or apply
     }
     // Retail's check applies the item to the character and takes one from the stack, as the dungeon's own use does.
     const int  item_no = item->item_no;
@@ -1523,8 +1582,7 @@ std::vector<ItemCommand> ItemCommands(Place place) {
     if (item == nullptr || item->item_no <= 0 || chara == nullptr) {
         return commands;
     }
-    USEITEM_EFFECT effect{};
-    if (GetUsedItemAfterEffect(item->item_no, &effect) != 0) {
+    if ((ItemActions(item->item_no) & kTaken) != 0) {
         ItemCommand use;
         use.id = ItemCommand::Use;
         use.label = GetUserDataMan()->GetActiveChrNo() == 1 ? "USE ON MONICA" : "USE ON MAX";

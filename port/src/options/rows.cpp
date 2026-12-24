@@ -119,9 +119,9 @@ Row RenderScale() {
 }
 
 #ifdef __ANDROID__
-// The folder the saves are kept in step with: choosing opens Android's picker, choosing again turns it off.
+// The folder the cloud saves are kept in step with: choosing opens Android's picker, choosing again turns it off.
 Row SaveSyncFolder() {
-    Row row{.key = "saves.sync_folder", .label = "Save sync folder", .help = "Keeps your saves in step with a folder (Google Drive,\nSyncthing...) the PC version can use. Left/Right: choose or stop."};
+    Row row{.key = "saves.sync_folder", .label = "Cloud save folder", .help = "Where your cloud saves are kept (Google Drive,\nSyncthing...). The PC version can use it. Left/Right: choose or stop."};
     row.value = [](const Config &) { return save_sync::Status(); };
     row.step = [](Config &, int) {
         if (save_sync::Status() == "Off") {
@@ -134,7 +134,7 @@ Row SaveSyncFolder() {
 }
 
 Row SaveSyncNow() {
-    Row row{.key = "saves.sync_now", .label = "Sync saves now", .help = "Copies newer saves each way now. It also runs at start,\nafter a save and when the game is closed."};
+    Row row{.key = "saves.sync_now", .label = "Sync cloud saves now", .help = "Copies newer cloud saves each way now. It also runs at start,\nafter a save and when the game is closed."};
     row.value = [](const Config &) { return std::string(save_sync::Status() == "Off" ? "Off" : "Left/Right"); };
     row.step = [](Config &, int) { save_sync::Now(); };
     return row;

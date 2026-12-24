@@ -33,9 +33,11 @@
 #include "menuop.hpp"
 #include "platform/clock.hpp"
 #include "platform/config.hpp"
+#include "platform/file_pick.hpp"
 #include "platform/files.hpp"
 #include "platform/game_loop_state.hpp"
 #include "platform/paths.hpp"
+#include "platform/save_sync.hpp"
 #include "platform_fixture.hpp"
 #include "play_time.hpp"
 #include "save_json.hpp"
@@ -1795,4 +1797,239 @@ TEST_F(SaveSlotTest, FailedSaveAdoptionKeepsPlayTimeFraction) {
     PlayTimeReset();
     PortPlayTimeCountFlag = old_flag;
     ClockSetTickRate(old_rate);
+}
+
+namespace {
+/**
+ * Stands in for Android's folder: what the save screen asks, and what it asked for.
+ */
+struct CloudFolder {
+    save_sync::State state = save_sync::State::Off;
+    int              picks = 0;
+    int              syncs = 0;
+
+    CloudFolder() {
+        save_sync::SetBackend({.state = [this] { return state; }, .folder = [] { return std::string("Drive"); }, .pick = [this] { ++picks; }, .now = [this] { ++syncs; }});
+    }
+
+    ~CloudFolder() {
+        save_sync::SetBackend({});
+        SaveSlotSetCloudGame(false);
+    }
+};
+
+// The save screen reads the state a few times a second.
+void AwaitCloud(MenuRig &rig) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    for (int i = 0; i < 40; ++i) {
+        rig.menu.KeyStep();
+    }
+}
+} // namespace
+
+TEST_F(SaveSlotTest, CloudSavesAreListedFirstAndKeepTheirOwnNumbers) {
+    Write(SaveSlotPath(0));
+    image->unique_counter = 9;
+    Write(SaveSlotPath(0, false, true));
+    Write(SaveSlotPath(2, false, true));
+    const auto list = SaveSlotScan();
+    ASSERT_EQ(list.saves.size(), 3);
+    EXPECT_TRUE(list.saves[0].cloud && list.saves[1].cloud);
+    EXPECT_FALSE(list.saves[2].cloud);
+    EXPECT_EQ(list.first_free, 1);
+    EXPECT_EQ(list.cloud_first_free, 1);
+}
+
+TEST_F(SaveSlotTest, WithoutCloudSavesTheListHasNoCloudRow) {
+    Write(SaveSlotPath(0));
+    manager.GetAllSaveFileInfo();
+    ASSERT_EQ(SaveSlots.saves.size(), 1);
+    EXPECT_FALSE(SaveSlots.saves[0].cloud_action);
+}
+
+TEST_F(SaveSlotTest, CloudRowAsksForAFolderThenListsItsSaves) {
+    CloudFolder cloud;
+    manager.GetAllSaveFileInfo();
+    ASSERT_EQ(SaveSlots.saves.size(), 1);
+    EXPECT_TRUE(SaveSlots.saves[0].cloud_action);
+    MenuRig rig;
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    EXPECT_NE(rig.menu.phase, SAVE_LIST_PHASE_CONFIRM_SAVE);
+    rig.Idle();
+    rig.Press(PAD_CROSS); // No is offered first
+    EXPECT_EQ(cloud.picks, 0);
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_SELECT);
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    rig.Idle();
+    rig.Press(PAD_LEFT);
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    EXPECT_EQ(cloud.picks, 1);
+    cloud.state = save_sync::State::Syncing;
+    AwaitCloud(rig);
+    EXPECT_NE(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
+    Write(SaveSlotPath(4, false, true));
+    cloud.state = save_sync::State::Ready;
+    AwaitCloud(rig);
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
+    ASSERT_EQ(SaveSlots.saves.size(), 2);
+    EXPECT_TRUE(SaveSlots.saves[1].cloud);
+    EXPECT_EQ(SaveSlots.saves[1].number, 4);
+}
+
+TEST_F(SaveSlotTest, LeavingThePickerReturnsToTheList) {
+    CloudFolder cloud;
+    manager.GetAllSaveFileInfo();
+    MenuRig rig;
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    rig.Idle();
+    rig.Press(PAD_LEFT);
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    AwaitCloud(rig);
+    EXPECT_EQ(cloud.picks, 1);
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_SELECT);
+}
+
+TEST_F(SaveSlotTest, OnlyACloudSaveIsSentToTheFolder) {
+    CloudFolder cloud;
+    cloud.state = save_sync::State::Ready;
+    Write(SaveSlotPath(0));
+    manager.GetAllSaveFileInfo();
+    // A plain new save stays on this device.
+    SaveSlotNew = true;
+    manager.SaveToMc(2);
+    EXPECT_EQ(manager.error.code, MC_ERROR_NONE);
+    EXPECT_TRUE(fs::exists(SaveSlotPath(1)));
+    EXPECT_FALSE(fs::exists(SaveSlotsCloudRoot()));
+    EXPECT_EQ(cloud.syncs, 0);
+    // The cloud row makes a cloud save, and overwriting that one keeps it there.
+    SaveSlotNew = true;
+    manager.SaveToMc(0);
+    EXPECT_EQ(manager.error.code, MC_ERROR_NONE);
+    EXPECT_TRUE(fs::exists(SaveSlotPath(0, false, true)));
+    EXPECT_EQ(cloud.syncs, 1);
+    ASSERT_EQ(manager.file_no, 1);
+    const auto before = Counter(SaveSlotPath(0, false, true));
+    const auto own = Bytes(SaveSlotPath(0));
+    manager.SaveToMc(1);
+    EXPECT_EQ(manager.error.code, MC_ERROR_NONE);
+    EXPECT_GT(Counter(SaveSlotPath(0, false, true)), before);
+    EXPECT_EQ(Bytes(SaveSlotPath(0)), own);
+    EXPECT_EQ(cloud.syncs, 2);
+}
+
+TEST_F(SaveSlotTest, TheCloudRowItselfIsNeverOverwrittenOrLoaded) {
+    CloudFolder cloud;
+    cloud.state = save_sync::State::Ready;
+    manager.GetAllSaveFileInfo();
+    manager.SaveToMc(0);
+    EXPECT_EQ(manager.error.code, MC_ERROR_FILE);
+    manager.LoadFromMc(0);
+    EXPECT_EQ(manager.error.code, MC_ERROR_LOAD);
+    EXPECT_FALSE(fs::exists(SaveSlotsCloudRoot()));
+}
+
+TEST_F(SaveSlotTest, ACloudSaveReplacedByASyncIsNotOverwrittenUnseen) {
+    CloudFolder cloud;
+    cloud.state = save_sync::State::Ready;
+    Write(SaveSlotPath(0, false, true));
+    manager.GetAllSaveFileInfo();
+    fs::remove(SaveSlotPath(0, false, true));
+    image->unique_counter = 50;
+    image->save_data.play_time = 999999;
+    Write(SaveSlotPath(0, false, true));
+    manager.SaveToMc(1);
+    EXPECT_EQ(manager.error.code, MC_ERROR_FILE);
+    EXPECT_EQ(Counter(SaveSlotPath(0, false, true)), 50);
+}
+
+TEST_F(SaveSlotTest, TheAutosaveFollowsTheSaveBeingPlayed) {
+    CloudFolder cloud;
+    cloud.state = save_sync::State::Ready;
+    const auto local = SaveSlotAutosavePath();
+    Write(SaveSlotPath(0, false, true));
+    manager.GetAllSaveFileInfo();
+    manager.LoadFromMc(1);
+    EXPECT_EQ(manager.error.code, MC_ERROR_NONE);
+    EXPECT_TRUE(SaveSlotCloudGame());
+    EXPECT_TRUE(SaveSlotWriteAutosave(LOOP_EDIT));
+    EXPECT_TRUE(fs::exists(SaveSlotsCloudRoot() / "autosave.json"));
+    EXPECT_FALSE(fs::exists(local));
+    InitSaveData(); // a new game
+    EXPECT_FALSE(SaveSlotCloudGame());
+    EXPECT_TRUE(SaveSlotWriteAutosave(LOOP_EDIT));
+    EXPECT_TRUE(fs::exists(local));
+}
+
+namespace {
+struct PickedFile {
+    file_pick::State       state = file_pick::State::Idle;
+    int                    picks = 0;
+    std::vector<std::byte> bytes;
+
+    PickedFile() {
+        file_pick::SetBackend({.state = [this] { return state; }, .pick = [this](std::size_t) { ++picks; }, .take = [this] {
+                                   state = file_pick::State::Idle;
+                                   return std::move(bytes); }});
+    }
+
+    ~PickedFile() { file_pick::SetBackend({}); }
+};
+} // namespace
+
+TEST_F(SaveSlotTest, APs2SaveIsChosenAndThenSelected) {
+    PickedFile file;
+    Write(SaveSlotPath(0));
+    manager.GetAllSaveFileInfo();
+    ASSERT_EQ(SaveSlots.saves.size(), 2);
+    EXPECT_TRUE(SaveSlots.saves[1].ps2_action);
+    EXPECT_EQ(manager.GetUpdateFile(), 0);
+    EXPECT_EQ(manager.CheckDataFileNum(), 1);
+    MenuRig rig;
+    rig.menu.mode = SAVE_MENU_MODE_LOAD;
+    rig.menu.select = 1;
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    EXPECT_EQ(file.picks, 1);
+    file.state = file_pick::State::Picking;
+    AwaitCloud(rig);
+    EXPECT_NE(rig.menu.phase, SAVE_LIST_PHASE_SELECT);
+    // All zero but for its header: no check digits, no photos, so nothing that lies elsewhere.
+    file.bytes.resize(0x659C0);
+    image->unique_counter = 5;
+    std::memcpy(file.bytes.data(), image.get(), 0x80);
+    file.state = file_pick::State::Chosen;
+    rig.menu.KeyStep();
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
+    ASSERT_EQ(SaveSlots.saves.size(), 3);
+    EXPECT_EQ(SaveSlots.saves[1].number, 1);
+    EXPECT_EQ(rig.menu.select, 1);
+}
+
+TEST_F(SaveSlotTest, LeavingThePs2PickerOrABadFileChangesNothing) {
+    PickedFile file;
+    manager.GetAllSaveFileInfo();
+    MenuRig rig;
+    rig.menu.mode = SAVE_MENU_MODE_LOAD;
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    AwaitCloud(rig);
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_SELECT);
+    rig.Idle();
+    rig.Press(PAD_CROSS);
+    file.bytes.resize(100);
+    file.state = file_pick::State::Chosen;
+    AwaitCloud(rig);
+    EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
+    EXPECT_EQ(SaveSlots.saves.size(), 1);
+}
+
+TEST_F(SaveSlotTest, SavingOffersNoPs2Row) {
+    const PickedFile file;
+    SaveSlotRefresh(manager, false);
+    EXPECT_TRUE(SaveSlots.saves.empty());
 }

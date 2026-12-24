@@ -72,6 +72,24 @@ constexpr bool OutOfDoors(int map) { return (map >= 10 && map <= 14) || map == 2
 // Palm Brinks out of doors is five maps joined in one space, 10 to 14.
 constexpr bool SamePlace(int a, int b) { return a == b || (a >= 10 && a <= 14 && b >= 10 && b <= 14); }
 
+// Outdoors there everyone says map 10, whichever part they are in: which one it is, from where its buildings stand.
+constexpr int District(int map, float x, float z) {
+    if (map != 10) {
+        return map;
+    }
+    if (x > 1000.0f) {
+        return z < -1000.0f ? 11 : z > 1900.0f ? 12
+                                               : 10; // the station, the square
+    }
+    if (x < -2800.0f && z > 2000.0f) {
+        return 14; // the park
+    }
+    return x < -2200.0f && z < 50.0f ? 13 : 10; // the residence
+}
+
+static_assert(District(10, 0.0f, 0.0f) == 10 && District(10, 1700.0f, -1500.0f) == 11 && District(10, 2100.0f, 2800.0f) == 12);
+static_assert(District(10, -3500.0f, -1200.0f) == 13 && District(10, -5500.0f, 3000.0f) == 14 && District(28, 2100.0f, 2800.0f) == 28);
+
 // Where someone is and what they are doing.
 struct Move {
     int     map = -1;
@@ -131,7 +149,8 @@ constexpr float HeadHeight(bool riding) { return riding ? 60.0f : 31.0f; }
 
 class Visitor {
 public:
-    explicit Visitor(int slot);
+    // battle: with a weapon and the motions of a dungeon, moved by Animate instead of what is heard (partner.cpp).
+    explicit Visitor(int slot, bool battle = false);
     ~Visitor();
     Visitor(const Visitor &) = delete;
     Visitor &operator=(const Visitor &) = delete;
@@ -153,12 +172,26 @@ public:
     // Puts the character straight where someone is: the player's own Ridepod, which nothing delays.
     void Place(CScene *scene, const Move &move);
 
+    // For someone who is moved here: a motion by its own name, and one step of it. False when the body has gone.
+    bool Animate(CScene *scene, const float position[4], float turn, const char *motion, int flags = 0);
+
+    // For the same: Flotsam's stick of dynamite in the air, drawn with him; nullptr when there is none.
+    void Throw(const float *at, float spin);
+
+    CActionChara *Body() const { return part_[0].get(); }
+
+    const Look &Wears() const { return look_; }
+
     void Hide() { shown_ = false; }
 
     bool Shown() const { return shown_; }
 
     // Squared, from a point in the world; only while shown.
     float Away(const float from[4]) const;
+
+    // The map or part of the town they were last heard in, shown or not; -1 before that.
+    int Map() const { return map_; }
+
     // Just over the head, in the world.
     void Top(float out[4]) const;
 
@@ -183,6 +216,7 @@ public:
     void Come() {
         going_ = shown_ = false;
         heard_.clear();
+        map_ = -1;
         emote = -1;
     }
 
@@ -201,6 +235,7 @@ private:
 
     int                                          slot_;
     Look                                         look_;
+    bool                                         battle_ = false;
     bool                                         ghost_ = false;
     bool                                         heard_too_ = false; // LoadSounds was done
     bool                                         loaded_ = false;
@@ -209,13 +244,16 @@ private:
     bool                                         going_ = false;
     float                                        seen_ = 0.0f; // how far they have faded in, to 1
     int                                          motion_ = -1;
+    int                                          map_ = -1;
     std::deque<Heard>                            heard_;
     mgCMemory                                    memory_;
     std::array<mgCMemory, CHARA_MEM_STACK_NUM>   stacks_;
     mgCMemory                                    fishing_memory_;
-    int                                          fishing_ = 0;   // 1 loaded, -1 does not load
-    CActionChara                                *rod_ = nullptr; // one of part_
-    std::array<std::unique_ptr<CActionChara>, 7> part_;          // the body and what it wears; or the Ridepod's legs and all on them
+    int                                          fishing_ = 0;        // 1 loaded, -1 does not load
+    CActionChara                                *rod_ = nullptr;      // one of part_
+    CActionChara                                *dynamite_ = nullptr; // another, on nobody
+    bool                                         thrown_ = false;
+    std::array<std::unique_ptr<CActionChara>, 7> part_; // the body and what it wears; or the Ridepod's legs and all on them
 
     bool Live() const;
     bool LoadPerson();

@@ -253,7 +253,7 @@ public final class ChronicleTwoSetupService extends Service {
                 }
                 if (answer[0].equals("done")) break;
                 fail("The conversion stopped: " + (answer.length > 1 ? answer[1] : answer[0])
-                        + "\nIs this the PAL disc of Dark Chronicle?");
+                        + "\nIs this a disc of Dark Chronicle (PAL) or Dark Cloud 2 (US)?");
                 return;
             }
             if (image != null) {

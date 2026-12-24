@@ -62,7 +62,7 @@ std::string FirstRunDataMessage(const fs::path &root) {
                                                           "Extract it once from the disc with:\n"
                                                           "  dc2data extract <disc image or folder> " +
            where + "\n\n"
-                   "The source is an image of the Dark Chronicle disc, or a folder holding DATA.HD4, DATA.DAT, SOUND.HD3 and SOUND.DAT.\n\n"
+                   "The source is an image of the Dark Chronicle (PAL) or Dark Cloud 2 (US) disc, or a folder holding DATA.HD4 (US: DATA.HD3), DATA.DAT, SOUND.HD3 and SOUND.DAT.\n\n"
                    "Or point the game at an existing extraction with --data <dir> or the DC2_DATA environment variable.\n" +
            FlatpakHint(where);
 }

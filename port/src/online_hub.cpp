@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -16,9 +17,12 @@
 
 #include "actionchara.hpp"
 #include "editloop.hpp"
+#include "fallen_chests.hpp"
 #include "gamepad.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "mapselect.hpp"
+#include "menucommon.hpp"
 #include "object/world/town_control.hpp"
 #include "online_hub.hpp"
 #include "online_label.hpp"
@@ -379,6 +383,23 @@ Move MyMove(CScene *scene) {
     return move;
 }
 
+// The game's own name for a map, in the letters the overlay's font has.
+std::string PlaceName(int map) {
+    char *title = map >= 0 ? GetMapTitle(map) : nullptr;
+    if (title == nullptr || std::strlen(title) > 120) {
+        return {};
+    }
+    char converted[256] = {};
+    ConvertFontCode(title, converted);
+    std::string place;
+    for (const char *c = converted; *c != '\0'; c++) {
+        if (*c >= ' ' && *c <= '~') {
+            place += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+        }
+    }
+    return place;
+}
+
 // The player's own Ridepod, over Max, who goes on walking unseen inside it. Indoors and in a scene he is on foot, and in it again
 // after; changing to Monica ends the ride.
 void Drive(CScene *scene) {
@@ -520,6 +541,8 @@ bool Enabled() {
     return *Setting() && Available();
 }
 
+std::string HubAddress() { return Address(); }
+
 void SetEnabled(bool on) {
     Setting() = on;
     thor_settings::SetOnline(on);
@@ -588,6 +611,7 @@ void Step(CScene *scene) {
         PutLook(hello, g_hub.my_look);
         const std::vector<uint8_t> key = thor_settings::OnlineKey();
         hello.insert(hello.end(), key.begin(), key.end());
+        fallen_chests::Release();
         hub_link::Start(Address(), hello);
     }
     bool lost = false;
@@ -672,6 +696,39 @@ Status GetStatus() {
     status.name = g_hub.my_name;
     status.group = status.connected ? g_hub.group : 0;
     return status;
+}
+
+std::vector<Person> People(std::size_t most) {
+    std::vector<Person> people;
+    CScene             *scene = InHub() && GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
+    if (scene == nullptr || !Showing(scene)) {
+        return people;
+    }
+    for (const auto &[away, visitor] : Nearest(scene)) {
+        if (people.size() >= most || away > kNameWithin * kNameWithin) {
+            break;
+        }
+        const Look &look = visitor->Wears();
+        people.push_back({visitor->name, visitor->known, visitor->Ghost(), look.chara, look.arm, look.head, look.feet, look.clothes});
+    }
+    return people;
+}
+
+std::vector<Member> Members() {
+    std::vector<Member> members;
+    CScene             *scene = InHub() && GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
+    if (scene == nullptr) {
+        return members;
+    }
+    for (const auto &visitor : g_hub.slot) {
+        if (visitor && !visitor->Ghost() && !visitor->Going()) {
+            members.push_back({.name = visitor->name, .place = PlaceName(visitor->Map())});
+        }
+    }
+    std::ranges::sort(members, {}, &Member::name);
+    const Move move = MyMove(scene);
+    members.insert(members.begin(), {.name = g_hub.my_name, .place = PlaceName(District(move.map, move.position[0], move.position[2])), .you = true});
+    return members;
 }
 
 const std::vector<Group> &Groups() {

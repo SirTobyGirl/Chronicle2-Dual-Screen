@@ -24,14 +24,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Keeps the game's saves in step (everything under the save root that the PC port's docs say to back up: saves/
- * with the numbered saves and autosave.json, the album and Extras cards mc0/ and mc1/, imported/ and
- * quick_loadout.txt, in the same layout as the PC port's save root, sub-folders included) with a folder the user picks with Android's folder picker, such as one in Google Drive or a Syncthing
+ * Keeps the cloud saves in step, with the album and Extras cards mc0/ and mc1/, imported/ and quick_loadout.txt (all in the
+ * same layout as the PC port's save root, sub-folders included), with a folder the user picks with Android's folder picker, such as one in Google Drive or a Syncthing
  * folder that the PC reads too. The game only ever touches its local copy.
+ *
+ * The folder's saves/ is cloud/saves/ here: a save is the cloud's because the player saved it there or because it came from the
+ * folder. The saves of this device, saves/ here, are never sent.
  *
  * A file that changed on one side since the last sync is copied to the other. A file that changed on both takes the
  * newer one. A copy that gets replaced is kept in save_sync_backups/, and nothing is ever deleted. The choice is kept here, not in
@@ -51,7 +56,10 @@ final class ChronicleTwoSaveSync {
     private final File state;
     private final File backups;
     private final SharedPreferences prefs;
+    private static final String SAVES = "saves/";
+    private static final Pattern NUMBERED = Pattern.compile("BESCES-51190dkcl(\\d+)(\\.card2)?(\\.json)?");
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final AtomicInteger jobs = new AtomicInteger(); // syncs asked for and not over
     private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile String status = "Off";
     private boolean polling;
@@ -63,6 +71,46 @@ final class ChronicleTwoSaveSync {
         this.backups = new File(runDir, "save_sync_backups");
         this.prefs = activity.getSharedPreferences("save_sync", Activity.MODE_PRIVATE);
         status = tree() == null ? "Off" : "Ready";
+        moveSyncedSaves();
+    }
+
+    /**
+     * Until cloud saves were told apart, every save was synced. Those that were are cloud saves from now on, so they stay in step
+     * and are not listed twice.
+     */
+    private void moveSyncedSaves() {
+        if (tree() == null || prefs.getBoolean("cloud_saves", false)) return;
+        boolean any = false;
+        for (String path : loadState().keySet()) {
+            if (!path.startsWith(SAVES)) continue;
+            File from = new File(saves, path);
+            File to = localFile(path);
+            any = true;
+            if (!from.isFile() || to.exists()) continue;
+            to.getParentFile().mkdirs();
+            if (!from.renameTo(to)) {
+                Log.w(TAG, "save sync: could not move " + from);
+                return; // tried again at the next start
+            }
+        }
+        prefs.edit().putBoolean("cloud_saves", true).putBoolean("read", any).commit();
+    }
+
+    /** Where a path of the folder is kept here. */
+    private File localFile(String path) {
+        return new File(saves, path.equals("saves") || path.startsWith(SAVES) ? "cloud/" + path : path);
+    }
+
+    /** For the save screen: "off", "picking", "syncing", "ready", or "failed" while the chosen folder has never been read. */
+    String state() {
+        if (picking) return "picking";
+        if (jobs.get() > 0) return "syncing";
+        if (tree() == null) return "off";
+        return prefs.getBoolean("read", false) ? "ready" : "failed";
+    }
+
+    String folder() {
+        return tree() == null ? "" : prefs.getString("folder", "Cloud folder");
     }
 
     private Uri tree() {
@@ -86,45 +134,147 @@ final class ChronicleTwoSaveSync {
     /** When the picker returned: a repeat that arrives just after must not turn the new folder off again. */
     private volatile long pickedAt;
 
+    /** From the game's thread, which reads the state right after: whether pick() is to follow. */
+    synchronized boolean askToPick() {
+        if (picking) return false;
+        picking = true;
+        return true;
+    }
+
+    /** After askToPick(). */
     void pick() {
-        if (picking) return;
         picking = true;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
-        activity.startActivityForResult(intent, REQUEST_PICK);
+        try {
+            activity.startActivityForResult(intent, REQUEST_PICK);
+        } catch (android.content.ActivityNotFoundException e) {
+            picking = false;
+            Log.w(TAG, "save sync: no folder picker on this device");
+        }
     }
 
     /** Returns whether the result was ours. */
     boolean onResult(int request, int result, Intent data) {
         if (request != REQUEST_PICK) return false;
-        picking = false;
         pickedAt = android.os.SystemClock.uptimeMillis();
         if (result == Activity.RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             activity.getContentResolver().takePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            prefs.edit().putString("tree", uri.toString()).apply();
-            state.delete(); // a new folder is compared from scratch
-            status = "Ready";
-            syncAsync();
+            submit(() -> {
+                changeFolder(uri);
+                syncSafely();
+            });
         }
+        picking = false;
         return true;
+    }
+
+    private void submit(Runnable job) {
+        jobs.incrementAndGet();
+        worker.submit(() -> {
+            try {
+                job.run();
+            } catch (RuntimeException e) {
+                Log.w(TAG, "save sync failed", e);
+            } finally {
+                jobs.decrementAndGet();
+            }
+        });
+    }
+
+    /** The cloud saves here are the old folder's: brought up to date there, then put away. */
+    private synchronized void changeFolder(Uri uri) {
+        Uri old = tree();
+        if (uri.equals(old)) return;
+        if (old != null) {
+            syncSafely();
+            releaseCloud(false);
+            release(old);
+        }
+        state.delete(); // a new folder is compared from scratch
+        prefs.edit().putString("tree", uri.toString()).putBoolean("cloud_saves", true).putBoolean("read", false)
+                .putString("folder", folderName(uri)).commit();
+        status = "Ready";
+    }
+
+    /**
+     * Empties cloud/saves/. What the folder does not have yet, or everything with `all`, becomes a save of this device under the
+     * next free number; the rest is only a copy of the folder's and goes to save_sync_backups/.
+     */
+    private void releaseCloud(boolean all) {
+        File[] list = localFile("saves").listFiles();
+        if (list == null) return;
+        Map<String, Synced> map = loadState();
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+        File away = new File(new File(backups, stamp), "cloud");
+        File own = new File(saves, "saves");
+        own.mkdirs();
+        for (File f : list) {
+            if (skipped(f.getName()) || !f.isFile()) continue;
+            Synced s = map.get(SAVES + f.getName());
+            File to = null;
+            if (all || s == null || !s.sameLocal(f)) {
+                if (NUMBERED.matcher(f.getName()).matches()) to = new File(own, saveName(freeNumber(usedHere())));
+                else if (!new File(own, f.getName()).exists()) to = new File(own, f.getName());
+            }
+            if (to == null) {
+                away.mkdirs();
+                to = new File(away, f.getName());
+            }
+            if (!f.renameTo(to)) Log.w(TAG, "save sync: could not move " + f);
+        }
+    }
+
+    private static String saveName(int number) {
+        return "BESCES-51190dkcl" + number + ".json";
+    }
+
+    /** The numbers this device's own saves use, the unconverted ones on the cards among them. */
+    private TreeSet<String> usedHere() {
+        TreeSet<String> names = new TreeSet<>();
+        for (String dir : new String[] {"saves", "mc0", "mc1"}) {
+            String[] list = new File(saves, dir).list();
+            if (list != null) names.addAll(java.util.Arrays.asList(list));
+        }
+        return names;
+    }
+
+    private static int freeNumber(Iterable<String> names) {
+        TreeSet<Integer> used = new TreeSet<>();
+        for (String name : names) {
+            Matcher m = NUMBERED.matcher(name);
+            if (m.matches() && m.group(1).length() < 10) used.add(Integer.parseInt(m.group(1)));
+        }
+        int number = 0;
+        while (used.contains(number)) number++;
+        return number;
+    }
+
+    private void release(Uri uri) {
+        try {
+            activity.getContentResolver().releasePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     void clear() {
         if (picking || android.os.SystemClock.uptimeMillis() - pickedAt < 1500) return;
-        Uri uri = tree();
-        if (uri != null) {
-            try {
-                activity.getContentResolver().releasePersistableUriPermission(uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            } catch (RuntimeException ignored) {
+        submit(() -> {
+            synchronized (this) {
+                Uri uri = tree();
+                if (uri == null) return;
+                syncSafely();
+                releaseCloud(true); // still here, and no longer in step
+                release(uri);
+                prefs.edit().remove("tree").remove("read").remove("folder").commit();
+                state.delete();
+                status = "Off";
             }
-        }
-        prefs.edit().remove("tree").apply();
-        state.delete();
-        status = "Off";
+        });
     }
 
     /** Before the game starts, so it loads the newest saves; gives up on a slow folder after the limit. */
@@ -140,7 +290,7 @@ final class ChronicleTwoSaveSync {
     }
 
     void syncAsync() {
-        if (enabled()) worker.submit(this::syncSafely);
+        if (enabled()) submit(this::syncSafely);
     }
 
     /** While the game runs: a save changed here goes out once it has been quiet for a moment. */
@@ -202,6 +352,7 @@ final class ChronicleTwoSaveSync {
             status = "Syncing...";
             int[] counts = new int[2]; // up, down
             sync(tree, counts);
+            prefs.edit().putBoolean("read", true).putString("folder", folderName(tree)).apply();
             String when = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
             status = folderName(tree) + " - synced " + when + (counts[0] + counts[1] > 0 ? " (" + counts[0] + " up, " + counts[1] + " down)" : "");
             Log.i(TAG, "save sync: " + counts[0] + " up, " + counts[1] + " down");
@@ -261,7 +412,7 @@ final class ChronicleTwoSaveSync {
         Map<String, Synced> map = loadState();
         long now = System.currentTimeMillis();
         for (String path : localPaths()) {
-            File f = new File(saves, path);
+            File f = localFile(path);
             Synced s = map.get(path);
             boolean changed = s == null || !s.sameLocal(f);
             if (changed && now - f.lastModified() >= quietMs) return true;
@@ -282,7 +433,7 @@ final class ChronicleTwoSaveSync {
     }
 
     private void addLocal(TreeSet<String> paths, String dir) {
-        File[] list = new File(saves, dir).listFiles();
+        File[] list = localFile(dir).listFiles();
         if (list == null) return;
         for (File f : list) {
             if (skipped(f.getName())) continue;
@@ -311,7 +462,7 @@ final class ChronicleTwoSaveSync {
     private void syncDir(Uri tree, String parentId, Map<String, Remote> parent, String name, String path, Map<String, Synced> map,
             int[] counts, String stamp) throws Exception {
         Remote remoteDir = parent.get(name);
-        File localDir = new File(saves, path);
+        File localDir = localFile(path);
         File[] local = localDir.listFiles();
         boolean haveLocal = false;
         if (local != null) for (File f : local) haveLocal = haveLocal || !skipped(f.getName());
@@ -368,6 +519,19 @@ final class ChronicleTwoSaveSync {
                     map.put(path, new Synced(localModified, localSize, remote.modified, remote.size, remoteHash));
                     return;
                 }
+            }
+            // Two games that were each given this number, one here and one in the folder: both are kept, the one here under the
+            // next number free on both sides.
+            if (s == null && haveLocal && haveRemote && path.startsWith(SAVES) && NUMBERED.matcher(local.getName()).matches()) {
+                TreeSet<String> used = new TreeSet<>(list(tree, parentId).keySet());
+                String[] here = local.getParentFile().list();
+                if (here != null) used.addAll(java.util.Arrays.asList(here));
+                File moved = new File(local.getParentFile(), saveName(freeNumber(used)));
+                if (!local.renameTo(moved)) throw new java.io.IOException("cannot move " + local);
+                Log.i(TAG, "save sync: " + path + " is another game in the folder; the one here is now " + moved.getName());
+                syncFile(tree, parentId, SAVES + moved.getName(), moved, null, map, counts, stamp);
+                haveLocal = false;
+                localChanged = false;
             }
             boolean push;
             if (!haveRemote) {

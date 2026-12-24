@@ -1,5 +1,7 @@
 # Online play (branch `online-ghost`)
 
+See also docs/ONLINE_DUNGEONS.md, the plan for the dungeons.
+
 ## The plan (decided by the user, 2026-12-22): others in the story's towns
 
 It replaces a hub beside the story, planned earlier the same day. In their own game, players see others who are in the same town now.
@@ -237,3 +239,10 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - An earlier test copied the player's own character (`CCharacter2::Copy`). A copy of an outlined part shares its `COutLineDraw`, so only
   one of the two showed a hat.
 - Eight on screen, four of them in Ridepods: 60 FPS. A Ridepod loads in 35 to 47 ms.
+
+### Who is in the group (2026-12-23)
+
+- The user could not find a third player in town. The player's own group, tapped, now lists its players (`online::Members`): their names, "(YOU)", and the game's name for
+  the place they are in. Ghosts are left out. Nothing new is sent, so players on older builds are listed too.
+- Out of doors in Palm Brinks everyone says map 10: `District` tells the station, square, residence and park by position.
+- Seen on the PC with five pretend players. On the Thor with seven.
