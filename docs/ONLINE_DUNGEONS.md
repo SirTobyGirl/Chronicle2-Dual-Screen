@@ -77,7 +77,7 @@ one player's floor to another's, not live play together.
 walks off can be missed. It goes off there or at the first wall: the game's own explosion effect with size 0 (no harm of its own) and a `CColPrim` of the partner's kind, 28 wide,
 against monsters only. A throw is 4 of the partner's blows in one (a third more than the player's weapon) and costs 11 energy instead of 3; one every 2.6 s. A full 100 is about seven.
 Seen on the PC, headless: with energy held full, 11 of 12 throws hit and a Himarra of 55 life fell. `partner-test` takes `flotsam`.
-Seen on the Thor (test app, 1398, 2026-12-24): follows, throws, three of four hit; loads in 33 to 54 ms. Not seen: him called from the lower screen, other dungeons, bosses.
+Seen on the Thor (test app, 1398, 2026-12-24): follows, throws, three of four hit; loads in 33 to 54 ms. The user called him on their own Thor (1399): works. Not seen: other dungeons, bosses.
 
 ## Order
 
