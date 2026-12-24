@@ -67,7 +67,7 @@ notes="$(mktemp)"
     echo "Thor dual-screen build $build ($(git rev-parse --short HEAD))."
     echo
     echo "Install the APK, or update from the prompt the app shows at start."
-    echo "No game data is inside: the app converts your own Dark Chronicle (PAL) disc image on the device."
+    echo "No game data is inside: the app converts your own Dark Chronicle (PAL) or Dark Cloud 2 (US) disc image on the device."
     if [ -n "$NOTES" ]; then
         echo
         echo "What's new:"
