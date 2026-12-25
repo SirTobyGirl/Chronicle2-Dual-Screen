@@ -2,4 +2,3 @@
 - Lower screen: fits other shapes of screen, for dual-screen handhelds other than the Thor (not yet tried on one)
 - Partners run beside you instead of right behind, where they hid your character
 - Lower screen: long item names on the three buttons are no longer cut off
-Fixed: closing a tutorial movie in the Help menu crashed the game.
