@@ -1138,3 +1138,8 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
   writes both pictures of every frame from the 700th, raw.
 - **Found with it:** button labels sat right of and below their middle, and the Items page cut off the floor number, because text was
   measured with an older font's width. `TextWidth` is right for the font in use.
+## Crash on closing a Help movie (2026-12-25, player report DHRMQ, build 1405)
+- `MenuManualDraw`, SIGSEGV at 0xd50, after "scene character 0 dropped: its resources retired without a release". Opening a Help movie resets the
+  player character's storage for the captions; the character was not released first, so the scene dropped it and closing the movie used a null one.
+- Fix in `CManualMenu::KeyStep` (upstream's file): `PrepareUnitReload` before the reset, as the character menu does. Upstream has the same code.
+- PC, before: crashed on every close (2 of 2). After: dungeon and town close normally, a second movie plays, walking and attacking work.

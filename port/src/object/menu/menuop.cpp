@@ -941,6 +941,9 @@ int CManualMenu::KeyStep() {
 
                             textures->ReloadTexture(tex_block[1], (sceVif1Packet *) nullptr);
                             chara_stack = MenuArg.chara_stack;
+                            // The movie's captions take the player character's storage, so the character lets go of it first. It keeps
+                            // its place in the scene, where closing the movie loads it again; a dropped one crashed there.
+                            dc2::character::PrepareUnitReload(*MenuMainScene);
                             chara_stack->stClearUsed();
                             chara_stack->stSetLocked(false);
                             chara_stack->Align64();
