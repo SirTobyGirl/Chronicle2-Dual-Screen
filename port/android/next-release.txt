@@ -2,3 +2,4 @@
 - Lower screen: fits other shapes of screen, for dual-screen handhelds other than the Thor (not yet tried on one)
 - Partners run beside you instead of right behind, where they hid your character
 - Lower screen: long item names on the three buttons are no longer cut off
+- The title screen now says "Dual Screen" under the Dark Chronicle or Dark Cloud 2 logo.

@@ -1145,3 +1145,12 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
   player character's storage for the captions; the character was not released first, so the scene dropped it and closing the movie used a null one.
 - Fix in `CManualMenu::KeyStep` (upstream's file): `PrepareUnitReload` before the reset, as the character menu does. Upstream has the same code.
 - PC, before: crashed on every close (2 of 2). After: dungeon and town close normally, a second movie plays, walking and attacking work.
+
+## "Dual Screen" on the title screen (2026-12-25)
+
+- The title screen says "Dual Screen" under the game's own logo: orange on Dark Chronicle, yellow on Dark Cloud 2. It fades in and
+  out with the logo (`title_logo::Draw`, called from `TitleModeDraw`), and is drawn on a handheld, or on a PC with `DC2_SECOND_SCREEN`.
+- The disc is told by its language list (`textures/title/lang_select.json`), which only the PAL one has.
+- The two pictures (`port/assets/title/`) are our own, made by `scripts/title/dual_screen_logo.py` from the free font Risque (OFL),
+  and are compiled into the program. Nothing of the game's logo is stored in the repository.
+- Checked on the PC with both discs: title, PUSH START, the menu after it, and a PC without a lower screen. Not yet run on the Thor.
