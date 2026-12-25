@@ -1120,3 +1120,9 @@ the window is SDL's (`file_pick.cpp`), called on the main stack because the game
 - **With the real games:** six saves of the port, made into PS2 ones, loaded in AetherSX2 on the Thor in both the PAL and the US disc
   (v1.00). The user walked on and saved there. Both new saves come in with only the place, clocks, health and floor counts changed.
 - Bringing in old images used to lose a town's culture points until the town was next analysed. Fixed here for the port's own legacy saves too.
+
+## Crash on closing a Help movie (2026-12-25, player report DHRMQ, build 1405)
+- `MenuManualDraw`, SIGSEGV at 0xd50, after "scene character 0 dropped: its resources retired without a release". Opening a Help movie resets the
+  player character's storage for the captions; the character was not released first, so the scene dropped it and closing the movie used a null one.
+- Fix in `CManualMenu::KeyStep` (upstream's file): `PrepareUnitReload` before the reset, as the character menu does. Upstream has the same code.
+- PC, before: crashed on every close (2 of 2). After: dungeon and town close normally, a second movie plays, walking and attacking work.
