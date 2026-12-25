@@ -1136,6 +1136,8 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
 - **PC preview** (`second_screen_preview.cpp`, not in the Android build): `DC2_SECOND_SCREEN=1280x960:0.75` turns the lower screen on,
   `DC2_SECOND_TOUCH="690:480,893"` taps it at a frame, `DC2_SECOND_SHOT=out.png` saves the last frame's, `DC2_SECOND_RECORD=file:700`
   writes both pictures of every frame from the 700th, raw.
+  `DC2_SECOND_BETWEEN=2` records two pictures a tick, 60 a second, as frame interpolation shows them; `DC2_SECOND_REALTIME=30` holds the game
+  to the clock, which online play needs. Slower than real time needs the hub slowed too by the same factor.
 - **Found with it:** button labels sat right of and below their middle, and the Items page cut off the floor number, because text was
   measured with an older font's width. `TextWidth` is right for the font in use.
 ## Crash on closing a Help movie (2026-12-25, player report DHRMQ, build 1405)

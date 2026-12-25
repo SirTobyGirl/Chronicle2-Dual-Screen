@@ -3,19 +3,24 @@
 //   DC2_SECOND_TOUCH="600:410,1005 660:500,300"   taps, as frame:x,y in its pixels
 //   DC2_SECOND_SHOT=path.png            the last frame's lower screen (with --frames)
 //   DC2_SECOND_RECORD=path[:first]      every frame from the first on, raw RGBA: the lower to the right of the top
+//   DC2_SECOND_REALTIME=30              with it: no faster than this many ticks a second, for what goes by the clock (online play)
+//   DC2_SECOND_BETWEEN=2                with it: this many pictures of each tick, as frame interpolation shows them
 #include "second_screen_preview.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gfx/gfx.hpp"
 #include "log/log.hpp"
 #include "platform/paths.hpp"
+#include "present.hpp"
 #include "thor_panel.hpp"
 
 namespace second_screen_preview {
@@ -39,6 +44,8 @@ struct Settings {
     std::string      shot;
     std::FILE       *record = nullptr;
     int              record_from = 0;
+    int              between = 1;
+    double           rate = 0.0;
 };
 
 std::string Env(const char *name) {
@@ -69,6 +76,8 @@ Settings Read() {
             path.resize(colon);
         }
         s.record = std::fopen(path.c_str(), "wb");
+        s.rate = std::atof(Env("DC2_SECOND_REALTIME").c_str());
+        s.between = std::clamp(std::atoi(Env("DC2_SECOND_BETWEEN").c_str()), 1, 8);
     }
     thor::SetPanelShape(s.width, s.height, share);
     thor::SetPanelActive(true);
@@ -146,27 +155,39 @@ void Tick(int frame, bool last) {
     if (!record && !shot) {
         return;
     }
-    Picture main;
-    if (!gfx::ReadbackTexture(gfx::kPreviousFrame, main.rgba, main.width, main.height) &&
-        !gfx::ReadbackFrame(main.rgba, main.width, main.height)) {
-        CT_LOG_WARN(Gfx, "second screen preview: frame {} cannot be read", frame);
-        return;
+    if (record && s.rate > 0.0) {
+        static const auto start = std::chrono::steady_clock::now();
+        static const int  first = frame;
+        const auto        due = start + std::chrono::duration<double>((frame - first) / s.rate);
+        if (std::chrono::steady_clock::now() > due + std::chrono::milliseconds(200)) {
+            CT_LOG_WARN(Gfx, "second screen preview: frame {} is late", frame);
+        }
+        std::this_thread::sleep_until(due);
     }
-    const uint32_t top_rows = std::min(main.height, main.width * 9 / 16); // the top screen is 16:9
-    Picture        lower;
+    Picture lower;
     lower.width = static_cast<uint32_t>(s.width);
     lower.height = static_cast<uint32_t>(s.height);
-    Compose(main, top_rows, lower);
-    if (record) {
-        const std::vector<uint8_t> black(static_cast<size_t>(std::max(main.width, lower.width)) * 4, 0);
-        for (uint32_t y = 0; y < std::max(top_rows, lower.height); y++) {
-            const auto row = [&](const Picture &from, uint32_t rows) {
-                std::fwrite(y < rows ? &from.rgba[static_cast<size_t>(y) * from.width * 4] : black.data(), 4, from.width, s.record);
-            };
-            row(main, top_rows);
-            row(lower, lower.height);
+    for (int k = 1; k <= s.between; k++) {
+        Picture    main;
+        const bool read = s.between > 1 && PresentScreenshotDisplay(static_cast<float>(k) / static_cast<float>(s.between), main.rgba, main.width, main.height);
+        if (!read && !gfx::ReadbackTexture(gfx::kPreviousFrame, main.rgba, main.width, main.height) &&
+            !gfx::ReadbackFrame(main.rgba, main.width, main.height)) {
+            CT_LOG_WARN(Gfx, "second screen preview: frame {} cannot be read", frame);
+            return;
         }
-        std::fflush(s.record);
+        const uint32_t top_rows = std::min(main.height, main.width * 9 / 16); // the top screen is 16:9
+        Compose(main, top_rows, lower);
+        if (record) {
+            const std::vector<uint8_t> black(static_cast<size_t>(std::max(main.width, lower.width)) * 4, 0);
+            for (uint32_t y = 0; y < std::max(top_rows, lower.height); y++) {
+                const auto row = [&](const Picture &from, uint32_t rows) {
+                    std::fwrite(y < rows ? &from.rgba[static_cast<size_t>(y) * from.width * 4] : black.data(), 4, from.width, s.record);
+                };
+                row(main, top_rows);
+                row(lower, lower.height);
+            }
+            std::fflush(s.record);
+        }
     }
     if (shot && !gfx::WritePng(PathsFromUtf8(s.shot), lower.rgba.data(), lower.width, lower.height)) {
         CT_LOG_WARN(Gfx, "second screen preview: cannot write {}", s.shot);
