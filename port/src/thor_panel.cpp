@@ -192,9 +192,14 @@ std::atomic<float> g_scale_y{1.0f};
 
 // The lower screen's shape. The Thor's own numbers until another screen says otherwise (SetPanelShape): a wider one gets
 // a wider panel, with everything where it is on the Thor and the backgrounds carried on to both sides.
-constexpr float       kThorShare = 0.568f;           // how much of the top screen's width the lower spans (1091 of 1920 pixels)
+// The Thor's were measured from photos of a test picture across both screens (2026-12-25): the top screen is 132.8 mm wide, the
+// lower 75.2, and 20.5 mm between the two pictures are hinge. In the top screen's pixels: 1087 x 947, 296 rows below it.
+constexpr float       kThorShare = 75.2f / 132.8f; // how much of the top screen's width the lower spans
+constexpr uint32_t    kThorRows = 947;
+constexpr uint32_t    kThorHinge = 296;
 std::atomic<float>    g_margin{0.0f};                // design units of panel to each side of the kWidth the pages use
-std::atomic<uint32_t> g_extension_rows{950};         // rows of the extended picture the lower screen shows, in top-screen pixels
+std::atomic<uint32_t> g_hinge_rows{kThorHinge};      // rows between the two screens: the picture goes on behind the hinge
+std::atomic<uint32_t> g_extension_rows{kThorRows};   // rows of the extended picture the lower screen shows, in top-screen pixels
 std::atomic<float>    g_extension_width{kThorShare}; // and its width as a share of the top screen's
 
 float PanelWidth() { return kWidth + g_margin.load() * 2.0f; }
@@ -549,7 +554,8 @@ void SetPanelShape(int width, int height, float share) {
     const float shown = thor ? kThorShare : std::clamp(share > 0.0f ? share : static_cast<float>(width) / 1920.0f, 0.4f, 1.0f);
     g_margin.store(std::max(0.0f, std::round((kHeight * aspect - kWidth) / 2.0f)));
     // No more rows than the top screen has: the raster is this much taller for them.
-    g_extension_rows.store(thor ? 950 : static_cast<uint32_t>(std::min(1080.0f, 1920.0f * shown / aspect)));
+    g_hinge_rows.store(thor ? kThorHinge : 0); // not known for other handhelds
+    g_extension_rows.store(thor ? kThorRows : static_cast<uint32_t>(std::min(1080.0f, 1920.0f * shown / aspect)));
     g_extension_width.store(shown);
 }
 
@@ -1544,7 +1550,9 @@ namespace {
 bool g_covered = false; // a page has hidden the lower screen's part of the picture for a while
 
 void ApplyExtension() {
-    gfx::SetCanvasExtension(g_mode_current == Mode::Extended && !g_covered ? g_extension_rows.load() : 0, g_extension_width.load(), g_reduced > 0 ? kReducedHeights[g_reduced - 1] : 0);
+    const uint32_t hinge = g_hinge_rows.load();
+    gfx::SetCanvasExtension(g_mode_current == Mode::Extended && !g_covered ? hinge + g_extension_rows.load() : 0, g_extension_width.load(),
+                            g_reduced > 0 ? kReducedHeights[g_reduced - 1] : 0, hinge);
 }
 
 // Under an open page nobody sees the picture's part below the top screen, almost half its pixels: it is not drawn. It comes
@@ -4232,8 +4240,8 @@ void DrawPanel() {
     }
     // What the lower screen shows, and why. A movie: nothing (the picture is the top screen's alone). Anything else: the
     // top screen's picture carried on below it, which the renderer draws into a raster that goes on past the top screen's
-    // part, with the bar over its foot (and a page over all of it) where there is play. The Thor's lower screen is 1240x1080
-    // pixels at 417 ppi and the upper 1920x1080 at 367, so it spans 1091x950 of the upper's pixels.
+    // part, with the bar over its foot (and a page over all of it) where there is play. What lies behind the hinge is left out
+    // (kThorHinge).
     // A change waits until it has held for a moment, as the raster is remade for it.
     const Mode wanted = MoviePortOpen() ? Mode::Movie : Mode::Extended;
     if (wanted != g_mode_pending) {
@@ -4346,5 +4354,10 @@ float PanelShare() {
 }
 
 float PanelViewWidth() { return g_extension_width.load(); }
+
+float PanelViewHidden() {
+    const float hinge = static_cast<float>(g_hinge_rows.load());
+    return hinge / (hinge + static_cast<float>(g_extension_rows.load()));
+}
 
 } // namespace thor

@@ -32,5 +32,6 @@ void DrawPanel();
 gfx::TextureHandle PanelTexture();
 float              PanelShare();
 float              PanelViewWidth();
+float              PanelViewHidden(); // the share of the rows below the top picture that lies behind the hinge
 
 } // namespace thor

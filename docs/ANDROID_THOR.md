@@ -1130,7 +1130,7 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
 - **Pages:** drawn in the same 1080 units of height. A wider screen gets a wider panel: everything stays where it is on the Thor, in the
   middle, with the background, the bar and the dimming carried on to both sides. A narrower one keeps the Thor's shape.
 - **The picture carried on below:** rows and width follow the screen's shape, never more rows than the top screen has.
-- **On the Thor nothing changes:** its shape is recognised and keeps the numbers measured on it (950 rows, 0.568).
+- **On the Thor nothing changes:** its shape is recognised and keeps the numbers measured on it (since 2026-12-26 with the hinge, see the last section).
 - **Not run on any other handheld.** Seen on the PC only, at 1280x960 (Retroid Pocket Duo) and 1024x768 (AYANEO Pocket DS), with
   pages opened by taps. Speed, drivers, and which display is which on those devices are unknown.
 - **PC preview** (`second_screen_preview.cpp`, not in the Android build): `DC2_SECOND_SCREEN=1280x960:0.75` turns the lower screen on,
@@ -1154,3 +1154,18 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
 - The two pictures (`port/assets/title/`) are our own, made by `scripts/title/dual_screen_logo.py` from the free font Risque (OFL),
   and are compiled into the program. Nothing of the game's logo is stored in the repository.
 - Checked on the PC with both discs: title, PUSH START, the menu after it, and a PC without a lower screen. Not yet run on the Thor.
+
+## The picture runs on behind the hinge (2026-12-26)
+
+- Until now the lower screen began with the row right under the top picture, as if the two screens touched. Between them are 20.5 mm of hinge, so
+  every line that crossed was broken. Measured with the Colossus port from photos of a test picture (`~/DEV/Thor-Template/starter/thor/HINGE.md`): the
+  lower screen spans 75.2 of the top's 132.8 mm. In the top screen's pixels: **296 rows hidden, then 947 shown, 1087 wide** (were 0, 950, 1091).
+- `kThorHinge`, `kThorRows`, `kThorShare` in `thor_panel.cpp`; `SetCanvasExtension` has a fourth number, the hidden rows. The raster is 1920x2323 (was
+  1920x2030), 14 % more. Other handhelds: their hinge is not known, so none is left out, as before.
+- **What neither screen shows is not shaded** (`CoverUnseenExtension`, `draw.cpp`): behind the hinge and to both sides of the lower screen, 57 % of the
+  added rows, get the nearest depth right after the depth clear, less a margin of a fortieth of the width. What tests depth is then skipped there.
+  `KZ_CANVAS_COVER=0` turns it off. By area less is shaded than before the change; what that is worth on the Thor is **not measured yet**.
+- Checked on the PC with the preview, three scenes before and after and ten more places (towns 0, 1, 2, 14, 20, dungeons 2 to 6): the top picture is as it was, the
+  lower one is rows 1376 to 2323, and with and without the covering both are the same to the last bit.
+- **To see on the Thor:** a post or path that crosses the hinge, the frame rate in Palm Brinks, glow and blur at the lower screen's edges, a cutscene.
+- The title: the edge of the water, which the lower screen used to begin with, now lies behind the hinge; below it is only the ground.

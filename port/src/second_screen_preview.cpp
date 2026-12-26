@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -118,7 +119,9 @@ void Scale(const Picture &from, float left, float top, float width, float height
 void Compose(const Picture &main, uint32_t top_rows, Picture &lower) {
     lower.rgba.assign(static_cast<size_t>(lower.width) * lower.height * 4, 0);
     const float share = thor::PanelShare();
-    const float extra = static_cast<float>(main.height - top_rows);
+    const float below = static_cast<float>(main.height - top_rows);
+    const float hidden = std::round(below * thor::PanelViewHidden());
+    const float extra = below - hidden;
     if (extra > 0.0f && share < 0.999f) {
         const float aspect = static_cast<float>(lower.width) / static_cast<float>(lower.height);
         float       width = static_cast<float>(main.width) * thor::PanelViewWidth();
@@ -127,7 +130,7 @@ void Compose(const Picture &main, uint32_t top_rows, Picture &lower) {
             height = extra;
             width = height * aspect;
         }
-        Scale(main, (static_cast<float>(main.width) - width) / 2.0f, static_cast<float>(top_rows), width, height, lower, 0, lower.height);
+        Scale(main, (static_cast<float>(main.width) - width) / 2.0f, static_cast<float>(top_rows) + hidden, width, height, lower, 0, lower.height);
     }
     Picture panel;
     if (share > 0.0f && gfx::ReadbackTexture(thor::PanelTexture(), panel.rgba, panel.width, panel.height)) {
