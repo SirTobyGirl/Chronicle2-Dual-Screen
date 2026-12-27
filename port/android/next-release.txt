@@ -1,3 +1,0 @@
-- Fixed: the game crashed when Monica turned into a monster in a dungeon. Sorry to everyone it caught out!
-- A special thank you to the players who sent in the crash reports: they led straight to the fix.
-- I hope you all had a great Christmas, and I wish you a happy New Year!
