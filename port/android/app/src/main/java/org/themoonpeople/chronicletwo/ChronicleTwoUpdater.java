@@ -23,13 +23,19 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 /**
  * Keeps the APK up to date from the GitHub releases of this fork. On start it asks for the latest release; when its
  * build number (the tag, thor-build-N, N being the versionCode) is newer than the installed one, it asks the player:
- * a prompt with what the update contains (the release's "What's new:" section), and Install, Later or Skip this
+ * a prompt with what the update contains (the "What's new:" section of every release since the installed one, so that
+ * a player who missed some still reads what they brought), and Install, Later or Skip this
  * update. Skip remembers that build and asks again only for a newer one. Install downloads the APK, checks that it is
  * this app signed with the same key, and installs it.
  *
@@ -43,7 +49,9 @@ import org.json.JSONObject;
 final class ChronicleTwoUpdater {
     private static final String TAG = "ChronicleTwo";
     private static final String LATEST = "https://api.github.com/repos/SirTobyGirl/Chronicle2-Dual-Screen/releases/latest";
+    private static final String RELEASES = "https://api.github.com/repos/SirTobyGirl/Chronicle2-Dual-Screen/releases?per_page=30";
     private static final String TAG_PREFIX = "thor-build-";
+    private static final int MOST_LINES = 24; // of notes in the prompt, when a player catches up on many updates
     private static final String ACTION_STATUS = "org.themoonpeople.chronicletwo.UPDATE_STATUS";
 
     /** True until a town or dungeon has run this session (platform/android_updater.cpp). */
@@ -87,8 +95,10 @@ final class ChronicleTwoUpdater {
             if (release == null) return;
             long latest = buildNumber(release.optString("tag_name"));
             Log.i(TAG, "updater: installed build " + installed + ", latest release build " + latest);
-            // Test aid: am start ... --ez chronicle.show_update true shows the prompt for the newest release anyway.
+            // Test aid: am start ... --ez chronicle.show_update true shows the prompt for the newest release anyway;
+            // --el chronicle.show_update_from 1369 as somebody coming from that build would see it.
             boolean show = activity.getIntent().getBooleanExtra("chronicle.show_update", false);
+            if (show) installed = activity.getIntent().getLongExtra("chronicle.show_update_from", installed);
             if (latest <= installed && !show) return;
             String url = apkUrl(release);
             if (url == null) {
@@ -99,17 +109,55 @@ final class ChronicleTwoUpdater {
                 Log.i(TAG, "updater: build " + latest + " was skipped");
                 return;
             }
-            String notes = whatsNew(release.optString("body"));
+            String notes = notesSince(installed, latest, whatsNew(release.optString("body")));
             activity.runOnUiThread(() -> ask(latest, url, notes));
         } catch (Exception e) {
             Log.w(TAG, "updater: " + e);
         }
     }
 
+    /** The notes of every release after the installed one, newest first; the newest one's alone if GitHub does not list them. */
+    private static String notesSince(long installed, long latest, String newest) {
+        try {
+            Object list = fetch(RELEASES);
+            if (!(list instanceof JSONArray)) return newest;
+            JSONArray releases = (JSONArray) list;
+            TreeMap<Long, String> notes = new TreeMap<>(Collections.reverseOrder());
+            for (int i = 0; i < releases.length(); i++) {
+                JSONObject release = releases.optJSONObject(i);
+                if (release == null || release.optBoolean("draft") || release.optBoolean("prerelease")) continue;
+                long build = buildNumber(release.optString("tag_name"));
+                String body = release.optString("body");
+                if (build > installed && build < latest && body.contains("What's new:")) notes.put(build, whatsNew(body));
+            }
+            return joinNotes(latest, newest, notes);
+        } catch (Exception e) {
+            Log.w(TAG, "updater: earlier notes: " + e);
+            return newest;
+        }
+    }
+
+    /** The newest release's notes, then those the player missed under their build numbers, whole releases up to MOST_LINES. */
+    static String joinNotes(long latest, String newest, SortedMap<Long, String> missed) {
+        if (missed.isEmpty()) return newest;
+        StringBuilder all = new StringBuilder("Build " + latest + "\n" + newest);
+        int lines = newest.split("\n").length;
+        for (Map.Entry<Long, String> entry : missed.entrySet()) {
+            if (entry.getValue().isEmpty()) continue;
+            lines += entry.getValue().split("\n").length;
+            if (lines > MOST_LINES) {
+                all.append("\n\nOlder updates are listed on the project's GitHub page.");
+                break;
+            }
+            all.append("\n\nBuild ").append(entry.getKey()).append('\n').append(entry.getValue());
+        }
+        return all.toString();
+    }
+
     /** The prompt: what the update holds, and the player's choice. */
     private void ask(long build, String url, String notes) {
         if (activity.isFinishing()) return;
-        String message = (notes.isEmpty() ? "" : "What's new:\n" + notes + "\n\n")
+        String message = (notes.isEmpty() ? "" : (notes.startsWith("Build ") ? "What's new since you last updated:\n\n" : "What's new:\n") + notes + "\n\n")
                 + "Installing closes the game; open it again to play. Your saves are kept.";
         AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Update available: build " + build)
@@ -209,7 +257,12 @@ final class ChronicleTwoUpdater {
     }
 
     private static JSONObject fetchLatest() throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(LATEST).openConnection();
+        return (JSONObject) fetch(LATEST);
+    }
+
+    /** GitHub's answer, an object or an array; null when it does not give one. */
+    private static Object fetch(String address) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         connection.setConnectTimeout(8000);
         connection.setReadTimeout(8000);
         connection.setRequestProperty("Accept", "application/vnd.github+json");
@@ -220,7 +273,7 @@ final class ChronicleTwoUpdater {
                 return null;
             }
             try (InputStream in = connection.getInputStream()) {
-                return new JSONObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                return new JSONTokener(new String(in.readAllBytes(), StandardCharsets.UTF_8)).nextValue();
             }
         } finally {
             connection.disconnect();

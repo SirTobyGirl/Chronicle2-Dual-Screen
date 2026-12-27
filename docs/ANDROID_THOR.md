@@ -1175,3 +1175,8 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
   lower one is rows 1376 to 2323, and with and without the covering both are the same to the last bit.
 - **To see on the Thor:** a post or path that crosses the hinge, the frame rate in Palm Brinks, glow and blur at the lower screen's edges, a cutscene.
 - The title: the edge of the water, which the lower screen used to begin with, now lies behind the hinge; below it is only the ground.
+
+## Update prompt: the notes of every missed release (2026-12-28)
+- `ChronicleTwoUpdater.notesSince`: when an update exists, the release list is read too, and the "What's new:" sections of all releases after the installed
+  build are shown newest first, under their build numbers, whole releases up to 24 lines. Without the list it shows the newest one's, as before.
+- Try it: `--ez chronicle.show_update true --el chronicle.show_update_from 1369`.

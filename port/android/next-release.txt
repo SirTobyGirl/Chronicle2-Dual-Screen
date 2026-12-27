@@ -1,6 +1,6 @@
-- Lower screen: button labels are centred, and the Items page no longer cuts off the floor number
-- Lower screen: fits other shapes of screen, for dual-screen handhelds other than the Thor (not yet tried on one)
-- Partners run beside you instead of right behind, where they hid your character
-- Lower screen: long item names on the three buttons are no longer cut off
-- The title screen now says "Dual Screen" under the Dark Chronicle or Dark Cloud 2 logo.
-- The picture on the lower screen now runs on behind the hinge, so posts, walls and paths line up across both screens.
+- New: the picture on the lower screen now runs on behind the hinge, so posts, walls and paths line up across both screens.
+- New: the title screen says "Dual Screen" under the Dark Chronicle or Dark Cloud 2 logo.
+- New: this prompt now lists everything since your last update, so you miss nothing if you skip one.
+- Partners run beside you instead of right behind, where they hid your character.
+- Lower screen: button labels are centred, and long item names and the floor number are no longer cut off.
+- Lower screen: it fits other shapes of screen, for dual-screen handhelds other than the Thor (not yet tried on one).
