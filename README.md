@@ -8,9 +8,48 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 
 **Trailer:** [watch it on YouTube](https://youtu.be/Xvddg5oleVM).
 
+## What's new
+
+**Latest: build 1409 (27 December 2026).** Fixed a crash when Monica turned into a monster in a dungeon. Sorry to everyone it caught out, and
+a special thank you to the players who sent in the crash reports: they led straight to the fix. I hope you all had a great Christmas, and I wish
+you a happy New Year!
+
+The big additions so far:
+
+- **Partners:** add people you meet in town, then call one to fight beside you in a dungeon.
+- **Chests of the fallen:** fall in a dungeon and a chest is left there for other players to find.
+- **Online towns:** see other players walking about, and say hello with set phrases.
+- **The Waiting Room:** a small game to play while yours installs.
+- **Your old saves:** bring them in from a PS2 or an emulator, or share saves between the Thor and a PC with cloud saves.
+- **Dark Cloud 2:** the US version works as well as the PAL one.
+- **Stick lights, power modes and a steadier graphics driver,** made for the Thor.
+
+<details>
+<summary><b>Every update</b></summary>
+
+| Build | Date | What it brought |
+|---|---|---|
+| [**1409**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1409) | 27 Dec 2026 | Fixed the crash when Monica turned into a monster in a dungeon. |
+| [**1407**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1407) | 25 Dec 2026 | Fixed the crash on closing a tutorial movie from the Help menu. |
+| [**1405**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1405) | 24 Dec 2026 | Partners, chests of the fallen, the list of who is online, PlayStation 2 saves, cloud saves on the save screen, the US version and stick lights. Bombs and other throwable items work from the item buttons. The missable photo list leaves out photos you have taken. Fixed the map spinning inside the locomotive, and black squares under lamps. |
+| [**1369**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1369) | 23 Dec 2026 | The Waiting Room, with neighbours and a high score table. A steadier install percentage, with a clock. |
+| [**1356**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1356) | 23 Dec 2026 | Setup uses far less memory and carries on in the background. Power modes, with Standard as the default. The Turnip graphics driver, which stops leaves and grass flickering. |
+| [**1345**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1345) | 22 Dec 2026 | Fixed a crash when the controller first vibrated, and one with the battery shown on the top screen. |
+| [**1341**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1341) | 22 Dec 2026 | Online play: other players in towns, set phrases and ghosts. The Ridepod can be taken out in towns. |
+| [**1305**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1305) | 22 Dec 2026 | Fixed the game closing in the first session after setup, when memory ran out. |
+| [**1301**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1301) | 22 Dec 2026 | Smooth 60 FPS in towns and dungeons. Crash reports show exactly what is sent. |
+| [**1296**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1296) | 21 Dec 2026 | Fixed a crash in towns. Crash reports that always ask first. Updates ask before installing. Clearer synthspheres, and no more solid white light beams on the 3D map. |
+| [**1283**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1283) | 21 Dec 2026 | A new app icon, a more complete save sync and the crash reporting guide. |
+| [**1271**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1271) | 19 Dec 2026 | The Party tab's switch buttons no longer miss taps, and Monica stays hidden until she joins. |
+| [**1266**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1266) | 19 Dec 2026 | The Settings tab, tab icons and button prompts in your Thor's colours. |
+| [**1254**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1254) | 18 Dec 2026 | Setup on the Thor itself, from your own disc image, without a PC. |
+| 1240 to 1242 | 18 Dec 2026 | The first builds, which update themselves from this page. |
+
+</details>
+
 ## What you need
 
-- An AYN Thor.
+- An AYN Thor. The app is made for it; some other phones and handhelds lack the Vulkan 1.3 features the game needs, and it cannot start on them.
 - Your own copy of **Dark Chronicle** (PAL) or **Dark Cloud 2** (US) as an `.iso` file. No game data comes with the app.
 - About 11 GB of free space while the game data is set up (about 4 GB once it is done).
 
