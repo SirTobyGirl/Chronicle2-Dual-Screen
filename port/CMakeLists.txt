@@ -47,6 +47,18 @@ string(REGEX REPLACE "(..)" "0x\\1," icon_bytes "${icon_hex}")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/include/icon/chronicletwo.hpp
     CONTENT "#pragma once\n#include <cstdint>\ninline constexpr int kIconSize = 128;\ninline constexpr std::uint8_t kIconRgba[] = {${icon_bytes}};\n")
 
+# port/assets/title: "Dual Screen" for the title screen, one for each disc's logo (title_logo.cpp).
+set(title_logo_code "#pragma once\n#include <cstdint>\n")
+foreach(logo IN ITEMS Chronicle Cloud)
+    string(TOLOWER ${logo} logo_file)
+    set(logo_png ${CMAKE_SOURCE_DIR}/port/assets/title/dual-screen-${logo_file}.png)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${logo_png})
+    file(READ ${logo_png} logo_hex HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," logo_bytes "${logo_hex}")
+    string(APPEND title_logo_code "inline constexpr std::uint8_t kDualScreen${logo}[] = {${logo_bytes}};\n")
+endforeach()
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/include/title/dual_screen.hpp CONTENT "${title_logo_code}")
+
 if(ANDROID)
     # NDK 27's libc++ keeps std::jthread and std::stop_token behind -fexperimental-library; Kazarov's renderer uses them.
     add_compile_options(-fexperimental-library)

@@ -19,6 +19,8 @@ public final class ChronicleTwoActivity extends SDLActivity {
 
     /** The second display's surface for the renderer (null when it goes away): see ChronicleTwoSecondScreen. */
     static native void nativeSecondSurface(android.view.Surface surface);
+    /** How much of the top screen's width the lower one spans, 0 to 1; 0 when the displays do not say. */
+    static native void nativeSecondShare(float share);
 
     /** A touch on the second display, for the lower-screen panel (action is a MotionEvent action). */
     static native void nativeSecondTouch(int action, float x, float y, int width, int height);

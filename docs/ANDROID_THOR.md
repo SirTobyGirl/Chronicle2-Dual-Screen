@@ -1121,6 +1121,25 @@ the window is SDL's (`file_pick.cpp`), called on the main stack because the game
   (v1.00). The user walked on and saved there. Both new saves come in with only the place, clocks, health and floor counts changed.
 - Bringing in old images used to lose a town's culture points until the town was next analysed. Fixed here for the port's own legacy saves too.
 
+## Other lower screens, and seeing one on the PC (2026-12-24)
+
+The lower screen was laid out for the Thor's 1240x1080 and stretched or framed on any other. It now takes the shape of the display:
+`SetPanelShape` gets its size, and how much of the top screen's width it spans from the pixels per inch both displays state (Java,
+`share`). Without a believable answer the two screens' pixels are taken to be the same size.
+
+- **Pages:** drawn in the same 1080 units of height. A wider screen gets a wider panel: everything stays where it is on the Thor, in the
+  middle, with the background, the bar and the dimming carried on to both sides. A narrower one keeps the Thor's shape.
+- **The picture carried on below:** rows and width follow the screen's shape, never more rows than the top screen has.
+- **On the Thor nothing changes:** its shape is recognised and keeps the numbers measured on it (since 2026-12-26 with the hinge, see the last section).
+- **Not run on any other handheld.** Seen on the PC only, at 1280x960 (Retroid Pocket Duo) and 1024x768 (AYANEO Pocket DS), with
+  pages opened by taps. Speed, drivers, and which display is which on those devices are unknown.
+- **PC preview** (`second_screen_preview.cpp`, not in the Android build): `DC2_SECOND_SCREEN=1280x960:0.75` turns the lower screen on,
+  `DC2_SECOND_TOUCH="690:480,893"` taps it at a frame, `DC2_SECOND_SHOT=out.png` saves the last frame's, `DC2_SECOND_RECORD=file:700`
+  writes both pictures of every frame from the 700th, raw.
+  `DC2_SECOND_BETWEEN=2` records two pictures a tick, 60 a second, as frame interpolation shows them; `DC2_SECOND_REALTIME=30` holds the game
+  to the clock, which online play needs. Slower than real time needs the hub slowed too by the same factor.
+- **Found with it:** button labels sat right of and below their middle, and the Items page cut off the floor number, because text was
+  measured with an older font's width. `TextWidth` is right for the font in use.
 ## Crash on closing a Help movie (2026-12-25, player report DHRMQ, build 1405)
 - `MenuManualDraw`, SIGSEGV at 0xd50, after "scene character 0 dropped: its resources retired without a release". Opening a Help movie resets the
   player character's storage for the captions; the character was not released first, so the scene dropped it and closing the movie used a null one.
@@ -1133,3 +1152,26 @@ the window is SDL's (`file_pick.cpp`), called on the main stack because the game
 - Fix in `GetEquipTablePtr` (upstream's file): null when there is no table. The weapons page also called the monster's page Max's; now Monica's.
 - PC with the lower screen preview, before: crashed on the first change, at the same address. After: ten changes to and fro, and every page
   opened and tapped as the monster and in the ridepod.
+## "Dual Screen" on the title screen (2026-12-25)
+
+- The title screen says "Dual Screen" under the game's own logo: orange on Dark Chronicle, yellow on Dark Cloud 2. It fades in and
+  out with the logo (`title_logo::Draw`, called from `TitleModeDraw`), and is drawn on a handheld, or on a PC with `DC2_SECOND_SCREEN`.
+- The disc is told by its language list (`textures/title/lang_select.json`), which only the PAL one has.
+- The two pictures (`port/assets/title/`) are our own, made by `scripts/title/dual_screen_logo.py` from the free font Risque (OFL),
+  and are compiled into the program. Nothing of the game's logo is stored in the repository.
+- Checked on the PC with both discs: title, PUSH START, the menu after it, and a PC without a lower screen. Not yet run on the Thor.
+
+## The picture runs on behind the hinge (2026-12-26)
+
+- Until now the lower screen began with the row right under the top picture, as if the two screens touched. Between them are 20.5 mm of hinge, so
+  every line that crossed was broken. Measured with the Colossus port from photos of a test picture (`~/DEV/Thor-Template/starter/thor/HINGE.md`): the
+  lower screen spans 75.2 of the top's 132.8 mm. In the top screen's pixels: **296 rows hidden, then 947 shown, 1087 wide** (were 0, 950, 1091).
+- `kThorHinge`, `kThorRows`, `kThorShare` in `thor_panel.cpp`; `SetCanvasExtension` has a fourth number, the hidden rows. The raster is 1920x2323 (was
+  1920x2030), 14 % more. Other handhelds: their hinge is not known, so none is left out, as before.
+- **What neither screen shows is not shaded** (`CoverUnseenExtension`, `draw.cpp`): behind the hinge and to both sides of the lower screen, 57 % of the
+  added rows, get the nearest depth right after the depth clear, less a margin of a fortieth of the width. What tests depth is then skipped there.
+  `KZ_CANVAS_COVER=0` turns it off. By area less is shaded than before the change; what that is worth on the Thor is **not measured yet**.
+- Checked on the PC with the preview, three scenes before and after and ten more places (towns 0, 1, 2, 14, 20, dungeons 2 to 6): the top picture is as it was, the
+  lower one is rows 1376 to 2323, and with and without the covering both are the same to the last bit.
+- **To see on the Thor:** a post or path that crosses the hinge, the frame rate in Palm Brinks, glow and blur at the lower screen's edges, a cutscene.
+- The title: the edge of the water, which the lower screen used to begin with, now lies behind the hinge; below it is only the ground.

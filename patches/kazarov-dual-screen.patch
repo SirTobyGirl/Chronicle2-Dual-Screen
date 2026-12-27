@@ -1,5 +1,5 @@
 diff --git a/include/gfx/context.hpp b/include/gfx/context.hpp
-index 8f4919c..faf16dc 100644
+index 8f4919c..ea35e8d 100644
 --- a/include/gfx/context.hpp
 +++ b/include/gfx/context.hpp
 @@ -1,6 +1,7 @@
@@ -32,7 +32,7 @@ index 8f4919c..faf16dc 100644
      Image                              display_depth;
      // The newest main_color image is a canonical render no immediate frame has followed.
      bool canonical_newest = false;
-@@ -1236,6 +1245,14 @@ void StartRenderThread(RenderThreadMode mode);
+@@ -1236,6 +1245,16 @@ void StartRenderThread(RenderThreadMode mode);
  void StopRenderThread();
  // Fatal unless DeviceThreadAllowed(). Compiled to nothing unless KZ_GFX_THREAD_CHECKS.
  void AssertDeviceThread(const char *what);
@@ -41,6 +41,8 @@ index 8f4919c..faf16dc 100644
 +// shows of it, set by SetCanvasExtension.
 +extern std::atomic<uint32_t> g_canvas_extra_request;
 +extern std::atomic<float>    g_canvas_shown_width;
++// The share of the extension's rows, from its top, that lies behind the hinge.
++extern std::atomic<float>    g_canvas_hidden_share;
 +extern std::atomic<uint32_t> g_canvas_height_limit;
 +void PresentSecondary(Image &main_color);
 +void ShutdownSecondary();
@@ -48,7 +50,7 @@ index 8f4919c..faf16dc 100644
  // renderer.cpp
  // Frames of RenderList: a canonical one draws into main_color and harvests depth queries, a
 diff --git a/include/gfx/gfx.hpp b/include/gfx/gfx.hpp
-index 1968a73..456e7a2 100644
+index 1968a73..70c4d1c 100644
 --- a/include/gfx/gfx.hpp
 +++ b/include/gfx/gfx.hpp
 @@ -172,6 +172,15 @@ void SetRenderIdleHook(RenderIdleHook hook, void *user);
@@ -67,7 +69,7 @@ index 1968a73..456e7a2 100644
  // For an app sent to the background, where iOS refuses GPU work and ends an app that submits it: on the thread
  // that pumps the window's events, parks the render thread and waits for the GPU to finish everything submitted.
  // Until RendererResume, called on the same thread, nothing else may record or present. Resuming recreates the
-@@ -862,6 +871,20 @@ struct LogicalMapping {
+@@ -862,6 +871,21 @@ struct LogicalMapping {
  
  void          SetRenderTarget(TextureHandle target);
  TextureHandle CurrentRenderTarget();
@@ -80,16 +82,17 @@ index 1968a73..456e7a2 100644
 +// Extends the picture below the output for the second display: the main raster gets rows output-pixels more rows under
 +// the output's, the 3D and the 2D that fills the frame draw into them (the logical frame stays where it is, at the top),
 +// the swapchain shows the raster's upper part as before, and the second display shows the lower part, shown_width
-+// (0..1) of the raster's width wide and centred. 0 rows takes the extension away. Anchored UI stays on the output. The
++// (0..1) of the raster's width wide and centred. The first hidden_rows of the rows lie behind the hinge between the two
++// displays: the second display starts below them, and the 3D is not shaded there nor beside what it shows. 0 rows takes the extension away. Anchored UI stays on the output. The
 +// raster is remade (contents lost) at the next frame, so call it when the scene changes, not every frame. A nonzero
 +// height_limit caps the output-sized part of the raster to that many rows (as MainHeightLimit does, and over it) while the
 +// call stands, for a scene the GPU cannot draw at full size; the pictures are scaled up on presentation.
-+void SetCanvasExtension(uint32_t rows, float shown_width, uint32_t height_limit = 0);
++void SetCanvasExtension(uint32_t rows, float shown_width, uint32_t height_limit = 0, uint32_t hidden_rows = 0);
  // Where the target's logical space lands: meshes, clears, copies, depth reads, and 2D that tests
  // depth or samples an image of the frame.
  LogicalMapping GetLogicalMapping(TextureHandle target);
 diff --git a/src/cpp/gfx/draw.cpp b/src/cpp/gfx/draw.cpp
-index 08fe176..05a5cd7 100644
+index 08fe176..3269753 100644
 --- a/src/cpp/gfx/draw.cpp
 +++ b/src/cpp/gfx/draw.cpp
 @@ -468,6 +468,10 @@ VkRect2D ClearArea(const LogicalRect *rect, const Target &target) {
@@ -130,8 +133,66 @@ index 08fe176..05a5cd7 100644
      const float logical_w = g.config.logical_width;
      const float logical_h = g.config.logical_height;
      const float aspect = g.config.display_aspect;
+@@ -2657,6 +2674,47 @@ void DrawMeshImmediateProg0(std::span<const Vertex3D> vertices, std::span<const
+     DrawImmediateMesh(vertices, indices, constants, &prog0, palette, binding, state, transform);
+ }
+ 
++// The canvas extension's parts that neither display shows, behind the hinge and to both sides of the lower screen, get the
++// nearest depth right after a clear of the whole raster, so nothing that tests depth is shaded there. They are over half of the
++// extension. KZ_CANVAS_COVER=0 leaves it out, to compare.
++void CoverUnseenExtension(const Target &target, const VkRect2D &cleared) {
++    static const bool off = [] {
++        const char *value = std::getenv("KZ_CANVAS_COVER");
++        return value != nullptr && value[0] == '0';
++    }();
++    const uint32_t extra = g.canvas_extra_raster;
++    const uint32_t width = target.color->width;
++    const uint32_t height = target.color->height;
++    if (off || extra == 0 || g.target != kMainTarget || height <= extra || cleared.offset.x != 0 || cleared.offset.y != 0 ||
++        cleared.extent.width != width || cleared.extent.height != height) {
++        return;
++    }
++    // Glow and blur reach over the edges of what is seen: they keep a margin.
++    const int32_t margin = static_cast<int32_t>(width / 40);
++    const int32_t first = static_cast<int32_t>(height - extra);
++    const int32_t below = first + static_cast<int32_t>(static_cast<float>(extra) * g_canvas_hidden_share.load()) - margin;
++    const int32_t top = std::max(below, first + margin);
++    const int32_t side = static_cast<int32_t>(static_cast<float>(width) * (1.0f - g_canvas_shown_width.load()) * 0.5f) - margin;
++    std::array<VkClearRect, 3> rects = {};
++    uint32_t                   count = 0;
++    const auto                 add = [&](int32_t x, int32_t y, int32_t w, int32_t h) {
++        if (w > 0 && h > 0) {
++            rects[count].rect = {{x, y}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
++            rects[count].layerCount = 1;
++            count++;
++        }
++    };
++    add(0, first + margin, static_cast<int32_t>(width), below - first - margin);
++    add(0, top, side, static_cast<int32_t>(height) - top);
++    add(static_cast<int32_t>(width) - side, top, side, static_cast<int32_t>(height) - top);
++    if (count != 0) {
++        VkClearAttachment nearest = {};
++        nearest.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
++        nearest.clearValue.depthStencil = {1.0f, 0};
++        vkCmdClearAttachments(DrawCommands(), 1, &nearest, count, rects.data());
++    }
++}
++
+ void Clear(bool clear_color, const uint8_t color[4], bool clear_depth, float depth, const LogicalRect *rect,
+            const LogicalRect *presentation_rect) {
+     if (RecordingCalls() && (clear_color || clear_depth)) {
+@@ -2723,6 +2781,9 @@ void Clear(bool clear_color, const uint8_t color[4], bool clear_depth, float dep
+             AttachmentAlphaObserve(std::move(event));
+         }
+         vkCmdClearAttachments(DrawCommands(), count, attachments, 1, &clear);
++        if (clear_depth) {
++            CoverUnseenExtension(target, clear.rect);
++        }
+     });
+ }
+ 
 diff --git a/src/cpp/gfx/renderer.cpp b/src/cpp/gfx/renderer.cpp
-index 5f4fe00..a732f82 100644
+index 5f4fe00..dfe8f5f 100644
 --- a/src/cpp/gfx/renderer.cpp
 +++ b/src/cpp/gfx/renderer.cpp
 @@ -154,6 +154,7 @@ namespace {
@@ -200,12 +261,13 @@ index 5f4fe00..a732f82 100644
          g.surface = VK_NULL_HANDLE;
          g_resize_pending.store(true);
          return false;
-@@ -3910,11 +3935,30 @@ void RunOneShot(const std::function<void(VkCommandBuffer)> &record) {
+@@ -3910,11 +3935,31 @@ void RunOneShot(const std::function<void(VkCommandBuffer)> &record) {
      vkFreeCommandBuffers(g.device, g_oneshot_pool, 1, &cmd);
  }
  
 +std::atomic<uint32_t> g_canvas_extra_request{0};
 +std::atomic<float>    g_canvas_shown_width{1.0f};
++std::atomic<float>    g_canvas_hidden_share{0.0f};
 +std::atomic<uint32_t> g_canvas_height_limit{0};
 +
  Image &CurrentMainColor() { return g.main_color[g.main_current]; }
@@ -231,7 +293,7 @@ index 5f4fe00..a732f82 100644
      if (output.width == 0 || output.height == 0 || height_limit == 0 || height_limit >= output.height) {
          return output;
      }
-@@ -3938,6 +3982,7 @@ void CreateMainTargets() {
+@@ -3938,6 +3983,7 @@ void CreateMainTargets() {
      const VkExtent2D extent = DesiredMainExtent(g.swapchain.extent, g.config.main_height_limit);
      const uint32_t   width = extent.width;
      const uint32_t   height = extent.height;
@@ -239,7 +301,7 @@ index 5f4fe00..a732f82 100644
      ++g.canonical_target_generation;
      g.canonical_newest = false;
      kz::Logf(kz::LogLevel::Info, "gfx", "main raster {}x{}, output {}x{}", width, height,
-@@ -4059,6 +4104,9 @@ void RendererInit(SDL_Window *window, const RendererConfig &config) {
+@@ -4059,6 +4105,9 @@ void RendererInit(SDL_Window *window, const RendererConfig &config) {
      }
      static uint64_t instances = 0;
      g_validation_messages.store(0);
@@ -249,7 +311,7 @@ index 5f4fe00..a732f82 100644
      g_resize_pending.store(false);
      g_game_frame_open.store(false);
      g = {};
-@@ -4115,8 +4163,8 @@ void RendererInit(SDL_Window *window, const RendererConfig &config) {
+@@ -4115,8 +4164,8 @@ void RendererInit(SDL_Window *window, const RendererConfig &config) {
      g.offscreen = config.offscreen;
      g.layout = config.layout;
      CreateInstance();
@@ -260,7 +322,7 @@ index 5f4fe00..a732f82 100644
      }
      PickPhysicalDevice();
      CreateDevice();
-@@ -4238,6 +4286,7 @@ void RendererShutdown() {
+@@ -4238,6 +4287,7 @@ void RendererShutdown() {
      }
      g.timestamps_checked = false;
      detail::FsrDestroy();
@@ -268,7 +330,7 @@ index 5f4fe00..a732f82 100644
      DestroyMainTargets();
      DestroySwapchainResources();
      if (g.swapchain.handle != VK_NULL_HANDLE) {
-@@ -4254,7 +4303,7 @@ void RendererShutdown() {
+@@ -4254,7 +4304,7 @@ void RendererShutdown() {
      ShutdownMemory();
      vkDestroyDevice(g.device, nullptr);
      if (g.surface != VK_NULL_HANDLE) {
@@ -277,7 +339,7 @@ index 5f4fe00..a732f82 100644
      }
      if (g.messenger != VK_NULL_HANDLE) {
          auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
-@@ -4803,8 +4852,11 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+@@ -4803,8 +4853,11 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
      }
      VkImage swapchain = g.swapchain.images[g.image_index];
      // A main raster capped below the output (video.render_scale) is scaled up by FSR where it is on, else smoothly.
@@ -291,7 +353,7 @@ index 5f4fe00..a732f82 100644
      Transition(cmd, shown, TransferSrc());
      // Chained to the acquire semaphore, which the submit waits on at the transfer stage.
      SwapchainBarrier(cmd, swapchain, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-@@ -4812,7 +4864,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+@@ -4812,7 +4865,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
                       VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
      VkImageBlit region = {};
      region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -300,7 +362,7 @@ index 5f4fe00..a732f82 100644
      region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
      region.dstOffsets[1] = {static_cast<int32_t>(g.swapchain.extent.width),
                              static_cast<int32_t>(g.swapchain.extent.height), 1};
-@@ -4820,7 +4872,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+@@ -4820,7 +4873,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
          vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, g.timestamp_pool,
                               g.frame_slot * kFrameTimestampQueryCount + 3);
      }
@@ -309,7 +371,7 @@ index 5f4fe00..a732f82 100644
      if (upscaled) {
          KZ_PROFILE_GPU_ZONE(cmd, "Kazarov swapchain upscale");
          vkCmdBlitImage(cmd, shown.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, swapchain,
-@@ -4899,6 +4951,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
+@@ -4899,6 +4952,7 @@ void PresentImage(Frame &frame, VkCommandBuffer cmd, Image &source) {
      } else {
          Check(result, "vkQueuePresentKHR");
      }
@@ -317,13 +379,14 @@ index 5f4fe00..a732f82 100644
  }
  
  void PlotFrameCounters() {
-@@ -5528,4 +5581,12 @@ void SetMainHeightLimit(uint32_t limit) {
+@@ -5528,4 +5582,13 @@ void SetMainHeightLimit(uint32_t limit) {
  
  uint32_t MainHeightLimit() { return g.config.main_height_limit; }
  
-+void SetCanvasExtension(uint32_t rows, float shown_width, uint32_t height_limit) {
++void SetCanvasExtension(uint32_t rows, float shown_width, uint32_t height_limit, uint32_t hidden_rows) {
 +    detail::g_canvas_height_limit.store(height_limit);
 +    detail::g_canvas_shown_width.store(std::clamp(shown_width, 0.05f, 1.0f));
++    detail::g_canvas_hidden_share.store(rows != 0 ? std::min(static_cast<float>(hidden_rows) / static_cast<float>(rows), 0.9f) : 0.0f);
 +    // The next frame's preparation sees the raster differs from DesiredMainExtent and remakes it (like SetMainHeightLimit's
 +    // SyncMainTargets, but from there, as this is called while a frame is being recorded).
 +    detail::g_canvas_extra_request.store(rows);
@@ -332,10 +395,10 @@ index 5f4fe00..a732f82 100644
  } // namespace gfx
 diff --git a/src/cpp/gfx/secondary_screen.cpp b/src/cpp/gfx/secondary_screen.cpp
 new file mode 100644
-index 0000000..9da4641
+index 0000000..8560d4b
 --- /dev/null
 +++ b/src/cpp/gfx/secondary_screen.cpp
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,472 @@
 +// A second display (the AYN Thor's lower screen) the renderer presents to beside the main window.
 +//
 +// The host hands in the display's native window (Android only) from any thread; the device thread
@@ -656,17 +719,19 @@ index 0000000..9da4641
 +    // A panel that covers the whole screen takes the place of the extension; a strip of it goes over the extension's foot.
 +    if (extra != 0 && main_color.image != VK_NULL_HANDLE && main_color.height > extra && !(panel_ready && strip >= 0.999f)) {
 +        // The canvas extension: the part of the raster below the output, centred, as wide as the share the screen is
-+        // given and as tall as this screen's proportions make it (never more than the rows there are).
++        // given and as tall as this screen's proportions make it (never more than the rows there are), from below the hinge.
 +        Transition(job.cmd, main_color, TransferSrc());
 +        const float aspect = static_cast<float>(s.extent.width) / static_cast<float>(s.extent.height);
 +        float       width = static_cast<float>(main_color.width) * g_canvas_shown_width.load();
 +        float       height = width / aspect;
-+        if (height > static_cast<float>(extra)) {
-+            height = static_cast<float>(extra);
++        const float hidden = std::round(static_cast<float>(extra) * g_canvas_hidden_share.load());
++        const float rows = static_cast<float>(extra) - hidden;
++        if (height > rows) {
++            height = rows;
 +            width = height * aspect;
 +        }
 +        const int32_t left = static_cast<int32_t>((static_cast<float>(main_color.width) - width) * 0.5f);
-+        const int32_t top = static_cast<int32_t>(main_color.height - extra);
++        const int32_t top = static_cast<int32_t>(main_color.height - extra) + static_cast<int32_t>(hidden);
 +        VkImageBlit   region = {};
 +        region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 +        region.srcOffsets[0] = {left, top, 0};

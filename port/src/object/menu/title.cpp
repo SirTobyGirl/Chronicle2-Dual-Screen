@@ -48,6 +48,7 @@
 #include "test_hooks.hpp"
 #include "text/title_lettering.hpp"
 #include "title.hpp"
+#include "title_logo.hpp"
 #include "userdata.hpp"
 #include "wavetable.hpp"
 
@@ -1822,6 +1823,7 @@ void TitleModeDraw() {
     float left = 0.0f;
     float top = 24.0f;
     PrimQuad(Tex_Chronicle, 0.0f, top, mgRect<int>(0, 0, 0x200, 0x1A0), fptosi(TitleInfo->title_alpha), 0x80, 0x80, 0x80);
+    title_logo::Draw(fptosi(TitleInfo->title_alpha));
     mgRect<int> start_rect(start_button_tbl[LanguageCode].left, start_button_tbl[LanguageCode].top,
                            start_button_tbl[LanguageCode].right, start_button_tbl[LanguageCode].bottom);
 

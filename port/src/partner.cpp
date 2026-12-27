@@ -21,6 +21,7 @@
 #include "log/log.hpp"
 #include "maintex.hpp"
 #include "map.hpp"
+#include "mg_camera.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "monster.hpp"
@@ -35,15 +36,16 @@ namespace {
 
 // Lengths are the game's units, speeds units a step of the dungeon (30 a second); a character runs 6 and is about 18 tall.
 constexpr float kRun = 6.0f, kWalk = 2.6f;
-constexpr float kNear = 34.0f;   // this close to the player they stand
-constexpr float kFar = 60.0f;    // and from here they run
-constexpr float kLost = 320.0f;  // further off they come out beside the player again: there is no path round walls
-constexpr float kSight = 150.0f; // what they go for by themselves
-constexpr float kLeash = 260.0f; // never this far from the player for a fight
-constexpr float kReach = 15.0f;  // from their skin to the monster's, to strike
-constexpr float kShare = 0.35f;  // of what the player's own blow would do
-constexpr float kRadius = 13.0f; // of a blow
-constexpr int   kStuck = 45;     // steps without getting on
+constexpr float kNear = 34.0f;     // this close to the player they stand
+constexpr float kFar = 60.0f;      // and from here they run
+constexpr float kShoulder = 28.0f; // to the side of the player, where they head for
+constexpr float kLost = 320.0f;    // further off they come out beside the player again: there is no path round walls
+constexpr float kSight = 150.0f;   // what they go for by themselves
+constexpr float kLeash = 260.0f;   // never this far from the player for a fight
+constexpr float kReach = 15.0f;    // from their skin to the monster's, to strike
+constexpr float kShare = 0.35f;    // of what the player's own blow would do
+constexpr float kRadius = 13.0f;   // of a blow
+constexpr int   kStuck = 45;       // steps without getting on
 // Being there costs a little and every blow more: a hundred is about forty seconds of fighting, or a minute and a half of walking along.
 constexpr float kStay = 1.1f / 30.0f, kBlowCost = 3.0f;
 
@@ -120,7 +122,9 @@ struct Partner {
     bool                             struck = false;
     int                              rest = 0; // steps before the next combo
     int                              stuck = 0;
-    int                              fuse = 0; // steps the dynamite in the air has left; 0 without one
+    float                            side = 1.0f;     // of the picture, while following: 1 the right
+    bool                             no_room = false; // to step out of the camera's way
+    int                              fuse = 0;        // steps the dynamite in the air has left; 0 without one
     float                            stick[4] = {}, flight[3] = {};
     MoveCheckInfo                    check{};
 };
@@ -240,6 +244,37 @@ void Beside(const CActionChara &player) {
     g_partner.placed = true;
 }
 
+// The player as the camera sees them: a step to the right of the picture, and how far right of the player and beyond them the partner is.
+struct Seen {
+    float right_x, right_z;
+    float right, beyond;
+};
+
+Seen Look(CScene *scene, const CActionChara &player) {
+    float into_x = std::sin(player.rotation[1]), into_z = std::cos(player.rotation[1]);
+    if (mgCCamera *camera = scene->GetCamera(scene->active_camera); camera != nullptr) {
+        float eye[4];
+        camera->GetPos(eye);
+        const float x = player.position[0] - eye[0], z = player.position[2] - eye[2];
+        if (const float far = std::hypot(x, z); far > 1.0f) {
+            into_x = x / far;
+            into_z = z / far;
+        }
+    }
+    const float x = g_partner.position[0] - player.position[0], z = g_partner.position[2] - player.position[2];
+    return {.right_x = -into_z, .right_z = into_x, .right = (z * into_x) - (x * into_z), .beyond = (x * into_x) + (z * into_z)};
+}
+
+// Where they head for when they follow: a place beside the player, on the side of the picture they are on already. Straight at the
+// player they would end up between them and the camera, and hide them. With a wall there, the player after all.
+std::array<float, 2> Shoulder(const CActionChara &player, const Seen &seen) {
+    if (std::fabs(seen.right) > 8.0f) {
+        g_partner.side = seen.right > 0.0f ? 1.0f : -1.0f;
+    }
+    const float out = g_partner.stuck > kStuck / 4 ? 0.0f : kShoulder * g_partner.side;
+    return {player.position[0] + (out * seen.right_x), player.position[2] + (out * seen.right_z)};
+}
+
 // Their blow is no row of the game's table: it hurts monsters only, wears nobody's weapon, and what it fells gives its experience to
 // the player's own first weapon, as if they had done it.
 DAMAGE_PARAM &Row() {
@@ -334,7 +369,7 @@ void Fly(CScene *scene) {
     }
 }
 
-// Test aid: a file partner-test in the run directory, max, monica or flotsam, has one come along who was never met.
+// Test aid: a file partner-test in the run directory, max, monica or flotsam, has one come along who was never met. A second word names them.
 void Ask() {
     if (std::exchange(g_asked, true)) {
         return;
@@ -342,10 +377,14 @@ void Ask() {
     std::ifstream in(PathsSaveRoot() / ".." / "partner-test");
     std::string   who;
     if (in >> who) {
+        std::string name;
+        if (!(in >> name)) {
+            name = "TESTER";
+        }
         Read();
         g_cards.assign(1, {
-                              {.name = "TESTER", .chara = who == "max" ? USER_CHARA_MAX : who == "flotsam" ? online::kFlotsam
-                                                                                                           : USER_CHARA_MONICA},
+                              {.name = name, .chara = who == "max" ? USER_CHARA_MAX : who == "flotsam" ? online::kFlotsam
+                                                                                                       : USER_CHARA_MONICA},
                               kFull
         });
         Call(0);
@@ -527,8 +566,17 @@ void Step(CScene *scene) {
         }
     } else {
         const float away = Flat(g_partner.position, player->position);
-        if (away > kNear) {
-            toward = std::atan2(player->position[0] - g_partner.position[0], player->position[2] - g_partner.position[2]);
+        const Seen  seen = Look(scene, *player);
+        // Standing in the camera's way they step aside, once: where there is no room they stay.
+        const bool in_the_way = std::fabs(seen.right) < 12.0f && seen.beyond < 0.0f;
+        if (away > kNear || !in_the_way) {
+            g_partner.no_room = false;
+        } else if (g_partner.stuck > kStuck / 4) {
+            g_partner.no_room = true;
+        }
+        if (away > kNear || (in_the_way && !g_partner.no_room)) {
+            const std::array<float, 2> goal = Shoulder(*player, seen);
+            toward = std::atan2(goal[0] - g_partner.position[0], goal[1] - g_partner.position[2]);
             ahead = away > kFar ? kRun : kWalk;
             motion = away > kFar ? running : walking;
         }
