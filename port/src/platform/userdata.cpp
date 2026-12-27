@@ -4496,6 +4496,11 @@ CGameDataUsed *CBattleCharaInfo::GetEquipTablePtr(int slot) {
         return nullptr;
     }
 
+    // Monica's monster form carries no weapons (SetChrNo leaves the table null).
+    if (equip == nullptr) {
+        return nullptr;
+    }
+
     return &equip[slot];
 }
 

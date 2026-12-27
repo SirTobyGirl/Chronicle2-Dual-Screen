@@ -3136,7 +3136,7 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
     }
     ArrangeSpheres();
     char line[64];
-    std::snprintf(line, sizeof line, "%s'S WEAPONS", g_ws.character == 1 ? "MONICA" : "MAX");
+    std::snprintf(line, sizeof line, "%s'S WEAPONS", g_ws.character == USER_CHARA_MONICA || g_ws.character == USER_CHARA_MONSTER ? "MONICA" : "MAX");
     Text(line, 40, 28, 4);
     if (weapons == 0) {
         Text("NO WEAPONS", 60, 120, 3);

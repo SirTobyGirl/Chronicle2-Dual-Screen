@@ -1126,3 +1126,10 @@ the window is SDL's (`file_pick.cpp`), called on the main stack because the game
   player character's storage for the captions; the character was not released first, so the scene dropped it and closing the movie used a null one.
 - Fix in `CManualMenu::KeyStep` (upstream's file): `PrepareUnitReload` before the reset, as the character menu does. Upstream has the same code.
 - PC, before: crashed on every close (2 of 2). After: dungeon and town close normally, a second movie plays, walking and attacking work.
+
+## Crash when Monica turns into a monster (2026-12-28, player reports GUZKJ, AMPWP and FDSAT, builds 1405 and 1407)
+- `thor::ReadSnapshot`, SIGSEGV at 0x6e, in a dungeon with the lower screen on. The monster form carries no weapons, so `CBattleCharaInfo::SetChrNo`
+  leaves `equip` null; `GetEquipTablePtr(1)` then gave the address 0x6c instead of null, which the null checks in `thor_bridge.cpp` let through.
+- Fix in `GetEquipTablePtr` (upstream's file): null when there is no table. The weapons page also called the monster's page Max's; now Monica's.
+- PC with the lower screen preview, before: crashed on the first change, at the same address. After: ten changes to and fro, and every page
+  opened and tapped as the monster and in the ridepod.
