@@ -353,11 +353,15 @@ struct PhotoView {
 std::optional<PhotoView> captured_area;
 
 /**
- * Returns the visible scene bounds in frame-grab texels.
+ * Returns the visible scene bounds in frame-grab texels: what the viewfinder is over. On a handheld with a lower screen the picture goes
+ * on below the retail screen for that one (SetCanvasExtension), with parts behind the hinge that are never drawn; a photo leaves it out.
  */
 PhotoView SceneView() {
     const auto extent = mgPortVisibleExtent(gfx::kMainTarget);
-    return {.left = extent.left, .right = extent.right, .top = extent.top, .bottom = extent.bottom};
+    return {.left = extent.left,
+            .right = extent.right,
+            .top = extent.top,
+            .bottom = std::min(extent.bottom, static_cast<float>(mgScreenHeight) - extent.top)};
 }
 
 /**

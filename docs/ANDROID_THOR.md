@@ -1180,3 +1180,8 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
 - `ChronicleTwoUpdater.notesSince`: when an update exists, the release list is read too, and the "What's new:" sections of all releases after the installed
   build are shown newest first, under their build numbers, whole releases up to 24 lines. Without the list it shows the newest one's, as before.
 - Try it: `--ez chronicle.show_update true --el chronicle.show_update_from 1369`.
+
+## Photos: the top screen only (2026-12-28, seen by the user on build 1434)
+- The camera grabs `mgPortVisibleExtent`, which since the extended picture (2026-12-16) also held the lower screen's rows: photos came out tall. With the
+  hinge the parts nobody sees are not drawn, and photos showed them as a flat frame. `SceneView` (photo.cpp) now ends at the retail screen.
+- PC with the preview: before, the frame; after, a wide picture like the viewfinder's, in the photo and its thumbnail.
