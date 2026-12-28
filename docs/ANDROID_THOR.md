@@ -1233,3 +1233,15 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
 - Looks like a fault and is none: the title keeps the cave of `s19` as its backdrop on purpose; beating Shingala is a game over (throw Electric Fish); an
   empty transform gauge forces a choice of character; the Rainbow Butterfly's life can stand at 0 until its trick is used; events 22020, 25010-25030, 26040
   and maps 29, 35, 40, 63 cannot be reached in play and crash when jumped to.
+
+## Devices whose graphics cannot run the game (2026-12-28)
+
+Reports on 1435 from a Samsung SM-A356B (Mali-G68), an Anbernic RG 476H (Mali-G57: no `dualSrcBlend`, no `shaderClipDistance`) and a Retroid Pocket
+Flip 2 (Adreno 650, own driver at Vulkan 1.1) were all the renderer's refusal at the start, shown as a crash.
+- `ChronicleTwoGraphics.java` asks first, before the disc is converted. `android_gpu_check.cpp` gathers the driver's abilities with a Vulkan of its own and
+  leaves the verdict to the renderer's `MissingRequirements`, so the two cannot disagree.
+- Adreno 6xx/7xx with too old a driver: Turnip is offered, marked as untested. Our Mesa 26.3.3 lists the 650 and gives the 6xx Vulkan 1.3 with both features
+  (`tu_device.cc`). **Not tried on such a device.** Two starts that fail lead to a message with another try (`ChronicleTwoDriver`).
+- Anything else gets a plain no.
+- Test aid: `--es chronicle.graphics "Adreno (TM) 650|Vulkan 1.3 (it has 1.1)"`. The dialogs and the count were tried in the emulator with the three real classes in
+  a small test app; the real app needs a start on the Thor.

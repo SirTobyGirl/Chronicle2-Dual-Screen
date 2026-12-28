@@ -1,11 +1,7 @@
-- New: once Monica has a monster badge she can walk about in towns as her monster, with its button on the bottom screen, as Max does in his Ridepod. Other players see it too, once they have this update.
-- New: Sindain and its station are online places too, with other players and ghosts. Everyone builds their own Sindain, so others may walk through your houses.
-- New: the picture on the lower screen now runs on behind the hinge, so posts, walls and paths line up across both screens.
-- New: the title screen says "Dual Screen" under the Dark Chronicle or Dark Cloud 2 logo.
-- New: this prompt now lists everything since your last update, so you miss nothing if you skip one.
-- Partners run beside you instead of right behind, where they hid your character.
-- Lower screen: button labels are centred, and long item names and the floor number are no longer cut off.
-- Lower screen: it fits other shapes of screen, for dual-screen handhelds other than the Thor (not yet tried on one).
-- Photos you take show just what is in the viewfinder, without the lower screen's part.
-- World map: the markers are back on their towns. They had slipped away from them on wide screens and with the picture on both screens.
-- The map of the towns you build shows the land and everything you have placed, and the piece in your hand as you move it.
+- Fixed: putting a synthsphere on a weapon you have equipped could crash the game later on.
+- Fixed: a crash when fishing in a dungeon, opening the pause menu, looking at Items and going back.
+- Fixed: a crash when taking the Ridepod on the lower screen while fishing.
+- Fixed: a crash when choosing a character while the Character page was still sliding in.
+- Fixed: a crash when closing the game while a map was still being drawn.
+- Lower screen: names no longer sit under the gauges, map names no longer cover each other or the markers, and dungeon floors are numbered as in the game.
+- The app now checks a device's graphics before anything else and says so if the game cannot run there, instead of crashing. Snapdragon devices whose own driver is too old are offered the driver this app carries. That is untested: tell us how it goes.

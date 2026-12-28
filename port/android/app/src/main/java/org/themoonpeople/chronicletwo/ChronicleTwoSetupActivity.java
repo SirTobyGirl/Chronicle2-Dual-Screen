@@ -79,6 +79,10 @@ public final class ChronicleTwoSetupActivity extends Activity {
             finish();
             return;
         }
+        ChronicleTwoGraphics.check(this, runDir(), this::startOrImport);
+    }
+
+    private void startOrImport() {
         if (!nativeDataMissing(dataRoot().getAbsolutePath())) {
             startGame();
             return;

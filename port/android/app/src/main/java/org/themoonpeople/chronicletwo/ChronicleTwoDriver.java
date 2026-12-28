@@ -40,15 +40,16 @@ final class ChronicleTwoDriver {
             next.run();
             return;
         }
-        boolean carried = tested() && unpack(activity, runDir);
         String current = current(runDir);
+        // A device that took it for want of a usable driver of its own (ChronicleTwoGraphics) gets a newer one with an update too.
+        boolean carried = (tested() || NAME.equals(current)) && unpack(activity, runDir);
         if (!current.isEmpty() && !asked) {
             int tries = tries(runDir);
             if (tries >= TRIES) {
                 Log.w(TAG, "driver: " + current + " did not get the game started " + tries + " times; back to the device's");
                 write(runDir, "driver-choice.txt", SYSTEM);
                 new File(runDir, "driver-start.txt").delete();
-                tell(activity, next);
+                ChronicleTwoGraphics.afterFailure(activity, runDir, () -> tell(activity, next), () -> beforeStart(activity, runDir, next));
                 return;
             }
             write(runDir, "driver-start.txt", Integer.toString(tries + 1));
@@ -58,6 +59,23 @@ final class ChronicleTwoDriver {
             return;
         }
         next.run();
+    }
+
+    /** Whether the player's game runs with a driver other than the device's. */
+    static boolean chosen(File runDir) {
+        return !current(runDir).isEmpty();
+    }
+
+    /** Whether this build carries the driver, now among those the game offers. */
+    static boolean carried(Activity activity, File runDir) {
+        return unpack(activity, runDir);
+    }
+
+    /** Takes the carried driver from the next start on; that start counts it. */
+    static void choose(File runDir) {
+        Log.i(TAG, "driver: chose " + NAME + " for want of one that can run the game");
+        write(runDir, "driver-choice.txt", NAME);
+        new File(runDir, "driver-start.txt").delete();
     }
 
     /** Only the chip it was tested on: the Snapdragon 8 Gen 2 of the Thor. */
@@ -98,8 +116,8 @@ final class ChronicleTwoDriver {
 
     private static void tell(Activity activity, Runnable next) {
         ChronicleTwoPrompts.show(activity, new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Back to the Thor's own graphics driver")
-                .setMessage("The game closed soon after starting twice with the other graphics driver, so it is using the Thor's "
+                .setTitle("Back to the device's own graphics driver")
+                .setMessage("The game closed soon after starting twice with the other graphics driver, so it is using the device's "
                         + "own again. You can change it in Settings on the lower screen.")
                 .setPositiveButton("OK", (d, w) -> next.run())
                 .setCancelable(false)
