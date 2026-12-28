@@ -37,6 +37,7 @@
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
 #include "sphida.hpp"
+#include "subgame.hpp"
 #include "sysmes.hpp"
 #include "thor_mapbake.hpp"
 #include "userdata.hpp"
@@ -1609,6 +1610,11 @@ bool InPlay() {
 
 bool CanAct() {
     // Also not while the character is held in an action: an attack, a hit, an event (CheckRunEvent).
+    // Nor while fishing or at Spheda: those hold on to the character's hands, and a change there crashed.
+    const CSphida *sphida = GetSphidaPtr();
+    if (SubGameRunning() != 0 || (sphida != nullptr && sphida->play_flag)) {
+        return false;
+    }
     return InPlay() && MainChara__2->CheckRunEvent() != 0;
 }
 
