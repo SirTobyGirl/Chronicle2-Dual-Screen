@@ -4,3 +4,4 @@
 - Partners run beside you instead of right behind, where they hid your character.
 - Lower screen: button labels are centred, and long item names and the floor number are no longer cut off.
 - Lower screen: it fits other shapes of screen, for dual-screen handhelds other than the Thor (not yet tried on one).
+- Photos you take show just what is in the viewfinder, without the lower screen's part.
