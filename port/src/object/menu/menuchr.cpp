@@ -73,6 +73,7 @@
 #include "scriptinterpreter.hpp"
 #include "snd_mngr.hpp"
 #include "sound.hpp"
+#include "subgame.hpp"
 #include "swordeffect.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
@@ -3769,6 +3770,10 @@ int CMenuMosSelect::CheckLoadBGMonster() {
             stack->stReset();
 
             if (MenuLoadInfo.update_scene == true) {
+                if (SubGameRunning() != 0) {
+                    SetMenuEtcFlag(MENU_ETC_FLAG_CHARA_RELOAD); // fishing's models live in this stack
+                }
+
                 MenuMainScene->AssignStack(5);
                 stack = MenuMainScene->GetStack(5);
             }

@@ -54,6 +54,7 @@
 #include "sound.hpp"
 #include "storage/password.hpp"
 #include "stubs/menusys.hpp"
+#include "subgame.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
 #include "userdata.hpp"
@@ -12523,6 +12524,11 @@ int MenuItemInitCore(mgCMemory *stack, int *tex_block, int mode) {
         if (MenuMainScene == nullptr) {
             throw std::invalid_argument("dungeon inventory requires its scene");
         }
+        if (SubGameRunning() != 0) {
+            // The rod, the line and the bait live in this stack while fishing: they have to be loaded again afterwards.
+            SetMenuEtcFlag(MENU_ETC_FLAG_CHARA_RELOAD);
+        }
+
         MenuMainScene->AssignStack(5);
         mgCMemory *scene_stack = MenuMainScene->GetStack(5);
         ShareItemWorkspace(MainCharaReadStack, scene_stack);

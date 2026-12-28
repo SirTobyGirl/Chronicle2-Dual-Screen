@@ -1201,3 +1201,35 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
 - River: `CEditGrid` cells, four quarters each, pressed flat just over the ground; the deep faces are drawn as water. Night-only pieces are left out.
 - Only what changed is made again, so carrying a piece remakes that piece. While building, "roof cut" does nothing.
 - PC: `perf-georama-place.input` (Sindain), `perf-georama-river.input` (Moon Flower Palace), and all five towns on foot.
+
+## Playtest: the whole game played by a script on the PC (2026-12-28, branch `playtest`)
+- `port/src/playtest.*`: with `DC2_PLAYTEST=<unix socket>` a program outside steps the game frame by frame, presses the pad, touches the lower screen, reads
+  the state and takes pictures of both screens. Linux only, off without the variable. The programs that play are kept outside the repo
+  (`~/.local/share/chronicle-work/playtest-20261228/`: `dng.py` floors, `towns.py`, `events.py`, `boss2.py`, `chain.py` the story in order, `fuzz*.py` wild input).
+- Played from a chapter 2 save, no damage, long scenes jumped to by event number: every story event to both endings, every dungeon floor, every town and
+  house, every boss, a new game's start, and wild input in dungeons, towns, menus and online against a local hub.
+- **Crash found and fixed** (`menuchr.cpp`, upstream's too): pause menu, Character, with a companion in the party: a character confirmed while the page
+  still slides in (about the first 0.4 s). `LoadBGNPCModel` ran when the page had opened, reset the arena and the read queue, and the change's files were gone:
+  "character replacement has no live root model". Now it is skipped while a change is under way. Before 10 of 10 crashed, after 0 of 24.
+- **Crash found and fixed, ours** (`thor_bridge.cpp`, `CanAct`): the lower screen let a change of character, item or weapon through while fishing or at Spheda.
+  Taking the Ridepod from the Party page with the line out crashed in `RodStep`. In every release up to 1435.
+- **Memory fault found and fixed, upstream's too** (`menusys.cpp`, `EffectDrawCheck`): a synthesis on an *equipped* weapon tints the item board's part by the
+  weapon's slot number, which lies past the board: four bytes a frame were written over other cards' names ("whp0" of the monster's card), and showing that
+  card crashed (`GetPartInfo`, null name).
+- AddressSanitizer build (`-DPLATFORM=PC -DCT_SANITIZERS=address`, run with `ASAN_OPTIONS=halt_on_error=0:detect_leaks=0`; `poison_history_size=20000` names who
+  released the memory): what it reported is harmless so far: files loaded into an arena's free space (`CManualMenu::KeyStep`, `LoadSeEnv`, the inventor's sound,
+  the town's read buffer) and resets of leftover arena descriptors (`MenuActionCharaBuffer` in scene mode, `MenuMainStack_Next`), which only move a counter.
+- A jump into a dungeon floor from the title's Extras (Spheda practice) crashes in `RunScript`: only the test's jump can do that.
+- **Crash found and fixed, upstream's too** (`fishing.cpp`, `sgRestartFishing`): fishing in a dungeon, the pause menu opened, Items looked at and closed: the
+  reload of a 253-byte sound file asked for 0x4000 quadwords, more than was free, and the arena aborts on that.
+- Behind it (`menusys.cpp` `MenuItemInitCore`, `menuchr.cpp`): in a dungeon the Items page takes scene stack 5, where fishing keeps rod, line and bait. It now
+  sets `MENU_ETC_FLAG_CHARA_RELOAD` while a subgame runs, so fishing loads afresh as after a change of rod. Before, the float flew off sideways.
+- **Crash found and fixed, ours** (`thor_mapbake.cpp`): closing the game while a map is still being made on its thread used a destroyed table.
+- **Open:** "UI scale" below 100% in the game's Options (Display) is upstream's own option and shrinks the pause menu to a box with the game and stray lines
+  round it, with one screen too. The default is 100%. To decide: leave it, or do not offer it on the Thor.
+- The project's own tests: 26 of about 2700 fail, the same 26 with and without the night's changes (most want the graphics validation layer or a debug build).
+- Lower screen: names on the Items page were half under the gauges; town map names lay over one another; floors are numbered from 1; boss rooms show no time
+  medal; Monica stays Monica as her monster; "for now" and "nothing to take a photo of" reworded; the Ridepod's ABS has no "/0".
+- Looks like a fault and is none: the title keeps the cave of `s19` as its backdrop on purpose; beating Shingala is a game over (throw Electric Fish); an
+  empty transform gauge forces a choice of character; the Rainbow Butterfly's life can stand at 0 until its trick is used; events 22020, 25010-25030, 26040
+  and maps 29, 35, 40, 63 cannot be reached in play and crash when jumped to.
