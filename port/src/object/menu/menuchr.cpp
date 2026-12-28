@@ -2913,7 +2913,11 @@ int CMenuChrCngMenu::MenuLocalLoop() {
                         ExeScript("INIT2");
                     }
 
-                    LoadBGNPCModel(1);
+                    // A change can be asked for while the page still slides in: its files are then in the queue and the
+                    // arena this would clear. The companion is loaded when the cursor comes to them.
+                    if (change_phase == CHR_CNG_PHASE_NONE) {
+                        LoadBGNPCModel(1);
+                    }
                 }
             }
 
