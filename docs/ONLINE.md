@@ -7,8 +7,8 @@ See also docs/ONLINE_DUNGEONS.md, the plan for the dungeons.
 It replaces a hub beside the story, planned earlier the same day. In their own game, players see others who are in the same town now.
 
 - **Title menu:** **Online Features: On/Off**, on by default, and under it what being on means. Kept in `thor-settings.txt`, never in a save.
-- **Only in five towns** is there a connection: Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab and Gundorada Workshop, with their houses. Not in the
-  towns the player builds (the user's choice), stations, trains, dungeons or the story's own copies of a town. No server or no network: the game goes on as ever and says nothing.
+- **Only in six towns** is there a connection: Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab, Gundorada Workshop and Sindain, with their houses. Not in the
+  other towns the player builds (the user's choice), stations but Sindain's, trains, dungeons or the story's own copies of a town. No server or no network: the game goes on as ever and says nothing.
 - **Seeing and set phrases only.** Nobody can touch another's items, quests, villagers, time of day or saves. Others are walked through.
 - **Strangers:** no text anywhere. Names are made of the game's words ("Brave Porcuss"). Anyone can be hidden (to do). Players reach only
   the server, so they never see each other's addresses.
@@ -189,7 +189,7 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 ### Ridepods in town (the user's choice, 2026-12-22: faster ways about, and to show them off)
 
 - A button on the bottom screen, **online or not**, in the towns of `TownOf`: for Max, once the story has given him the Ridepod
-  (`CheckQuickChange(USER_CHARA_ROBO)` in the party). Not in the towns the player builds. The left stick still changes characters.
+  (`CheckQuickChange(USER_CHARA_ROBO)` in the party). The left stick still changes characters.
 - **Out of it by itself** and back in after: indoors, in scenes and talks, on ladders, fishing (`RidepodOffer`: `No`, `Waiting`, `Ready`). Changing to Monica
   or leaving town ends the ride. The game's `InScene` decides, so scenes show Max on foot.
 - **One is a visitor** like any other: `LoadRidepod` follows `SetupMainUnit` and `SetupRobo`. A look carries its four part numbers; four zeros mean on foot.

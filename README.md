@@ -10,15 +10,15 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 
 ## What's new
 
-**Latest: build 1409 (27 December 2026).** Fixed a crash when Monica turned into a monster in a dungeon. Sorry to everyone it caught out, and
-a special thank you to the players who sent in the crash reports: they led straight to the fix. I hope you all had a great Christmas, and I wish
-you a happy New Year!
+**Latest: build 1435 (28 December 2026).** Monica can walk about in towns as her monster, and Sindain and its station are online places. The picture
+now lines up across both screens behind the hinge, the map shows the towns you build, and photos and the world map's markers are fixed.
 
 The big additions so far:
 
 - **Partners:** add people you meet in town, then call one to fight beside you in a dungeon.
 - **Chests of the fallen:** fall in a dungeon and a chest is left there for other players to find.
 - **Online towns:** see other players walking about, and say hello with set phrases.
+- **Ridepod and monster in town:** Max can drive about in his Ridepod, and Monica can walk about as her monster.
 - **The Waiting Room:** a small game to play while yours installs.
 - **Your old saves:** bring them in from a PS2 or an emulator, or share saves between the Thor and a PC with cloud saves.
 - **Dark Cloud 2:** the US version works as well as the PAL one.
@@ -29,6 +29,7 @@ The big additions so far:
 
 | Build | Date | What it brought |
 |---|---|---|
+| [**1435**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1435) | 28 Dec 2026 | Monica's monster in towns, which other players see too. Sindain and its station online. The picture runs on behind the hinge. The map shows the towns you build, with everything you have placed. "Dual Screen" under the title logo. The update prompt lists every update you missed. Partners run beside you. Fixed photos that took in the lower screen, and world map markers that had slipped off their towns. The lower screen fits other shapes of screen (not yet tried on other handhelds). |
 | [**1409**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1409) | 27 Dec 2026 | Fixed the crash when Monica turned into a monster in a dungeon. |
 | [**1407**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1407) | 25 Dec 2026 | Fixed the crash on closing a tutorial movie from the Help menu. |
 | [**1405**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1405) | 24 Dec 2026 | Partners, chests of the fallen, the list of who is online, PlayStation 2 saves, cloud saves on the save screen, the US version and stick lights. Bombs and other throwable items work from the item buttons. The missable photo list leaves out photos you have taken. Fixed the map spinning inside the locomotive, and black squares under lamps. |
@@ -87,7 +88,8 @@ breaks the game's state. Touching the bottom screen never takes the controller a
 
 ## Online play
 
-In Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab and Gundorada Workshop you see other players walking about, eight to a group.
+In Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab, Gundorada Workshop and Sindain with its station you see other
+players walking about, eight to a group. Everyone builds their own Sindain, so others may walk through your houses there.
 There is nothing to sign up for.
 
 - **Chat** is a list of set phrases, so nobody can type anything unwanted. Your name is made up for you, such as "Brave Wrench".
@@ -100,6 +102,7 @@ There is nothing to sign up for.
 - **Chests of the fallen:** fall in a dungeon and a chest with an item like one of yours is left on that floor for others; you lose nothing. You may find
   other people's, and some were put in to start things off.
 - **Ridepod:** once the story has given you one, take it out in these towns with its button on the bottom screen, online or not.
+- **Monster:** once Monica has a monster badge, the same button turns her into the monster she last was.
 - **What is shared:** where you walk, how your character looks, the phrases you pick and the mark beside your name, only while you are in
   one of these towns. In a dungeon, only which floor's chests to look for and, if you fall, an item or two and your made-up name. Not your saves, your real name or anything about your accounts. As with any online service, the server sees your internet
   address while you are connected; it is not kept with the walks.

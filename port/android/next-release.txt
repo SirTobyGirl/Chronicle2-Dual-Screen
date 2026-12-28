@@ -1,3 +1,5 @@
+- New: once Monica has a monster badge she can walk about in towns as her monster, with its button on the bottom screen, as Max does in his Ridepod. Other players see it too, once they have this update.
+- New: Sindain and its station are online places too, with other players and ghosts. Everyone builds their own Sindain, so others may walk through your houses.
 - New: the picture on the lower screen now runs on behind the hinge, so posts, walls and paths line up across both screens.
 - New: the title screen says "Dual Screen" under the Dark Chronicle or Dark Cloud 2 logo.
 - New: this prompt now lists everything since your last update, so you miss nothing if you skip one.
@@ -7,5 +9,3 @@
 - Photos you take show just what is in the viewfinder, without the lower screen's part.
 - World map: the markers are back on their towns. They had slipped away from them on wide screens and with the picture on both screens.
 - The map of the towns you build shows the land and everything you have placed, and the piece in your hand as you move it.
-- New: once Monica has a monster badge she can walk the main towns as her monster, with its button on the bottom screen, as Max does in his Ridepod. Players on this update see each other's monsters online too, and their ghosts.
-- New: Sindain and its station are now online places, with other players, ghosts, the Ridepod and Monica's monster. Everyone builds their own Sindain, so others may walk through your houses.
