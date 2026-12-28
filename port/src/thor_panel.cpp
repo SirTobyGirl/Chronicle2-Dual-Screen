@@ -2620,23 +2620,23 @@ void DrawTownView(const TownModel &town) {
         gfx::Draw2D(gfx::Primitive::Triangles, batch[index], binding, state);
     }
 
-    // Names that would lie over one another are left out: the markers still show, and zooming in brings the names back.
-    std::vector<Box> named;
-    const auto       Name = [&named](const char *name, float x, float y) {
-        const Box box{x, y, TextWidth(name, 2), kTextRows * 2};
-        for (const Box &other : named) {
-            if (box.x < other.x + other.w && other.x < box.x + box.w && box.y < other.y + other.h && other.y < box.y + box.h) {
-                return;
-            }
-        }
-        named.push_back(box);
-        Text(name, x, y, 2);
+    // The names are placed once every marker is known: beside their own, clear of the other markers, of the player's arrow and of one
+    // another. A name with no such place is left out; zooming in brings it back.
+    struct Label {
+        std::string name;
+        Box         dot;
+    };
+
+    std::vector<Label> labels;
+    std::vector<Box>   taken = {
+        {ox - 20, oy - 20, 40, 40}
     };
 
     // The townspeople, where they are now: a cyan marker on a short pole.
     for (const TownModel::Mark &citizen : town.citizens) {
         const P foot = Project(citizen.x, citizen.y, citizen.z);
-        const P top = Project(citizen.x, citizen.y + town.pole * 0.6f, citizen.z);
+        P       top = Project(citizen.x, citizen.y + town.pole * 0.6f, citizen.z);
+        top.y = std::clamp(top.y, TownView().y + 14, TownView().y + TownView().h - 14); // a tall pole stays inside the map
         if (!TownView().Contains(foot.x, foot.y)) {
             continue;
         }
@@ -2644,12 +2644,13 @@ void DrawTownView(const TownModel &town) {
         const Box dot{top.x - 11, top.y - 11, 22, 22};
         Rect(dot, 0x70, 0xFF, 0xFF);
         Frame(dot, 3, 0, 0, 0);
+        taken.push_back(dot);
         if (!citizen.target.empty()) {
             std::string label = citizen.target;
             for (char &c : label) {
                 c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             }
-            Name(label.c_str(), dot.x + 28, dot.y - 2);
+            labels.push_back({std::move(label), dot});
         }
     }
 
@@ -2660,8 +2661,9 @@ void DrawTownView(const TownModel &town) {
         if (mark.kind == TownModel::Mark::Event) {
             continue;
         }
-        const P     foot = Project(mark.x, mark.y, mark.z);
-        const P     top = Project(mark.x, mark.y + town.pole, mark.z);
+        const P foot = Project(mark.x, mark.y, mark.z);
+        P       top = Project(mark.x, mark.y + town.pole, mark.z);
+        top.y = std::clamp(top.y, TownView().y + 14, TownView().y + TownView().h - 14); // a tall pole stays inside the map
         const float size = mark.kind == TownModel::Mark::Door || mark.kind == TownModel::Mark::Ladder ? 22.0f : 18.0f;
         if (!TownView().Contains(foot.x, foot.y)) {
             continue;
@@ -2693,10 +2695,32 @@ void DrawTownView(const TownModel &town) {
         const Box diamond{top.x - size / 2, top.y - size / 2, size, size};
         Rect(diamond, colour.r, colour.g, colour.b, blink < 35 ? 255 : 170);
         Frame(diamond, 3, 0, 0, 0);
+        taken.push_back(diamond);
         if (mark.kind == TownModel::Mark::Door || mark.kind == TownModel::Mark::Ball || mark.kind == TownModel::Mark::Pin) {
             const char *label = mark.kind == TownModel::Mark::Door ? "DOOR" : mark.kind == TownModel::Mark::Ball ? "BALL"
                                                                                                                  : "PIN";
-            Name(label, top.x - 24, top.y - 40);
+            labels.push_back({label, diamond});
+        }
+    }
+    for (const Label &label : labels) {
+        const float w = TextWidth(label.name.c_str(), 2);
+        const float h = kTextRows * 2;
+        const float middle = label.dot.x + (label.dot.w - w) / 2;
+        const Box   places[] = {
+            {label.dot.x + label.dot.w + 6, label.dot.y - 2,               w, h},
+            {label.dot.x - w - 6,           label.dot.y - 2,               w, h},
+            {middle,                        label.dot.y - h - 4,           w, h},
+            {middle,                        label.dot.y + label.dot.h + 4, w, h},
+        };
+        for (const Box &place : places) {
+            const bool free = place.x > TownView().x && place.x + w < TownView().x + TownView().w &&
+                              std::ranges::none_of(taken, [&place](const Box &other) { return place.x < other.x + other.w && other.x < place.x + place.w && place.y < other.y + other.h &&
+                                                                                              other.y < place.y + place.h; });
+            if (free) {
+                Text(label.name.c_str(), place.x, place.y, 2);
+                taken.push_back(place);
+                break;
+            }
         }
     }
 
