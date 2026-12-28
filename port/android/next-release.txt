@@ -6,3 +6,4 @@
 - Lower screen: it fits other shapes of screen, for dual-screen handhelds other than the Thor (not yet tried on one).
 - Photos you take show just what is in the viewfinder, without the lower screen's part.
 - World map: the markers are back on their towns. They had slipped away from them on wide screens and with the picture on both screens.
+- The map of the towns you build shows the land and everything you have placed, and the piece in your hand as you move it.
