@@ -10,6 +10,7 @@
 #include <eekernel.h>
 #include <libvu0.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -1122,7 +1123,10 @@ int sgRestartFishing(SubGameInfo *info) {
             return 0;
         }
         sound_memory.stSetBorrowedBuffer(MotionBuff, std::span<u_long128>(MotionBuff.stGetTop(), static_cast<std::size_t>(sound_size)));
-        u_int *sound_buffer = reinterpret_cast<u_int *>(sound_memory.stAlloc64(0x4000));
+        // The rod's motions may leave less than the usual 0x4000 here; the file is far smaller, and too small a buffer only
+        // costs the fanfare of a catch.
+        sound_memory.stAlign64();
+        u_int *sound_buffer = reinterpret_cast<u_int *>(sound_memory.stAlloc(std::min(0x4000, sound_memory.stGetRest() - 1)));
 
         if (sound_buffer != nullptr && LoadFile2("snd2/sp/SP_006.sound.json", dc2::memory::AllocationBytes(sound_memory, sound_buffer), nullptr, LOAD_FILE_READ) != 0) {
             sndInitPort(SND_PORT_MENU);
