@@ -52,10 +52,13 @@ std::span<u8> ReadSpace() {
 bool Look::Riding() const { return robo[ROBO_PART_LEG] > 0; }
 
 Look Checked(Look look) {
-    if (look.monster > 0 && GetMonsterModelFile(look.monster, MONSTER_FILE_MODEL)) {
-        return {.chara = USER_CHARA_MONICA, .monster = look.monster};
+    // Only what a badge can make of her: no boss comes out of somebody's message.
+    if (look.monster > 0 && get_gajji_id_from_monster_progress_table(look.monster, nullptr) >= 0 && GetMonsterModelFile(look.monster, MONSTER_FILE_MODEL)) {
+        look.chara = USER_CHARA_MONICA;
+        std::ranges::fill(look.robo, 0);
+    } else {
+        look.monster = 0;
     }
-    look.monster = 0;
     if (look.chara == kFlotsam && !look.Riding()) {
         return {.chara = kFlotsam};
     }
@@ -607,7 +610,7 @@ float Visitor::Away(const float from[4]) const {
 
 void Visitor::Top(float out[4]) const {
     std::copy_n(part_[0]->position, 3, out);
-    out[1] += HeadHeight(look_.Riding()) + (look_.chara == kFlotsam ? 9.0f : 0.0f); // his top hat
+    out[1] += HeadHeight(look_.Riding()) + (look_.chara == kFlotsam || look_.monster > 0 ? 9.0f : 0.0f); // his top hat; the taller monsters
     out[3] = 1.0f;
 }
 

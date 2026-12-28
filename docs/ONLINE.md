@@ -197,7 +197,9 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - The same button for Monica once she has the badge box and a badge: the monster she last changed into (`monster_id`), drawn over her as the Ridepod is over
   Max, by the same rules (herself indoors, in scenes, fishing; ended by changing to Max). Walking pace, camera and collision stay Monica's.
 - Every monster of `monster_progress_tbl` loads (5 to 14 ms on the PC), and has standing, walking, running and talking under the town's own names.
-- **Only in the player's own game:** a look sent to the hub has no field for it, so the others see Monica. `Look::monster` is never sent.
+- **The others see it too,** live and as her ghost (the user's choice: only of those who were one, not every ghost), from the build after 1409 on. It is sent in the
+  look's Ridepod fields (`PROTOCOL.md`), so the live hub needed no change. Tried on the PC with a hub of its own, `walker.py --monsters`: four players, their
+  ghosts, and an older build, which shows Monica.
 
 ### Names and emotes
 

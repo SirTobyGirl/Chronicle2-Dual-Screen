@@ -30,7 +30,7 @@ struct Look {
     int  arm = 0, head = 0, feet = 0, clothes = 0; // item numbers
     int  robo[4] = {};                             // the Ridepod they are in, by ROBO_PART_SLOT; no legs, no Ridepod
     int  flair = 0;                                // Flair; no part of what is loaded
-    int  monster = 0;                              // the badge monster Monica is; only in the player's own game, never sent
+    int  monster = 0;                              // the badge monster Monica is, over what she wears
     bool Riding() const;
     bool operator==(const Look &) const = default;
 };

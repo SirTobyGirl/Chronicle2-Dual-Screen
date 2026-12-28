@@ -53,6 +53,8 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 - **Look:** character u8 (0 Max, 1 Monica, 2 Flotsam, who wears none of the items), then u16 item numbers for armband, head, feet and clothes,
   then for the Ridepod they are in: arm, body, energy pack and legs, or four zeros on foot, then flair u8 (0 none,
   1 bug hunter, 2 thumbs up, 3 thumbs down; below 16): the game's word, checked by nobody.
+- **Monica as a monster:** character 1 with the monster's number in the place of the Ridepod's arm and no legs, over what she wears. The hub needs to know nothing of
+  it, and keeps it for the ghost. Games up to build 1409 see nobody riding and show her in her clothes; newer ones take only a monster of a badge.
 - **Move:** map i16; x, y, z f32; turn u16 (65536 a full turn); motion u8 (0 stand, 1 walk, 2 run, 16 and on fishing; below 64); motion flags u8.
 - **Name:** two numbers, each below 32, for the game's lists of describing words and nouns. Or 255 and the number of a name of someone's own
   (`kOwnNames`), shown in gold: the hub gives it only for that name's key, of which it knows just the SHA-256 (`HUB_OWN_NAMES`, in order,

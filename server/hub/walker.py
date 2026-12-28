@@ -21,6 +21,7 @@ import hub
 
 STAND, WALK, RUN = 0, 1, 2  # motion numbers (PROTOCOL.md)
 ON_FOOT = (0, 0, 0, 0)
+MONSTERS = [(1, 91, 123, 129, 263, monster, 0, 0, 0, 0) for monster in (52, 1, 150, 224, 44, 176, 220)]
 FLOTSAM = (2, *[0] * 8, 1)
 LOOKS = [
     (1, 91, 123, 129, 263, *ON_FOOT, 0),
@@ -85,7 +86,8 @@ class Client:
 
 async def walk(args, number: int) -> None:
     client = await Client.connect(args.url)
-    client.hello(FLOTSAM if args.flotsam and number == 0 else (*LOOKS[2 if args.fish and number == 0 else number % len(LOOKS)][:-1], number % 4), town=args.town,
+    looks = MONSTERS if args.monsters else LOOKS
+    client.hello(FLOTSAM if args.flotsam and number == 0 else (*looks[2 if args.fish and number == 0 else number % len(looks)][:-1], number % 4), town=args.town,
                  key=bytes.fromhex(open(args.key_file).read()) if args.key_file and number == 0 else b"")
 
     async def listen():
@@ -96,7 +98,7 @@ async def walk(args, number: int) -> None:
 
     listener = asyncio.create_task(listen())
     x0, y0, z0 = args.at
-    speed = 5.0 * 30 * (1.6 if LOOKS[number % len(LOOKS)][-2] else 1.0)  # the town's running speed, units a second
+    speed = 5.0 * 30 * (1.6 if looks[number % len(looks)][-2] else 1.0)  # the town's running speed, units a second
     angle = 2 * math.pi * number / args.players
     if args.fish and number == 0:
         for motion, seconds in [(16, 2), (17, 2), (22, 1.5), (23, 5), (24, 1), (25, 1), (27, 2), (28, 2), (31, 1.5), (32, 2), (33, 4), (0, 3)] * 9:
@@ -132,6 +134,7 @@ async def main() -> None:
     parser.add_argument("--radius", type=float, default=80.0)
     parser.add_argument("--seconds", type=float, default=0.0, help="leave after this long, and so become ghosts")
     parser.add_argument("--flotsam", action="store_true", help="the first one is Flotsam")
+    parser.add_argument("--monsters", action="store_true", help="all are Monica as a monster")
     parser.add_argument("--key-file", help="a file with the first one's online_key")
     parser.add_argument("--fish", action="store_true", help="the first one fishes where it stands")
     parser.add_argument("--talk", action="store_true", help="print what the hub says")

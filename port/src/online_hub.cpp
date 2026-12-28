@@ -137,8 +137,10 @@ void PutLook(std::vector<uint8_t> &out, const Look &look) {
     for (const int item : {look.arm, look.head, look.feet, look.clothes}) {
         Put(out, static_cast<uint16_t>(item));
     }
-    for (const int item : look.robo) {
-        Put(out, static_cast<uint16_t>(item));
+    // Monica's monster goes in the place of a Ridepod's arm, with no legs: a build that knows no monsters, up to 1409, sees nobody
+    // riding and shows her in her clothes.
+    for (std::size_t i = 0; i < std::size(look.robo); i++) {
+        Put(out, static_cast<uint16_t>(i == ROBO_PART_ARM && look.monster > 0 ? look.monster : look.robo[i]));
     }
     out.push_back(static_cast<uint8_t>(look.flair));
 }
@@ -152,6 +154,9 @@ Look TakeLook(std::span<const uint8_t> &in) {
     look.clothes = Take<uint16_t>(in);
     for (int &item : look.robo) {
         item = Take<uint16_t>(in);
+    }
+    if (look.chara == USER_CHARA_MONICA && !look.Riding()) {
+        look.monster = std::exchange(look.robo[ROBO_PART_ARM], 0);
     }
     look.flair = Take<uint8_t>(in);
     return look;
@@ -185,14 +190,16 @@ Look MyLook() {
             look.feet = data->equip[CHARA_EQUIP_FEET].item_no;
             look.clothes = data->equip[CHARA_EQUIP_CLOTHES].item_no;
         }
-        if (RideNow() && look.chara == USER_CHARA_MAX) { // Monica's monster is not sent: the others see her
+        if (RideNow() && look.chara == USER_CHARA_MONICA) {
+            look.monster = user->monster_id;
+        } else if (RideNow()) {
             for (int i = 0; i < 4; i++) {
                 look.robo[i] = user->robo_data.parts[i].item_no;
             }
             look.robo[ROBO_PART_LEG] = std::max(look.robo[ROBO_PART_LEG], 1); // Checked makes sure of the parts
         }
     }
-    if (!look.Riding() && thor_settings::OnlineFlotsam()) {
+    if (!look.Riding() && look.monster <= 0 && thor_settings::OnlineFlotsam()) {
         look.chara = kFlotsam; // to the others only: the player's own game shows Max or Monica
     }
     look = Checked(look);
@@ -401,12 +408,6 @@ std::string PlaceName(int map) {
     return place;
 }
 
-// What is drawn over the player: Max's Ridepod, or the monster whose badge Monica last used.
-Look RideLook() {
-    const CUserDataManager *user = GetUserDataMan();
-    return user != nullptr && user->active_chr_no == USER_CHARA_MONICA ? Look{.chara = USER_CHARA_MONICA, .monster = user->monster_id} : MyLook();
-}
-
 // The player's own Ridepod, over Max, who goes on walking unseen inside it, and Monica's monster over her. Indoors and in a scene they
 // are themselves, and in it again after; changing to the other one ends it.
 void Drive(CScene *scene) {
@@ -423,7 +424,7 @@ void Drive(CScene *scene) {
         if (!g_hub.ridepod) {
             g_hub.ridepod = std::make_unique<Visitor>(kVisitors);
         }
-        g_hub.ridepod->SetLook(RideLook());
+        g_hub.ridepod->SetLook(MyLook());
         if (g_hub.ridepod->WantsLoad()) {
             g_hub.ridepod->Load();
         }
