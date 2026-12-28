@@ -130,13 +130,13 @@ constexpr float kGap = 6.0f;
 constexpr float kGridX = 58.0f;
 constexpr float kGridY = 232.0f;
 constexpr Box   kGridPanel{30, 218, 1070, 582};
-constexpr Box   kSlider{1120, kGridY, 80, kRows *(kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
+constexpr Box   kSlider{1120, kGridY, 80, kRows * (kCellH + kGap) - kGap}; // the scroll bar's track, beside the grid
 constexpr Box   kHelp{40, 812, 940, 100};
 constexpr Box   kTrash{1000, 812, 200, 100};
 // The inventions page: two columns of ideas, scrolled by rows with a bar at the right edge.
 constexpr int                    kIdeaRows = 9;
 constexpr float                  kIdeaRowH = 76.0f;
-constexpr Box                    kIdeaSlider{1160, 140, 50, kIdeaRows *kIdeaRowH - 8};
+constexpr Box                    kIdeaSlider{1160, 140, 50, kIdeaRows * kIdeaRowH - 8};
 constexpr Box                    kIdeaFilter{880, 46, 300, 64};
 bool                             g_hide_found = false;
 std::vector<std::pair<Box, int>> g_idea_rows;       // each ideas row on screen with its idea, for taps
@@ -298,7 +298,7 @@ void Rect(const Box &box, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha = 255) 
             0.0f,
             0.0f,
             0.0f,
-                                 {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), static_cast<uint8_t>(alpha / 2)}
+            {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), static_cast<uint8_t>(alpha / 2)}
         };
     };
     const std::vector<gfx::Vertex2D> quad = {V(box.x, box.y), V(box.x + box.w, box.y), V(box.x + box.w, box.y + box.h),
@@ -1934,16 +1934,52 @@ void IconRobot(const Pen &p) {
 }
 
 void IconMonster(const Pen &p) {
-    p.Poly({{18, 6}, {46, 30}, {24, 44}}, p.c); // the horns
-    p.Poly({{82, 6}, {76, 44}, {54, 30}}, p.c);
+    p.Poly({
+               {18, 6 },
+               {46, 30},
+               {24, 44}
+    },
+           p.c); // the horns
+    p.Poly({
+               {82, 6 },
+               {76, 44},
+               {54, 30}
+    },
+           p.c);
     p.Disc(50, 54, 34, p.c);
-    p.Poly({{26, 42}, {46, 52}, {30, 58}}, p.bg); // cross eyes
-    p.Poly({{74, 42}, {70, 58}, {54, 52}}, p.bg);
+    p.Poly({
+               {26, 42},
+               {46, 52},
+               {30, 58}
+    },
+           p.bg); // cross eyes
+    p.Poly({
+               {74, 42},
+               {70, 58},
+               {54, 52}
+    },
+           p.bg);
     p.Disc(36, 52, 3, kGoldBright);
     p.Disc(64, 52, 3, kGoldBright);
-    p.Poly({{26, 66}, {74, 66}, {62, 80}, {38, 80}}, p.bg); // the mouth, and its fangs
-    p.Poly({{34, 66}, {44, 66}, {39, 76}}, p.c);
-    p.Poly({{56, 66}, {66, 66}, {61, 76}}, p.c);
+    p.Poly({
+               {26, 66},
+               {74, 66},
+               {62, 80},
+               {38, 80}
+    },
+           p.bg); // the mouth, and its fangs
+    p.Poly({
+               {34, 66},
+               {44, 66},
+               {39, 76}
+    },
+           p.c);
+    p.Poly({
+               {56, 66},
+               {66, 66},
+               {61, 76}
+    },
+           p.c);
 }
 
 void IconLightbulb(const Pen &p) {
@@ -2009,7 +2045,8 @@ void DrawHubButtons() {
             IconSpeech({box.x + 14.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
             Text("CHAT", box.x + 112.0f, box.y + (box.h / 2.0f) - 20.0f, 4);
         } else if (i < 2) {
-            (i == 0 ? IconSpeech : online::AsMonster() ? IconMonster : IconRobot)({box.x + (box.w - 84.0f) / 2.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
+            (i == 0 ? IconSpeech : online::AsMonster() ? IconMonster
+                                                       : IconRobot)({box.x + (box.w - 84.0f) / 2.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
             if (i == 1 && online::RidepodOffer() != online::Ride::Ready) {
                 Rect(box, 0, 0, 0, 150); // not indoors, nor in a scene
             }
@@ -2129,42 +2166,46 @@ void DrawItemMenu(bool live) {
 void DrawItemsPage(const Snapshot &now) {
     char line[96];
     if (!now.valid) {
-        Text("ITEMS CAN BE USED IN DUNGEONS FOR NOW", 40, 40, 3);
+        Text("ITEMS CAN ONLY BE USED IN DUNGEONS", 40, 40, 3);
         return;
     }
     // The status band: the top screen's health gauge and weapon gauges, as the game's own status bar shows them.
     std::snprintf(line, sizeof line, "%s", now.character == USER_CHARA_MONICA || now.character == USER_CHARA_MONSTER ? "MONICA" : "MAX");
-    Text(line, 40, 22, 4);
+    Text(line, 40, 12, 3);                                                                // the lines are 48 tall with their backing: they end above the gauge
     std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor); // place 0 is the way in, not a floor
     Text(line, 1200 - TextWidth(line, 3), 14, 3);
 
     const Box hp_box{40, 62, 1160, 44};
     Bar(hp_box, now.max_hp > 0 ? static_cast<float>(now.hp) / static_cast<float>(now.max_hp) : 0.0f, {0x3C, 0xC0, 0x4C});
     std::snprintf(line, sizeof line, "HP %d/%d", now.hp, now.max_hp);
-    Text(line, hp_box.x + 14, hp_box.y + 11, 3);
+    Text(line, hp_box.x + 14, hp_box.y - 2, 3);
 
     for (int i = 0; i < 2; i++) {
         const Snapshot::Weapon &weapon = now.weapon[i];
-        const Box               box{40.0f + 590.0f * static_cast<float>(i), 120, 570, 84};
-        Plate(box);
-        if (!weapon.filled) {
+        const Box               box{40.0f + 590.0f * static_cast<float>(i), 110, 570, 102};
+        if (!weapon.filled) { // a monster has none
             continue;
         }
-        const bool  has_icon = Icon(weapon.item_no, box.x + 10, box.y + 10, 64);
+        Plate(box);
+        const bool  has_icon = Icon(weapon.item_no, box.x + 10, box.y + 19, 64);
         const float inner = box.x + (has_icon ? 88.0f : 14.0f);
         const float room = box.x + box.w - 12 - inner;
         std::snprintf(line, sizeof line, "%.*s", std::max(4, static_cast<int>(room / 12.0f)), weapon.name.c_str());
-        Text(line, inner, box.y + 8, 2);
-        const Box whp_bar{inner, box.y + 28, room, 22};
+        Text(line, inner, box.y + 2, 2);
+        const Box whp_bar{inner, box.y + 35, room, 30};
         Bar(whp_bar, weapon.whp_max > 0 ? static_cast<float>(weapon.whp) / static_cast<float>(weapon.whp_max) : 0.0f,
             {0xD8, 0x3A, 0x32});
         std::snprintf(line, sizeof line, "WHP %d/%d", weapon.whp, weapon.whp_max);
-        Text(line, whp_bar.x + 8, whp_bar.y + 4, 2);
-        const Box abs_bar{inner, box.y + 56, room, 20};
+        Text(line, whp_bar.x + 8, whp_bar.y - 1, 2);
+        const Box abs_bar{inner, box.y + 68, room, 30};
         Bar(abs_bar, weapon.abs_max > 0 ? static_cast<float>(weapon.abs) / static_cast<float>(weapon.abs_max) : 0.0f,
             {0x3E, 0x8C, 0xE6});
-        std::snprintf(line, sizeof line, "ABS %d/%d", weapon.abs, weapon.abs_max);
-        Text(line, abs_bar.x + 8, abs_bar.y + 3, 2);
+        if (weapon.abs_max > 0) {
+            std::snprintf(line, sizeof line, "ABS %d/%d", weapon.abs, weapon.abs_max);
+        } else { // the Ridepod's are points to spend, without an end
+            std::snprintf(line, sizeof line, "ABS %d", weapon.abs);
+        }
+        Text(line, abs_bar.x + 8, abs_bar.y - 1, 2);
     }
 
     g_bag_size = static_cast<int>(now.bag.size());
@@ -2365,7 +2406,7 @@ void DrawTownView(const TownModel &town) {
             0.0f,
             u,
             v,
-                                 {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), 0x80}
+            {static_cast<uint8_t>(r / 2), static_cast<uint8_t>(g / 2), static_cast<uint8_t>(b / 2), 0x80}
         };
     };
 
@@ -2579,6 +2620,19 @@ void DrawTownView(const TownModel &town) {
         gfx::Draw2D(gfx::Primitive::Triangles, batch[index], binding, state);
     }
 
+    // Names that would lie over one another are left out: the markers still show, and zooming in brings the names back.
+    std::vector<Box> named;
+    const auto       Name = [&named](const char *name, float x, float y) {
+        const Box box{x, y, TextWidth(name, 2), kTextRows * 2};
+        for (const Box &other : named) {
+            if (box.x < other.x + other.w && other.x < box.x + box.w && box.y < other.y + other.h && other.y < box.y + box.h) {
+                return;
+            }
+        }
+        named.push_back(box);
+        Text(name, x, y, 2);
+    };
+
     // The townspeople, where they are now: a cyan marker on a short pole.
     for (const TownModel::Mark &citizen : town.citizens) {
         const P foot = Project(citizen.x, citizen.y, citizen.z);
@@ -2595,7 +2649,7 @@ void DrawTownView(const TownModel &town) {
             for (char &c : label) {
                 c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             }
-            Text(label.c_str(), dot.x + 28, dot.y - 2, 2);
+            Name(label.c_str(), dot.x + 28, dot.y - 2);
         }
     }
 
@@ -2642,7 +2696,7 @@ void DrawTownView(const TownModel &town) {
         if (mark.kind == TownModel::Mark::Door || mark.kind == TownModel::Mark::Ball || mark.kind == TownModel::Mark::Pin) {
             const char *label = mark.kind == TownModel::Mark::Door ? "DOOR" : mark.kind == TownModel::Mark::Ball ? "BALL"
                                                                                                                  : "PIN";
-            Text(label, top.x - 24, top.y - 40, 2);
+            Name(label, top.x - 24, top.y - 40);
         }
     }
 
@@ -3183,7 +3237,7 @@ void DrawButton(const Box &box, const char *label, bool enabled) {
 void DrawWeaponsPage(const Snapshot &now, bool live) {
     g_ws = ReadWeapons();
     if (!g_ws.valid) {
-        Text("WEAPONS CAN BE CHANGED IN DUNGEONS FOR NOW", 40, 40, 3);
+        Text("WEAPONS CAN ONLY BE CHANGED IN DUNGEONS", 40, 40, 3);
         return;
     }
     const int weapons = static_cast<int>(g_ws.weapons.size());
@@ -3199,7 +3253,9 @@ void DrawWeaponsPage(const Snapshot &now, bool live) {
     std::snprintf(line, sizeof line, "%s'S WEAPONS", g_ws.character == USER_CHARA_MONICA || g_ws.character == USER_CHARA_MONSTER ? "MONICA" : "MAX");
     Text(line, 40, 28, 4);
     if (weapons == 0) {
-        Text("NO WEAPONS", 60, 120, 3);
+        Text(g_ws.character == USER_CHARA_MONSTER ? "A MONSTER HAS NO WEAPONS" : now.character == USER_CHARA_ROBO ? "NONE IN THE RIDEPOD"
+                                                                                                                  : "NO WEAPONS",
+             60, 120, 2);
     }
     const bool dragging_sphere = g_w_drag && g_whit == WHit::Sphere;
     const int  over = dragging_sphere ? WeaponAt(g_x, g_y) : -1;
@@ -3594,7 +3650,7 @@ void DrawInventPage(const Snapshot &now) {
     g_idea_rows.clear();
     DrawAlertBanner(now);
     if (shown.empty()) {
-        Text(list.ideas.empty() ? "NOTHING HERE TO TAKE A PHOTO OF." : "EVERY IDEA HERE IS IN YOUR IDEA BOOK.", 64, 160, 3);
+        Text(list.ideas.empty() ? "NO IDEAS IN THIS ROOM." : "EVERY IDEA HERE IS IN YOUR IDEA BOOK.", 64, 160, 3);
         g_idea_total = 0;
         if (g_idea_popup == kAlertId) {
             DrawAlertPopup();
