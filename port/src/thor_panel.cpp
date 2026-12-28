@@ -2133,9 +2133,9 @@ void DrawItemsPage(const Snapshot &now) {
         return;
     }
     // The status band: the top screen's health gauge and weapon gauges, as the game's own status bar shows them.
-    std::snprintf(line, sizeof line, "%s", now.character == 1 ? "MONICA" : "MAX");
+    std::snprintf(line, sizeof line, "%s", now.character == USER_CHARA_MONICA || now.character == USER_CHARA_MONSTER ? "MONICA" : "MAX");
     Text(line, 40, 22, 4);
-    std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
+    std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor); // place 0 is the way in, not a floor
     Text(line, 1200 - TextWidth(line, 3), 14, 3);
 
     const Box hp_box{40, 62, 1160, 44};
@@ -2743,7 +2743,7 @@ void DrawMapPage(const Snapshot &now) {
     g_view_live = false;
     g_view_dy = now.valid ? 80.0f : 0.0f;
     if (now.valid) {
-        std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor + 1);
+        std::snprintf(line, sizeof line, "DUNGEON %d  FLOOR %d", now.dungeon + 1, now.floor); // place 0 is the way in, not a floor
         Text(line, 40, 24, 4);
         DrawMedalStrip();
     }

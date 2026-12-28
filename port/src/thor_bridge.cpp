@@ -1036,6 +1036,9 @@ MedalSnapshot ReadMedals() {
     out.condition_have = (saved->flag & DNG_FLOOR_FLAG_PRACTICE_CLEAR) != 0;
     switch (type) {
         case DNGMAP_PRACTICE_TYPE_TIME:
+            if (info->practice_param <= 0) {
+                break; // a boss's room: no medal to win
+            }
             out.has_condition = true;
             out.condition = "TIME LIMIT";
             out.timed = true;
