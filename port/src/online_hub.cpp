@@ -77,6 +77,16 @@ constexpr int    kLoadTicks = 20; // between two visitors' loads: each stops the
 // the few events the player walks through.
 bool InScene(const CScene *scene) { return scene->event_run != 0 || PortTownControlMode == EDIT_CONTROL_EVENT; }
 
+// TownOf where the player is. Asked every pass (Watch), so it knows where a built house was entered from.
+int TownNow(CScene *scene) {
+    static int from = 0;
+    const int  map = scene->GetNowMapNo();
+    if (!BuiltHouse(map)) {
+        from = TownOf(map);
+    }
+    return from;
+}
+
 struct Hub {
     std::array<std::unique_ptr<Visitor>, kVisitors> slot;
     std::array<int, kCapacity>                      slot_of; // a player's place here, by their number in the plaza, or -1
@@ -519,7 +529,8 @@ void DrawLabels(CScene *scene) {
     }
 }
 
-bool Showing(CScene *scene) { return (g_hub.joined != 0 || g_hub.riding) && scene != nullptr && !InScene(scene); }
+// Nobody while the player builds: the town does not draw its own people then either.
+bool Showing(CScene *scene) { return (g_hub.joined != 0 || g_hub.riding) && scene != nullptr && !InScene(scene) && IsEditMode() == 0; }
 
 // The visitors on screen and how far they are from the player, squared, the nearest first.
 std::vector<std::pair<float, Visitor *>> Nearest(CScene *scene) {
@@ -559,7 +570,8 @@ void SetEnabled(bool on) {
 
 void Watch() {
     CScene   *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
-    const int town = scene != nullptr && Enabled() ? TownOf(scene->GetNowMapNo()) : 0;
+    const int here = scene != nullptr ? TownNow(scene) : 0;
+    const int town = Enabled() ? here : 0;
     if (g_hub.joined != 0 && g_hub.joined != town) {
         CT_LOG_INFO(Menu, "hub: left town {}", g_hub.joined);
         hub_link::Stop();
@@ -568,7 +580,7 @@ void Watch() {
         g_hub.picked = 0;
         g_hub.emote = -1;
     }
-    if (g_hub.riding && (scene == nullptr || TownOf(scene->GetNowMapNo()) == 0)) {
+    if (g_hub.riding && here == 0) {
         g_hub.riding = false;
     }
     if (const double now = Now(); g_hub.joined != 0 && now - g_hub.beat_at > 2.0) {
@@ -607,7 +619,7 @@ void Step(CScene *scene) {
     if (scene != nullptr && (g_hub.riding || g_hub.toggle || g_hub.quiet)) {
         Drive(scene); // online or not
     }
-    const int town = scene != nullptr && Enabled() ? TownOf(scene->GetNowMapNo()) : 0;
+    const int town = scene != nullptr && Enabled() ? TownNow(scene) : 0;
     if (town == 0 || (g_hub.joined != 0 && g_hub.joined != town)) { // Watch leaves the last one first
         return;
     }
@@ -764,7 +776,7 @@ void ChangeGroup(int number) {
 Ride RidepodOffer() {
     CScene           *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
     CUserDataManager *user = GetUserDataMan();
-    if (scene == nullptr || user == nullptr || TownOf(scene->GetNowMapNo()) == 0) {
+    if (scene == nullptr || user == nullptr || TownNow(scene) == 0) {
         return Ride::No;
     }
     const int chara = user->GetActiveChrNo();
@@ -773,7 +785,7 @@ Ride RidepodOffer() {
         return Ride::No;
     }
     // Not on a ladder either, nor fishing.
-    return OutOfDoors(scene->GetMainMapNo()) && !InScene(scene) && PortEditLadderMode == 0 && SubGameRunning() == 0 ? Ride::Ready : Ride::Waiting;
+    return OutOfDoors(scene->GetMainMapNo()) && !InScene(scene) && IsEditMode() == 0 && PortEditLadderMode == 0 && SubGameRunning() == 0 ? Ride::Ready : Ride::Waiting;
 }
 
 void ToggleRidepod() { g_hub.toggle = true; }

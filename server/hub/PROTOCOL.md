@@ -31,7 +31,7 @@ A WebSocket at `/hub`; every message is one binary frame, little-endian. `GET /s
 | 10 Fell | nothing: it was heard |
 | 11 Chests | count u8, 2 at most, then for each: chest u32, item u16, rare item u16, name u8 u8 |
 
-- **Town:** 1 Palm Brinks, 2 Jurak Mall, 3 Starlight Temple, 4 Luna Lab, 5 Gundorada Workshop, each with its houses. Players and ghosts of one town
+- **Town:** 1 Palm Brinks, 2 Jurak Mall, 3 Starlight Temple, 4 Luna Lab, 5 Gundorada Workshop, 7 Sindain with its station, each with its houses. Players and ghosts of one town
   are never in another. Another town is another connection.
 - **The waiting room** is town 6, the install demo's (`docs/INSTALL_DEMO.md`): everything above, but each player is in a room of their own and sees the two next door
   (`DemoOthers.neighbours`: players in the order of their ids, as a ring). So a move comes with the fight round it, for the ghosts' too, and there are ghosts only

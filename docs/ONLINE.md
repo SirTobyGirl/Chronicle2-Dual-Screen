@@ -70,6 +70,14 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - On the Thor (2026-12-22, own driver): with six more players round the start of each new town 60 FPS (lowest 58), 10 to 11 ms; a recorded walk
   came back as a ghost. Maps 101, 110 and 143 (houses) join their towns; 0, 16 and 22 join nothing. Doors in the new towns not tried.
 
+### Sindain and its station (the user's wish, 2026-12-28)
+
+- Town 7 for the hub (6 is the waiting room): maps 0 and 16 and the Dwarves' House, 71. The other towns the player builds stay out. **The hub has to know it first:** an
+  older one closes the connection.
+- The rooms of built houses (`BuiltHouse`) are the same maps in every such town, so `TownNow` keeps the town they were entered from.
+- Everyone builds their own Sindain, so others can walk through what only this player has. While the player builds nobody is drawn; the others see them stand.
+- The Ridepod and Monica's monster go there too, on foot in the building mode. Tried on the PC with seven walkers and their ghosts.
+
 ### Groups, and ghosts in every empty place (2026-12-22)
 
 - The user's worry: two friends in different plazas. Settings > **ONLINE SETTINGS** > **CHANGE GROUP**, or a tap on HERE, lists the town's groups with their

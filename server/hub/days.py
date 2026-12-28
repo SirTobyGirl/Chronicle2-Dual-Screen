@@ -65,7 +65,7 @@ class Days:
 
 def main() -> None:
     """Prints them: python3 days.py [FILE]"""
-    places = ["", "Palm Brinks", "Jurak Mall", "Starlight Temple", "Luna Lab", "Gundorada Workshop", "Waiting Room"]
+    places = ["", "Palm Brinks", "Jurak Mall", "Starlight Temple", "Luna Lab", "Gundorada Workshop", "Waiting Room", "Sindain"]
     for day, c in sorted(Days(sys.argv[1] if len(sys.argv) > 1 else "/var/lib/chronicle-hub/days.json").days.items()):
         where = ", ".join(f"{places[int(p)]} {n}" for p, n in sorted(c["places"].items()))
         print(f"{day}: {c['players']} players, {c['visits']} visits, {c['most']} at once, {c['minutes']:.0f} minutes ({where})")

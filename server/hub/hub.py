@@ -38,8 +38,8 @@ MAX_COORDINATE = 50_000.0
 ADJECTIVES, NOUNS = 32, 32  # the game's word lists for names
 NAMES = [bytes([a, n]) for a in range(ADJECTIVES) for n in range(NOUNS)]
 MOTIONS, EMOTES = 64, 16
-TOWNS = 6  # numbered from 1; players and walks of one are never in another
-ROOM = 6  # the last is none of the story's: the install demo's waiting room, which has scores
+TOWNS = 7  # numbered from 1; players and walks of one are never in another
+ROOM = 6  # this one is none of the story's: the install demo's waiting room, which has scores
 
 # From the game.
 C_HELLO, C_MOVE, C_EMOTE, C_LOOK, C_MINE, C_GROUPS, C_GO, C_SCORE, C_SCENE, C_FELL, C_CHESTS = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11

@@ -40,9 +40,15 @@ struct Look {
 Look Checked(Look look);
 
 // The towns people meet in, as the hub numbers them (server/hub/PROTOCOL.md), by the game's map numbers (map/map.cfg), a
-// town's houses with it. 0 anywhere else: the towns the player builds, stations, dungeons, the story's own copies of a town.
+// town's houses with it. 0 anywhere else: the other towns the player builds, the other stations, dungeons, the story's own copies of a town.
+inline constexpr int kSindain = 7;
+
 constexpr int TownOf(int map) {
     switch (map) {
+        case 0: // Sindain, its station and the Dwarves' House; 6 is the waiting room
+        case 16:
+        case 71:
+            return kSindain;
         case 25: // Jurak Mall
             return 2;
         case 26: // Starlight Temple, Lao Chao's Bistro, Star Items, Starlight Weapon Shop
@@ -67,8 +73,11 @@ constexpr int TownOf(int map) {
     }
 }
 
+// The rooms of the houses the player builds: the same ones in every such town, so they are of the town they were entered from.
+constexpr bool BuiltHouse(int map) { return (map >= 67 && map <= 70) || (map >= 116 && map <= 119) || (map >= 132 && map <= 139); }
+
 // Whether a map of those towns is out of doors.
-constexpr bool OutOfDoors(int map) { return (map >= 10 && map <= 14) || map == 25 || map == 26 || map == 82 || map == 102; }
+constexpr bool OutOfDoors(int map) { return map == 0 || map == 16 || (map >= 10 && map <= 14) || map == 25 || map == 26 || map == 82 || map == 102; }
 
 // Palm Brinks out of doors is five maps joined in one space, 10 to 14.
 constexpr bool SamePlace(int a, int b) { return a == b || (a >= 10 && a <= 14 && b >= 10 && b <= 14); }
