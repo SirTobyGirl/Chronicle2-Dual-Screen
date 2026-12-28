@@ -1,8 +1,0 @@
-- Fixed: putting a synthsphere on a weapon you have equipped could crash the game later on.
-- Fixed: a crash when fishing in a dungeon, opening the pause menu, looking at Items and going back.
-- Fixed: a crash when taking the Ridepod on the lower screen while fishing.
-- Fixed: a crash when choosing a character while the Character page was still sliding in.
-- Fixed: a crash when closing the game while a map was still being drawn.
-- Lower screen: names no longer sit under the gauges, map names no longer cover each other or the markers, and dungeon floors are numbered as in the game.
-- The app now checks a device's graphics before anything else and says so if the game cannot run there, instead of crashing. Snapdragon devices whose own driver is too old are offered the driver this app carries. That is untested: tell us how it goes.
-- Fixed: Monica's or Mint's face was scrambled in four story scenes, such as the one before the Rainbow Butterfly. No need to convert your disc again.
