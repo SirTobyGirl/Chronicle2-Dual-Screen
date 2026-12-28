@@ -1185,3 +1185,9 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
 - The camera grabs `mgPortVisibleExtent`, which since the extended picture (2026-12-16) also held the lower screen's rows: photos came out tall. With the
   hinge the parts nobody sees are not drawn, and photos showed them as a flat frame. `SceneView` (photo.cpp) now ends at the retail screen.
 - PC with the preview: before, the frame; after, a wide picture like the viewfinder's, in the photo and its thumbnail.
+
+## World map: marks on their places (2026-12-28, seen by the user on build 1434)
+- The renderer stretches a picture that covers the retail frame over all the target shows (`StretchFrameCovers`): the map went over both screens, the
+  marks, names and cursor stayed at their 4:3 places. At 16:9 alone they were off sideways too, also upstream.
+- `WorldMapPlacement` (menu_mouse_map) gives the map the top screen; picture, moving parts, marks, name, place list, cursor and mouse use it. The lower
+  screen is black behind the panel. Checked on the PC at 16:9 with and without the lower screen, 4:3 and 1:1, and the four map versions.

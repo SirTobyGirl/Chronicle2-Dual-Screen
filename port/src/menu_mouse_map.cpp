@@ -11,14 +11,26 @@
 #include "menucommon.hpp"
 #include "menumain.hpp"
 #include "menumap.hpp"
+#include "mglib.hpp"
+#include "render/renderer.hpp"
 #include "stubs/menumap.hpp"
 
-std::vector<MenuMouseRect> MenuMouseWorldMapRows(std::span<const WMAP_AREA_DATA> areas, const MenuMouseRect &name) {
+WorldMapPlace WorldMapPlacement() {
+    // The extended picture goes on below the retail screen; the map ends where the top screen does.
+    const mgPortExtent extent = mgPortVisibleUiExtent(gfx::kMainTarget);
+    const auto         width = static_cast<float>(mgScreenWidth);
+    const auto         height = static_cast<float>(mgScreenHeight);
+    return {.left = extent.left, .top = extent.top, .scale_x = (extent.right - extent.left) / width,
+            .scale_y = (height - 2.0f * extent.top) / height};
+}
+
+std::vector<MenuMouseRect> MenuMouseWorldMapRows(std::span<const WMAP_AREA_DATA> areas, const MenuMouseRect &name,
+                                                 const WorldMapPlace &place) {
     std::vector<MenuMouseRect> rows(areas.size() + 1);
     // Retail draws each 20x30 mark centred on the area; the nearest two areas are 74 units apart.
     for (std::size_t i = 1; i < areas.size(); ++i) {
         if (areas[i].enable) {
-            rows[i] = {.x = static_cast<float>(areas[i].x - 20), .y = static_cast<float>(areas[i].y - 24), .w = 40, .h = 48};
+            rows[i] = {.x = place.X(areas[i].x) - 20.0f, .y = place.Y(areas[i].y) - 24.0f, .w = 40, .h = 48};
         }
     }
     rows.back() = name;
@@ -49,7 +61,7 @@ bool MenuMouseWorldMap() {
         name = {.x = static_cast<float>(mes.line_pos[0][0] - 16), .y = static_cast<float>(mes.line_pos[0][1] - 12), .w = static_cast<float>(mes.line_w[0] + 30), .h = 46};
     }
     const int  count = spi_wmaparea_tblnum;
-    const auto rows = MenuMouseWorldMapRows({spi_wmaparea_tbl, static_cast<std::size_t>(count)}, name);
+    const auto rows = MenuMouseWorldMapRows({spi_wmaparea_tbl, static_cast<std::size_t>(count)}, name, WorldMapPlacement());
     // The name row is the selection, so only a hovered or clicked mark moves it; the wheel does not.
     const int picked = MenuMouseRows(rows, count, 0);
     MenuMouseLanguageClicks();

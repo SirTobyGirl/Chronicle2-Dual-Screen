@@ -28,6 +28,7 @@
 #include "menudraw.hpp"
 #include "menumain.hpp"
 #include "menumap.hpp"
+#include "menu_mouse_map.hpp"
 #include "menusys.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_math.hpp"
@@ -828,6 +829,7 @@ static inline void WorldMapCursorDraw(mgCTexture *texture, float *position, floa
 }
 
 void CWorldMapMenu::Draw() {
+    const WorldMapPlace place = WorldMapPlacement();
     mgCDrawPrim *prim = GetMenuPrim();
     int          loaded_tex = -1;
 
@@ -843,7 +845,21 @@ void CWorldMapMenu::Draw() {
         mgRect<int> map_source(0, 0, 0x200, 0x16E);
         mgRect<int> map_dest(0, 0, 0x200, 0x1E0);
         MenuReloadTexture(loaded_tex, map_tex->block);
-        PrimQuad(prim, map_tex, map_dest, map_source, 0x80, 0x80, 0x80, 0x80);
+        // In two halves and only as far down as the top screen: a picture over the whole frame would be stretched over
+        // everything the target shows, the lower screen's part too, and leave the marks behind.
+        const float map_v = static_cast<float>(map_source.bottom) * static_cast<float>(mgScreenHeight) / static_cast<float>(map_dest.bottom);
+        prim->Begin(MG_PRIM_SPRITE);
+        prim->Texture(map_tex);
+        prim->Color(0x80, 0x80, 0x80, 0x80);
+        for (int half = 0; half < 2; half++) {
+            const float x0 = static_cast<float>(map_dest.right / 2 * half);
+            const float x1 = static_cast<float>(map_dest.right / 2 * (half + 1));
+            prim->TextureCrd(x0, 0.0f);
+            prim->Vertex(place.X(x0), place.Y(0.0f), 0.0f);
+            prim->TextureCrd(x1, map_v);
+            prim->Vertex(place.X(x1), place.Y(static_cast<float>(mgScreenHeight)), 0.0f);
+        }
+        prim->End();
 
         if (map_type == 2 && anim_tex != nullptr && pulse_tex != nullptr) {
             SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
@@ -854,18 +870,18 @@ void CWorldMapMenu::Draw() {
             for (int i = 0; i < 0xFF; i++) {
                 int x = static_cast<int>(250.0f + 8.0f * sinf(wave_x[i]));
                 prim->TextureCrd(0, i);
-                prim->Vertex(x, i, 0);
+                prim->Vertex(place.X(x), place.Y(i), 0.0f);
                 prim->TextureCrd(0xFE, i + 1);
-                prim->Vertex(0x1FF, i + 1, 0);
+                prim->Vertex(place.X(0x1FF), place.Y(i + 1), 0.0f);
                 wave_x[i] = mgAngleLimit(0.034906585f + wave_x[i]);
             }
 
             for (int i = 0; i < 0xFF; i++) {
                 int y = static_cast<int>(253.0f + 8.0f * sinf(wave_y[i]));
                 prim->TextureCrd(i, 0);
-                prim->Vertex(i + 0xFF, 0, 0);
+                prim->Vertex(place.X(i + 0xFF), place.Y(0), 0.0f);
                 prim->TextureCrd(i + 1, 0xDC);
-                prim->Vertex(i + 0x100, y, 0);
+                prim->Vertex(place.X(i + 0x100), place.Y(y), 0.0f);
                 wave_y[i] = mgAngleLimit(wave_y[i] - 0.05235988f);
             }
 
@@ -875,9 +891,9 @@ void CWorldMapMenu::Draw() {
             prim->Texture(anim_tex);
             prim->Color(0x80, 0x80, 0x80, 0x80);
             prim->TextureCrd(0, 0);
-            prim->Vertex(0x100, 0, 0);
+            prim->Vertex(place.X(0x100), place.Y(0), 0.0f);
             prim->TextureCrd(0x100, 0x100);
-            prim->Vertex(0x200, 0x126, 0);
+            prim->Vertex(place.X(0x200), place.Y(0x126), 0.0f);
             prim->End();
             SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
             float pulse_color[2][4] = {
@@ -894,9 +910,9 @@ void CWorldMapMenu::Draw() {
             for (int i = 0; i < 2; i++) {
                 prim->Color(pulse_color[i]);
                 prim->TextureCrd(0, 0);
-                prim->Vertex(shift + 0x100, 0, 0);
+                prim->Vertex(place.X(shift + 0x100), place.Y(0), 0.0f);
                 prim->TextureCrd(0x100, 0x100);
-                prim->Vertex(shift + 0x200, 0x126, 0);
+                prim->Vertex(place.X(shift + 0x200), place.Y(0x126), 0.0f);
                 pulse_angle[i] = mgAngleLimit(pulse_angle[i] + pulse_speed[i]);
                 shift += 3;
             }
@@ -912,14 +928,14 @@ void CWorldMapMenu::Draw() {
             prim->Texture(anim_tex);
             prim->Color(0, 0, 0, 0x60);
             prim->TextureCrd(0xA, 0xA);
-            prim->Vertex(373.0f, shadow_y, 0.0f);
+            prim->Vertex(place.X(373.0f), place.Y(shadow_y), 0.0f);
             prim->TextureCrd(0x76, 0x76);
-            prim->Vertex(469.0f, 128.0f + shadow_y - 50.0f, 0.0f);
+            prim->Vertex(place.X(469.0f), place.Y(128.0f + shadow_y - 50.0f), 0.0f);
             prim->Color(0x80, 0x80, 0x80, 0x80);
             prim->TextureCrd(0xA, 0xA);
-            prim->Vertex(360.0f, island_y, 0.0f);
+            prim->Vertex(place.X(360.0f), place.Y(island_y), 0.0f);
             prim->TextureCrd(0xF6, 0xF6);
-            prim->Vertex(586.0f, 294.4f + island_y - 30.0f, 0.0f);
+            prim->Vertex(place.X(586.0f), place.Y(294.4f + island_y - 30.0f), 0.0f);
             prim->End();
             float_angle = mgAngleLimit(0.02617994f + float_angle);
         }
@@ -960,7 +976,7 @@ void CWorldMapMenu::Draw() {
             WMAP_AREA_DATA *area = &spi_wmaparea_tbl[i];
 
             if ((0 < here_area && here_area == area->area_no) || (here_area < 0 && area->enable)) {
-                PrimQuad(prim, mgRect<int>(area->x - 10, area->y - 15, 0x14, 0x1E), mark_source);
+                PrimQuad(prim, mgRect<float>(place.X(area->x) - 10.0f, place.Y(area->y) - 15.0f, 20.0f, 30.0f), mark_source);
             }
         }
 
@@ -991,13 +1007,13 @@ void CWorldMapMenu::Draw() {
             int y = 0;
 
             if (now_area->name_side == WMAP_NAME_SIDE_RIGHT) {
-                x = now_area->name_x + 0x1E;
-                y = now_area->name_y;
+                x = static_cast<int>(place.X(now_area->name_x)) + 0x1E;
+                y = static_cast<int>(place.Y(now_area->name_y));
             }
 
             if (now_area->name_side == WMAP_NAME_SIDE_LEFT) {
-                x = now_area->name_x - name_mes->line_w[0] - 0x30;
-                y = now_area->name_y;
+                x = static_cast<int>(place.X(now_area->name_x)) - name_mes->line_w[0] - 0x30;
+                y = static_cast<int>(place.Y(now_area->name_y));
             }
 
             name_mes->SetMovePosGyou(0, x, y);
@@ -1037,8 +1053,8 @@ void CWorldMapMenu::Draw() {
         float area_y = 0.0f;
 
         if (now_area != nullptr) {
-            area_x = now_area->name_x;
-            area_y = now_area->name_y;
+            area_x = place.X(now_area->name_x);
+            area_y = place.Y(now_area->name_y);
         }
 
         list_mes->StepMsg();
@@ -1097,8 +1113,8 @@ void CWorldMapMenu::Draw() {
     }
 
     if (cursor_tex != nullptr && cursor_view) {
-        float target_y = now_area->y - 0xF;
-        CalcMenu1(static_cast<float>(now_area->x - 0x32), &cursor_pos[0], 4.0f, 0.0f, cursor_reset);
+        float target_y = place.Y(now_area->y) - 15.0f;
+        CalcMenu1(place.X(now_area->x) - 50.0f, &cursor_pos[0], 4.0f, 0.0f, cursor_reset);
         CalcMenu1(target_y, &cursor_pos[1], 4.0f, 0.0f, cursor_reset);
         cursor_reset = false;
         MenuReloadTexture(loaded_tex, cursor_tex->block);
