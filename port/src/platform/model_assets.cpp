@@ -40,6 +40,7 @@
 #include "platform/datapacks.hpp"
 #include "platform/legacy_encoding.hpp"
 #include "platform/model_assets.hpp"
+#include "platform/scrambled_texture.hpp"
 #include "profile.hpp"
 #include "render/texture_runtime.hpp"
 #include "render/visual_mesh.hpp"
@@ -1063,6 +1064,10 @@ bool DecodeOverlay(std::span<const vfs::Ref> candidates, datapacks::DecodedTextu
     for (const auto &candidate : candidates) {
         std::vector<uint8_t> png;
         if (datapacks::ReadFileBytes(candidate, png) && DecodePng(std::as_bytes(std::span(png)), image)) {
+            // Only the converted original can be shuffled; a datapack's picture is taken as it is.
+            if (!datapacks::IsReplacement(candidate)) {
+                RepairScrambledTexture(image.width, image.height, image.levels.front());
+            }
             datapacks::Trace("model.overlay_decodes");
             return true;
         }
