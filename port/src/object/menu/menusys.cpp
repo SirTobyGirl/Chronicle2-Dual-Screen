@@ -6987,7 +6987,11 @@ void CMenuItemInfo::CalcCursorPosition() {
 }
 
 void CBaseMenuClass::EffectDrawCheck(CMenuPosDataForm *form) {
-    MENUFORMPARTS_TYPE *part = &form->parts[trans_spectol_pos];
+    // An equipped weapon's slot number lies past the board's own parts, and -1 stands for no slot.
+    const auto slot_part = [form](int slot) -> MENUFORMPARTS_TYPE * {
+        return slot >= 0 && slot < form->parts_num ? &form->parts[slot] : nullptr;
+    };
+    MENUFORMPARTS_TYPE *part = slot_part(trans_spectol_pos);
     int                 effect_type = MenuEffect[0]->type;
 
     if (mode == MENU_ASK_MODE_SPECTOL && step == 1) {
@@ -7001,8 +7005,12 @@ void CBaseMenuClass::EffectDrawCheck(CMenuPosDataForm *form) {
                     break;
                 case MENU_EFFECT_TYPE_SPECTOL_BREAK:
                     part->draw_flag = false;
-                    part = &form->parts[trans_spectol_posold];
-                    part->rgba[3] = 0x80;
+                    part = slot_part(trans_spectol_posold);
+
+                    if (part != nullptr) {
+                        part->rgba[3] = 0x80;
+                    }
+
                     break;
                 case MENU_EFFECT_TYPE_SPECTOL_GATHER:
                     part->draw_flag = false;
@@ -7019,14 +7027,18 @@ void CBaseMenuClass::EffectDrawCheck(CMenuPosDataForm *form) {
             switch (step) {
                 case 1:
                     trans_spectol_posold = trans_spectol_pos;
-                    part->rgba[0] = fusion_ambient[0];
-                    part->rgba[1] = fusion_ambient[1];
-                    part->rgba[2] = fusion_ambient[2];
-                    part->rgba[3] = fusion_ambient[3];
+
+                    if (part != nullptr) {
+                        part->rgba[0] = fusion_ambient[0];
+                        part->rgba[1] = fusion_ambient[1];
+                        part->rgba[2] = fusion_ambient[2];
+                        part->rgba[3] = fusion_ambient[3];
+                    }
+
                     trans_spectol_cnt += 1.0f;
                     break;
                 case 2: {
-                    MENUFORMPARTS_TYPE *old_part = &form->parts[trans_spectol_posold];
+                    MENUFORMPARTS_TYPE *old_part = slot_part(trans_spectol_posold);
 
                     if (old_part != nullptr) {
                         old_part->rgba[0] = 0x80;

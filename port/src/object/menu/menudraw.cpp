@@ -2700,7 +2700,7 @@ MENUFORMPARTS_TYPE *CMenuPosDataForm::GetPartInfo(const char *name) {
     int i = 0;
 
     while (i < parts_num) {
-        if (strcmp(parts[i].name, name) == 0) {
+        if (parts[i].name != nullptr && strcmp(parts[i].name, name) == 0) {
             return &parts[i];
         }
 
