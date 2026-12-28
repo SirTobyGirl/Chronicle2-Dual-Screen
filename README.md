@@ -8,6 +8,8 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 
 **Trailer:** [watch it on YouTube](https://youtu.be/Xvddg5oleVM).
 
+**Update video:** [see what has been added since](https://youtu.be/yjfYBgFC8ic).
+
 ## What's new
 
 **Latest: build 1435 (28 December 2026).** Monica can walk about in towns as her monster, and Sindain and its station are online places. The picture
