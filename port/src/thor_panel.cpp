@@ -1116,7 +1116,7 @@ bool        SettingsTouch(int action, float x, float y);
 extern bool g_setting_online, g_setting_groups, g_setting_who;
 
 // In a town, where the bar's three item buttons are no use: Chat and how many are here while others can be, and the Ridepod's
-// between them once Max has one. Without it Chat has that place too.
+// between them once Max has one, or the monster's for Monica. Without it Chat has that place too.
 bool RideButton() { return online::RidepodOffer() != online::Ride::No; }
 
 Box ChatBox() {
@@ -1933,6 +1933,19 @@ void IconRobot(const Pen &p) {
     p.Disc(50, 83, 6, kIconShade);
 }
 
+void IconMonster(const Pen &p) {
+    p.Poly({{18, 6}, {46, 30}, {24, 44}}, p.c); // the horns
+    p.Poly({{82, 6}, {76, 44}, {54, 30}}, p.c);
+    p.Disc(50, 54, 34, p.c);
+    p.Poly({{26, 42}, {46, 52}, {30, 58}}, p.bg); // cross eyes
+    p.Poly({{74, 42}, {70, 58}, {54, 52}}, p.bg);
+    p.Disc(36, 52, 3, kGoldBright);
+    p.Disc(64, 52, 3, kGoldBright);
+    p.Poly({{26, 66}, {74, 66}, {62, 80}, {38, 80}}, p.bg); // the mouth, and its fangs
+    p.Poly({{34, 66}, {44, 66}, {39, 76}}, p.c);
+    p.Poly({{56, 66}, {66, 66}, {61, 76}}, p.c);
+}
+
 void IconLightbulb(const Pen &p) {
     p.Disc(50, 40, 26, p.c); // the glass
     p.Poly({
@@ -1996,7 +2009,7 @@ void DrawHubButtons() {
             IconSpeech({box.x + 14.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
             Text("CHAT", box.x + 112.0f, box.y + (box.h / 2.0f) - 20.0f, 4);
         } else if (i < 2) {
-            (i == 0 ? IconSpeech : IconRobot)({box.x + (box.w - 84.0f) / 2.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
+            (i == 0 ? IconSpeech : online::AsMonster() ? IconMonster : IconRobot)({box.x + (box.w - 84.0f) / 2.0f, box.y + (box.h - 84.0f) / 2.0f, 84.0f, kGold, bg});
             if (i == 1 && online::RidepodOffer() != online::Ride::Ready) {
                 Rect(box, 0, 0, 0, 150); // not indoors, nor in a scene
             }

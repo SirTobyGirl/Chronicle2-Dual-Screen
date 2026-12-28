@@ -34,8 +34,10 @@ void DrawNames(CScene *scene);
 // Whether the player is in a plaza now.
 bool InHub();
 
-// Whether the player is in their Ridepod: drawn in place of Max, who goes on walking unseen inside it.
+// Whether the player is in their Ridepod, or Monica is a monster: drawn in place of them, who go on walking unseen inside it.
 bool Riding();
+// Whether what they ride, or would, is Monica's monster.
+bool AsMonster();
 // How much faster than on foot.
 float Speed();
 // How much further off the camera follows.
@@ -81,7 +83,8 @@ inline constexpr int      kGroupSize = 8;
 const std::vector<Group> &Groups();
 void                      ChangeGroup(int number); // 0 for a new one
 
-// The Ridepod in town, online or not: for Max, out of doors in the towns of TownOf, once the story has given it to him.
+// The Ridepod in town, online or not: for Max, out of doors in the towns of TownOf, once the story has given it to him. The same
+// for Monica's monster once she has a badge.
 enum class Ride {
     No,      // no button: not here, not him, or not yet
     Waiting, // a button that does nothing now: indoors, or a scene

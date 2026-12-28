@@ -193,6 +193,12 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - On the Thor: 60 FPS with four Ridepods and three walkers in Palm Brinks, Starlight Temple and Gundorada Workshop, 8.6 to 9.2 ms on its own driver.
   A shop, a question and back, seen. Not heard by anyone yet. Not tried: ladders, fishing, a story save that owns one.
 
+### Monica's monster in town (the user's idea, 2026-12-28)
+- The same button for Monica once she has the badge box and a badge: the monster she last changed into (`monster_id`), drawn over her as the Ridepod is over
+  Max, by the same rules (herself indoors, in scenes, fishing; ended by changing to Max). Walking pace, camera and collision stay Monica's.
+- Every monster of `monster_progress_tbl` loads (5 to 14 ms on the PC), and has standing, walking, running and talking under the town's own names.
+- **Only in the player's own game:** a look sent to the hub has no field for it, so the others see Monica. `Look::monster` is never sent.
+
 ### Names and emotes
 
 - `online_words.hpp`: 32 describing words, 32 nouns, 12 emotes, all in the overlay font's capitals (it has no `!`). The hub sends only

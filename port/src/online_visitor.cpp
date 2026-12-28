@@ -16,6 +16,7 @@
 #include "log/log.hpp"
 #include "mainloop.hpp"
 #include "map.hpp"
+#include "menuchr.hpp"
 #include "mg_camera.hpp"
 #include "mg_frame.hpp"
 #include "mg_texture.hpp"
@@ -51,6 +52,10 @@ std::span<u8> ReadSpace() {
 bool Look::Riding() const { return robo[ROBO_PART_LEG] > 0; }
 
 Look Checked(Look look) {
+    if (look.monster > 0 && GetMonsterModelFile(look.monster, MONSTER_FILE_MODEL)) {
+        return {.chara = USER_CHARA_MONICA, .monster = look.monster};
+    }
+    look.monster = 0;
     if (look.chara == kFlotsam && !look.Riding()) {
         return {.chara = kFlotsam};
     }
@@ -158,11 +163,14 @@ bool Visitor::Load() {
     // in this visitor's own, as a monster's or a menu character's do.
     const std::string suffix = std::format("_v{}", slot_);
     dc2::text::Copy(mgTexManager.name_suffix, dc2::text::View(suffix));
-    const bool ok = !(GetCharaMemAllocPtr(&memory_, stacks_.data(), riding ? USER_CHARA_ROBO : look_.chara == kFlotsam ? USER_CHARA_MAX
-                                                                                                                       : look_.chara,
-                                          battle_ ? 0 : 1) == 0 ||
-                      !(riding ? LoadRidepod() : look_.chara == kFlotsam ? LoadFlotsam()
-                                                                         : LoadPerson()));
+    const bool monster = look_.monster > 0;
+    const int  room = monster ? USER_CHARA_MONSTER : riding ? USER_CHARA_ROBO
+                                                 : look_.chara == kFlotsam ? USER_CHARA_MAX
+                                                                           : look_.chara;
+    const bool ok = GetCharaMemAllocPtr(&memory_, stacks_.data(), room, battle_ ? 0 : 1) != 0 &&
+                    (monster ? LoadMonster() : riding ? LoadRidepod()
+                                           : look_.chara == kFlotsam ? LoadFlotsam()
+                                                                     : LoadPerson());
     mgTexManager.name_suffix[0] = 0;
     if (!ok) {
         CT_LOG_WARN(Menu, "hub: visitor {} did not load", slot_);
@@ -182,8 +190,8 @@ bool Visitor::Load() {
     }
     loaded_ = true;
     gave_up_ = false;
-    CT_LOG_INFO(Menu, "hub: visitor {} is character {} in {} {} {} {}, Ridepod {} {} {} {}, loaded in {:.1f} ms", slot_, look_.chara, look_.arm, look_.head,
-                look_.feet, look_.clothes, look_.robo[0], look_.robo[1], look_.robo[2], look_.robo[3],
+    CT_LOG_INFO(Menu, "hub: visitor {} is character {} in {} {} {} {}, Ridepod {} {} {} {}, monster {}, loaded in {:.1f} ms", slot_, look_.chara, look_.arm,
+                look_.head, look_.feet, look_.clothes, look_.robo[0], look_.robo[1], look_.robo[2], look_.robo[3], look_.monster,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     return true;
 }
@@ -256,6 +264,29 @@ bool Visitor::LoadRidepod() {
         arm->SetTransMatrix(matrix);
     }
     legs.chara_type = ACTION_CHARA_ROBO;
+    return true;
+}
+
+// As SetupMainUnit does for the monster form, without what it fights with.
+bool Visitor::LoadMonster() {
+    const auto  space = ReadSpace();
+    const int   block = kVisitorTextureBlock + slot_;
+    const auto  model = GetMonsterModelFile(look_.monster, MONSTER_FILE_MODEL);
+    const auto  config = GetMonsterModelFile(look_.monster, MONSTER_FILE_CONFIG);
+    std::string path = "dungeon/monster/" + model.value_or("");
+    if (!model || !config || LoadFile2(path.data(), space, nullptr, LOAD_FILE_READ) == 0) {
+        return false;
+    }
+    part_[0] = std::make_unique<CActionChara>();
+    CActionChara &body = *part_[0];
+    body.Initialize(nullptr);
+    body.LoadPack(reinterpret_cast<u_int *>(space.data()), config->c_str(), stacks_.data(), stacks_.data(), stacks_.data(), block, nullptr);
+    if (body.GetFrame() == nullptr) {
+        return false;
+    }
+    body.texture_block = block;
+    body.move_type = ACTION_MOVE_MONSTER;
+    body.chara_type = ACTION_CHARA_MONSTER;
     return true;
 }
 
@@ -437,6 +468,13 @@ void Visitor::Play(int motion, int flags) {
         }
         return;
     }
+    if (look_.monster > 0) {
+        // Every badge monster stands, walks, runs and talks by the town's own names; the rest it does standing.
+        const int   base = motion == 5 ? 2 : (motion == 1 || motion == 2 || motion == 14 ? motion : 0);
+        std::string name = kMotions[static_cast<std::size_t>(base)];
+        body.CCharacter2::SetMotion(name.data(), 0);
+        return;
+    }
     if (!look_.Riding()) {
         const bool fishing = motion >= kFishing;
         if (fishing && !LoadFishing()) {
@@ -579,10 +617,11 @@ void Visitor::LoadSounds() {
         return;
     }
     heard_too_ = true;
-    std::string path = dc2::character::SoundAssetPath(GetUserDataMan(), USER_CHARA_ROBO);
+    std::string path = look_.monster > 0 ? GetMonsterModelFile(look_.monster, MONSTER_FILE_SOUND).value_or("")
+                                         : dc2::character::SoundAssetPath(GetUserDataMan(), USER_CHARA_ROBO);
     const auto  space = ReadSpace();
     if (path.empty() || LoadFile2(path.data(), space, nullptr, LOAD_FILE_READ) == 0) {
-        CT_LOG_WARN(Menu, "town: no sounds for the Ridepod");
+        CT_LOG_WARN(Menu, "town: no sounds for the Ridepod or monster");
         return;
     }
     sndInitPort(SND_PORT_CHARA);
@@ -590,7 +629,7 @@ void Visitor::LoadSounds() {
     body.sound_info.foot_sound_id = -1;
     body.sound_info.se_bank = sndLoadSound(SND_PORT_CHARA, reinterpret_cast<u32 *>(space.data()), &stacks_[1]);
     body.SetSoundInfoCopy();
-    CT_LOG_INFO(Menu, "town: the Ridepod's sounds {} are bank {}", path, body.sound_info.se_bank);
+    CT_LOG_INFO(Menu, "town: the sounds {} are bank {}", path, body.sound_info.se_bank);
 }
 
 void Visitor::DropSounds() {
@@ -622,13 +661,14 @@ void Visitor::Draw(CScene *scene, bool lined) {
     if (!shown_) {
         return;
     }
-    // A Ridepod is big enough for a camera held in by a wall to end up inside it: it fades out before that.
+    // A camera held in by a wall can end up inside a Ridepod or a monster: it fades out before that.
     float clear = 1.0f;
-    if (mgCCamera *camera = look_.Riding() ? scene->GetCamera(scene->active_camera) : nullptr; camera != nullptr) {
+    if (mgCCamera *camera = look_.Riding() || look_.monster > 0 ? scene->GetCamera(scene->active_camera) : nullptr; camera != nullptr) {
         float eye[4];
         camera->GetPos(eye);
-        eye[1] -= 25.0f; // the middle of it
-        clear = std::clamp((std::sqrt(Away(eye)) - 38.0f) / 25.0f, 0.0f, 1.0f);
+        eye[1] -= look_.Riding() ? 25.0f : 10.0f; // the middle of it
+        const float near_by = look_.Riding() ? 38.0f : 26.0f;
+        clear = std::clamp((std::sqrt(Away(eye)) - near_by) / (look_.Riding() ? 25.0f : 14.0f), 0.0f, 1.0f);
         if (clear <= 0.0f) {
             return;
         }

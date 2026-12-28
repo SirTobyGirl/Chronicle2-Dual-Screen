@@ -30,6 +30,7 @@ struct Look {
     int  arm = 0, head = 0, feet = 0, clothes = 0; // item numbers
     int  robo[4] = {};                             // the Ridepod they are in, by ROBO_PART_SLOT; no legs, no Ridepod
     int  flair = 0;                                // Flair; no part of what is loaded
+    int  monster = 0;                              // the badge monster Monica is; only in the player's own game, never sent
     bool Riding() const;
     bool operator==(const Look &) const = default;
 };
@@ -201,7 +202,7 @@ public:
     int         emote = -1; // kEmotes, until emote_until
     double      emote_until = 0.0;
 
-    // The player's own Ridepod is heard: its sounds go to the port a dungeon has them on, which a town leaves empty.
+    // The player's own Ridepod or monster is heard: its sounds go to the port a dungeon has them on, which a town leaves empty.
     void LoadSounds();
     void DropSounds();
 
@@ -258,6 +259,7 @@ private:
     bool Live() const;
     bool LoadPerson();
     bool LoadFlotsam();
+    bool LoadMonster();
     bool LoadFishing();
     bool LoadRidepod();
     void Play(int motion, int flags);

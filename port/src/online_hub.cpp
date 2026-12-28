@@ -86,6 +86,7 @@ struct Hub {
     std::vector<uint8_t>                            sent;
     double                                          sent_at = 0.0;
     Look                                            my_look;
+    int                                             rider = -1; // who began the ride: Max his Ridepod, Monica her monster
     bool                                            riding = false; // the player wants to: Riding() says whether they are now
     bool                                            quiet = false;  // the player's own steps are not heard, inside it
     std::unique_ptr<Visitor>                        ridepod;
@@ -184,7 +185,7 @@ Look MyLook() {
             look.feet = data->equip[CHARA_EQUIP_FEET].item_no;
             look.clothes = data->equip[CHARA_EQUIP_CLOTHES].item_no;
         }
-        if (RideNow()) {
+        if (RideNow() && look.chara == USER_CHARA_MAX) { // Monica's monster is not sent: the others see her
             for (int i = 0; i < 4; i++) {
                 look.robo[i] = user->robo_data.parts[i].item_no;
             }
@@ -400,14 +401,21 @@ std::string PlaceName(int map) {
     return place;
 }
 
-// The player's own Ridepod, over Max, who goes on walking unseen inside it. Indoors and in a scene he is on foot, and in it again
-// after; changing to Monica ends the ride.
+// What is drawn over the player: Max's Ridepod, or the monster whose badge Monica last used.
+Look RideLook() {
+    const CUserDataManager *user = GetUserDataMan();
+    return user != nullptr && user->active_chr_no == USER_CHARA_MONICA ? Look{.chara = USER_CHARA_MONICA, .monster = user->monster_id} : MyLook();
+}
+
+// The player's own Ridepod, over Max, who goes on walking unseen inside it, and Monica's monster over her. Indoors and in a scene they
+// are themselves, and in it again after; changing to the other one ends it.
 void Drive(CScene *scene) {
     const Ride offer = RidepodOffer();
     if (std::exchange(g_hub.toggle, false) && offer == Ride::Ready) {
         g_hub.riding = !g_hub.riding;
+        g_hub.rider = GetUserDataMan()->active_chr_no;
     }
-    if (offer == Ride::No) {
+    if (offer == Ride::No || GetUserDataMan()->active_chr_no != g_hub.rider) {
         g_hub.riding = false;
     }
     const bool now = RideNow();
@@ -415,7 +423,7 @@ void Drive(CScene *scene) {
         if (!g_hub.ridepod) {
             g_hub.ridepod = std::make_unique<Visitor>(kVisitors);
         }
-        g_hub.ridepod->SetLook(MyLook());
+        g_hub.ridepod->SetLook(RideLook());
         if (g_hub.ridepod->WantsLoad()) {
             g_hub.ridepod->Load();
         }
@@ -683,11 +691,16 @@ void DrawNames(CScene *scene) {
 
 bool InHub() { return g_hub.me >= 0; }
 
+bool AsMonster() {
+    const CUserDataManager *user = GetUserDataMan();
+    return user != nullptr && user->active_chr_no == USER_CHARA_MONICA;
+}
+
 bool Riding() { return RideNow() && g_hub.ridepod && g_hub.ridepod->Loaded(); }
 
-float Speed() { return Riding() ? 1.6f : 1.0f; }
+float Speed() { return Riding() && !AsMonster() ? 1.6f : 1.0f; }
 
-float CameraDistance() { return Riding() ? 1.5f : 1.0f; }
+float CameraDistance() { return Riding() && !AsMonster() ? 1.5f : 1.0f; }
 
 Status GetStatus() {
     Status status;
@@ -750,8 +763,12 @@ void ChangeGroup(int number) {
 Ride RidepodOffer() {
     CScene           *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
     CUserDataManager *user = GetUserDataMan();
-    if (scene == nullptr || user == nullptr || TownOf(scene->GetNowMapNo()) == 0 || user->GetActiveChrNo() != USER_CHARA_MAX ||
-        (user->CheckQuickChange(USER_CHARA_ROBO, nullptr) & QUICK_CHANGE_STATE_IN_PARTY) == 0) {
+    if (scene == nullptr || user == nullptr || TownOf(scene->GetNowMapNo()) == 0) {
+        return Ride::No;
+    }
+    const int chara = user->GetActiveChrNo();
+    if ((chara != USER_CHARA_MAX && chara != USER_CHARA_MONICA) ||
+        (user->CheckQuickChange(chara == USER_CHARA_MAX ? USER_CHARA_ROBO : USER_CHARA_MONSTER, nullptr) & QUICK_CHANGE_STATE_IN_PARTY) == 0) {
         return Ride::No;
     }
     // Not on a ladder either, nor fishing.
