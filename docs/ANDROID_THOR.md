@@ -1245,3 +1245,15 @@ Flip 2 (Adreno 650, own driver at Vulkan 1.1) were all the renderer's refusal at
 - Anything else gets a plain no.
 - Test aid: `--es chronicle.graphics "Adreno (TM) 650|Vulkan 1.3 (it has 1.1)"`. The dialogs and the count were tried in the emulator with the three real classes in
   a small test app; the real app needs a start on the Thor.
+
+## Scrambled faces in four scenes (2026-12-28)
+
+Monica's face was noise in event 12552 (Rainbow Falls), seen on the Thor and the same on the PC.
+- The disc conversion (`tools/kazarov/src/rust/textures.rs`, also `tim2.cpp`) undoes the PS2's shuffled 8-bit order only when both sides are multiples of
+  16. Four sheets of faces are 876, 680 or 748 lines high and stay shuffled in the converted data: `e255_monica_0`, `e304_monica_0`, `e240_mints_0`,
+  `e732_mints_0`. The PAL and the US data have the same four, among all their pictures.
+- `scrambled_texture.cpp` puts them in order as they are loaded, so nobody converts again. It acts only on a height that is a multiple of 4 but not of 16,
+  and only when the result is much smoother, so data from a corrected converter would be left alone. Datapack pictures are not touched.
+- Called from both picture loaders: `datapacks.cpp` (catalog) and `model_assets.cpp` (character models, which these are).
+- Looked at in the game: Monica in 12552 and 13040. Mint's two sheets come out right as pictures; her scenes were not looked at up close.
+- The converter itself is unchanged; the fault is upstream's.
