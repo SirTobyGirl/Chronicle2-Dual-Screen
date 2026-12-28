@@ -1049,8 +1049,9 @@ struct State {
     std::shared_ptr<const Baked> result;
 };
 
-std::mutex                   g_lock;
-std::map<std::string, State> g_states;
+std::mutex g_lock;
+// Never destroyed: a map may still be baking on its own thread when the game closes.
+std::map<std::string, State> &g_states = *new std::map<std::string, State>;
 
 } // namespace
 
