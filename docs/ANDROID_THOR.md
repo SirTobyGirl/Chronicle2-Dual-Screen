@@ -1191,3 +1191,13 @@ The lower screen was laid out for the Thor's 1240x1080 and stretched or framed o
   marks, names and cursor stayed at their 4:3 places. At 16:9 alone they were off sideways too, also upstream.
 - `WorldMapPlacement` (menu_mouse_map) gives the map the top screen; picture, moving parts, marks, name, place list, cursor and mouse use it. The lower
   screen is black behind the panel. Checked on the PC at 16:9 with and without the lower screen, 4:3 and 1:1, and the four map versions.
+
+## The map of a town being built (2026-12-28, the user's idea)
+- The map was baked from the scene file's placements; in the five towns that are built the ground, houses, trees and river are not placed there but by
+  the game (`CEditMap::edit_parts`), so the map had a hole. Such a town is now baked with every part of its scene (`g01*`) and the pieces all these
+  towns share (`g00*`, `map/cmn/g00`), and `ApplyBuiltTown` (thor_bridge.cpp) places them as the game has them now. It only reads.
+- Placed pieces: `edit_parts` with state PLACED, by `info->parts_name`, with position, turn, scale and painted colours (`color`, over the defaults in
+  the scene's piece `materials`). The piece in hand: `PortEditHeldParts` (editmode.cpp), blue where it fits, red where not.
+- River: `CEditGrid` cells, four quarters each, pressed flat just over the ground; the deep faces are drawn as water. Night-only pieces are left out.
+- Only what changed is made again, so carrying a piece remakes that piece. While building, "roof cut" does nothing.
+- PC: `perf-georama-place.input` (Sindain), `perf-georama-river.input` (Moon Flower Palace), and all five towns on foot.

@@ -14,6 +14,10 @@
 #include "collision.hpp"
 #include "dng_event.hpp"
 #include "dng_main.hpp"
+#include "editloop.hpp"
+#include "editmap.hpp"
+#include "editparts.hpp"
+#include "editriver.hpp"
 #include "funcpoint.hpp"
 #include "gamedata.hpp"
 #include "inventmn.hpp"
@@ -28,6 +32,7 @@
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "npccfg.hpp"
+#include "object/world/georama_camera.hpp"
 #include "padcontrol.hpp"
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
@@ -531,7 +536,7 @@ bool Spectrumize(int bag, int count) {
 namespace {
 
 // A baked model's triangles, put into the world with the matrix, appended as textured triangles.
-void EmitBaked(std::vector<TownModel::Tri> &out, const mapbake::Model &model, const float m[12]) {
+void EmitBaked(std::vector<TownModel::Tri> &out, const mapbake::Model &model, const float m[12], const mapbake::Placement &placed = {}) {
     for (size_t i = 0; i + 2 < model.verts.size(); i += 3) {
         TownModel::Tri tri;
         float          p[3][3];
@@ -555,6 +560,26 @@ void EmitBaked(std::vector<TownModel::Tri> &out, const mapbake::Model &model, co
         if (tri.texture < 0) {
             tri.tinted = true; // a face with no picture: plain stone
             tri.rgb[0] = 0x8A, tri.rgb[1] = 0x80, tri.rgb[2] = 0x70;
+        } else if (const int paint = model.verts[i].paint; paint >= 0) {
+            const mapbake::Paint &made = model.paints[static_cast<size_t>(paint)];
+            const bool            painted = made.colour >= 0 && made.colour < 4 && placed.paint[made.colour][3] > 0.0f;
+            const float          *colour = painted ? placed.paint[made.colour] : made.rgb;
+            tri.tinted = true;
+            for (int c = 0; c < 3; c++) {
+                tri.rgb[c] = static_cast<uint8_t>(std::clamp(colour[c], 0.0f, 1.0f) * 255.0f);
+            }
+        }
+        if (placed.look == mapbake::Placement::River) {
+            constexpr float kBank = -5.0f; // deeper than this in the model it is under water
+            if (model.verts[i].y < kBank && model.verts[i + 1].y < kBank && model.verts[i + 2].y < kBank) {
+                tri.texture = -1;
+                tri.tinted = tri.water = true;
+                tri.rgb[0] = 0x38, tri.rgb[1] = 0x74, tri.rgb[2] = 0xA8;
+            }
+        } else if (placed.look != mapbake::Placement::Plain) {
+            const bool fits = placed.look == mapbake::Placement::Fits;
+            tri.tinted = true;
+            tri.rgb[0] = fits ? 0x90 : 0xFF, tri.rgb[1] = fits ? 0xC8 : 0x60, tri.rgb[2] = fits ? 0xFF : 0x60;
         }
         out.push_back(tri);
     }
@@ -582,7 +607,8 @@ void ApplyBaked(TownModel &model, const std::shared_ptr<const mapbake::Baked> &b
             EmitBaked(model.tris, baked->models[static_cast<size_t>(instance.model)], m);
         }
     }
-    model.fixed_tris = model.tris.size();
+    model.fixed_tris = model.scenery_tris = model.tris.size();
+    model.built.clear();
     float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
     for (const TownModel::Tri &t : model.tris) {
         for (int k = 0; k < 3; k++) {
@@ -609,7 +635,7 @@ void AppendSpinners(TownModel &model) {
     last = now;
     model.tris.resize(model.fixed_tris);
     const auto &baked = model.baked;
-    for (const mapbake::Placement &placement : baked->placements) {
+    const auto  AppendTurning = [&](const mapbake::Placement &placement) {
         for (const mapbake::Instance &instance : baked->parts[static_cast<size_t>(placement.part)].instances) {
             if (instance.spinner < 0) {
                 continue;
@@ -621,9 +647,141 @@ void AppendSpinners(TownModel &model) {
             float local[12], world[12];
             mapbake::Multiply(instance.m, turn, local);
             mapbake::Multiply(placement.m, local, world);
-            EmitBaked(model.tris, baked->models[static_cast<size_t>(instance.model)], world);
+            EmitBaked(model.tris, baked->models[static_cast<size_t>(instance.model)], world, placement);
+        }
+    };
+    std::for_each(baked->placements.begin(), baked->placements.end(), AppendTurning);
+    std::for_each(model.built.begin(), model.built.end(), AppendTurning);
+}
+
+// The town the player builds, as its slots stand now (a peek: nothing of the game's is stepped or changed).
+bool IsBuiltTown(CMap *map) {
+    auto *town = dynamic_cast<CEditMap *>(map);
+    return town != nullptr && town->edit_parts != nullptr &&
+           std::any_of(town->edit_parts, town->edit_parts + town->edit_parts_max, [](const CEditParts &part) { return part.name[0] != 0 && part.state != EDIT_PARTS_STATE_NONE; });
+}
+
+bool PlacementOf(const mapbake::Baked &baked, const char *part, const float *position, const float *rotation, const float *scale, mapbake::Placement &out) {
+    out.part = part != nullptr ? baked.PartIndex(part) : -1;
+    if (out.part < 0) {
+        return false;
+    }
+    EulerRotation(rotation[0], rotation[1], rotation[2], out.m);
+    for (int row = 0; row < 3; row++) {
+        for (int column = 0; column < 3; column++) {
+            out.m[row * 4 + column] *= scale[column];
+        }
+        out.m[row * 4 + 3] = position[row];
+    }
+    return true;
+}
+
+// The river's cells, each of four quarters. The game sinks them and cuts the ground open above; here they
+// are pressed flat and laid just over the ground, which from above is the same picture.
+void ReadRiver(CEditMap &town, const mapbake::Baked &baked, std::vector<mapbake::Placement> &out) {
+    constexpr float kFlat = 0.04f, kLift = 5.0f;
+    const auto      Lay = [&](CMapParts *parts, const float turn[3][3], float x, float y, float z) {
+        mapbake::Placement placement;
+        placement.look = mapbake::Placement::River;
+        placement.part = parts != nullptr ? baked.PartIndex(parts->name) : -1;
+        if (placement.part < 0) {
+            return;
+        }
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 3; column++) {
+                placement.m[row * 4 + column] = turn[row][column] * (row == 1 ? kFlat : 1.0f);
+            }
+        }
+        placement.m[3] = x, placement.m[7] = y + kLift, placement.m[11] = z;
+        out.push_back(placement);
+    };
+    for (int g = 0; g < town.grid_max && g < EDIT_MAP_GRID_MAX; g++) {
+        CEditGrid *grid = town.grid[g];
+        if (grid == nullptr || grid->data == nullptr) {
+            continue;
+        }
+        for (int gx = 0; gx < grid->num_x; gx++) {
+            for (int gz = 0; gz < grid->num_z; gz++) {
+                const CGridData *cell = grid->Get(gx, gz);
+                if (cell == nullptr || cell->river == 0) {
+                    continue;
+                }
+                const float x = grid->origin[0] + grid->step_x * (static_cast<float>(gx) + 0.5f);
+                const float z = grid->origin[2] + grid->step_z * (static_cast<float>(gz) + 0.5f);
+                for (int c = 0; c < EDIT_GRID_CORNER_MAX; c++) {
+                    if (cell->piece[c] < 0 || cell->piece[c] >= EDIT_MAP_RIVER_PARTS_MAX || cell->rot[c] < 0 || cell->rot[c] >= EDIT_GRID_ROT_MAX) {
+                        continue;
+                    }
+                    float turn[3][3];
+                    for (int row = 0; row < 3; row++) {
+                        for (int column = 0; column < 3; column++) {
+                            turn[row][column] = grid->rot[cell->rot[c]][column][row]; // the game keeps a matrix's axes as its rows
+                        }
+                    }
+                    Lay(town.river_parts[cell->piece[c]], turn, x + (c == 1 || c == 2 ? 0.25f : -0.25f) * grid->step_x, grid->origin[1],
+                        z + (c >= 2 ? 0.25f : -0.25f) * grid->step_z);
+                }
+            }
         }
     }
+}
+
+void ApplyBuiltTown(TownModel &model, CEditMap &town) {
+    const mapbake::Baked &baked = *model.baked;
+    static std::vector<mapbake::Placement> now;
+    now.clear();
+    for (int i = 0; i < town.edit_parts_max; i++) {
+        CEditParts &part = town.edit_parts[i];
+        if (part.name[0] == 0 || part.state != EDIT_PARTS_STATE_PLACED || part.info == nullptr) {
+            continue;
+        }
+        float              position[4], rotation[4], scale[4];
+        mapbake::Placement placement;
+        part.GetPosition(position);
+        part.GetRotation(rotation);
+        part.GetScale(scale);
+        if (PlacementOf(baked, part.info->parts_name, position, rotation, scale, placement)) {
+            for (int c = 0; c < std::min<int>(part.color_num, MAP_PARTS_COLOR_MAX); c++) {
+                std::copy_n(part.color[c], 4, placement.paint[c]);
+            }
+            now.push_back(placement);
+        }
+    }
+    ReadRiver(town, baked, now);
+    PortEditHeld held;
+    if (IsEditMode() != 0 && PortEditHeldParts(held)) {
+        CEditPartsInfo    *info = town.GetePartsInfoAtID(held.info_id);
+        const float        rotation[3] = {0.0f, held.angle, 0.0f}, scale[3] = {1.0f, 1.0f, 1.0f};
+        mapbake::Placement placement;
+        if (info != nullptr && (info->attr & EDIT_PARTS_ATR_RIVER) == 0 && PlacementOf(baked, info->parts_name, held.position, rotation, scale, placement)) {
+            placement.look = held.fits ? mapbake::Placement::Fits : mapbake::Placement::Refused;
+            now.push_back(placement);
+        }
+    }
+    // Only what changed is made again: the pieces before the first difference keep their triangles.
+    size_t same = 0;
+    while (same < now.size() && same < model.built.size() && now[same] == model.built[same]) {
+        same++;
+    }
+    if (same == now.size() && same == model.built.size()) {
+        return;
+    }
+    static std::vector<size_t> ends; // after each piece, the count of triangles
+    ends.resize(same);
+    model.tris.resize(same > 0 ? ends[same - 1] : model.scenery_tris);
+    for (size_t i = same; i < now.size(); i++) {
+        for (const mapbake::Instance &instance : baked.parts[static_cast<size_t>(now[i].part)].instances) {
+            if (instance.spinner < 0) {
+                float m[12];
+                mapbake::Multiply(now[i].m, instance.m, m);
+                EmitBaked(model.tris, baked.models[static_cast<size_t>(instance.model)], m, now[i]);
+            }
+        }
+        ends.push_back(model.tris.size());
+    }
+    model.fixed_tris = model.tris.size();
+    model.built = now;
+    CT_LOG_DEBUG_LIMIT(std::chrono::seconds(3), Menu, "thor: built town: {} pieces, {} triangles", now.size(), model.fixed_tris - model.scenery_tris);
 }
 
 // CScene::GetMap/GetCharacter wipe a slot whose resources are momentarily retired, which the pause menus cause while
@@ -778,7 +936,9 @@ const TownModel &ReadTown() {
             seen.insert(other);
         }
     }
-    std::string bake_key = model.name;
+    const bool  built_town = IsBuiltTown(map);
+    model.building = built_town && IsEditMode() != 0;
+    std::string bake_key = model.name + (built_town ? "*+g00*" : ""); // g00: the pieces every such town shares (trees, fences)
     for (const std::string &other : seen) {
         bake_key += "+" + other;
     }
@@ -790,6 +950,9 @@ const TownModel &ReadTown() {
     if (const auto baked = mapbake::Get(bake_key); baked && !baked->placements.empty()) {
         if (model.baked != baked) {
             ApplyBaked(model, baked);
+        }
+        if (built_town) {
+            ApplyBuiltTown(model, *static_cast<CEditMap *>(map));
         }
         AppendSpinners(model);
     }

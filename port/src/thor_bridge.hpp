@@ -134,6 +134,7 @@ struct TownModel {
         uint8_t shade;          // 0..255, from how much the surface faces up
         bool    wall;           // a steep surface
         bool    tinted = false; // uses rgb instead of the town colours
+        bool    water = false;  // a built river's: at its own depth, not behind the pictures
         uint8_t rgb[3] = {};
         float   uv[6] = {};   // when the model is baked: the texture coordinates of each corner (past 1, the picture repeats)
         int     texture = -1; // and the picture, an index into baked->textures
@@ -169,6 +170,10 @@ struct TownModel {
     // Once the map's baked model is ready its textured triangles replace the collision ones, drawn from its pictures.
     std::shared_ptr<const mapbake::Baked> baked;
     size_t                                fixed_tris = 0; // the triangles that never move; the rest are the turning pieces'
+    // A town the player builds: what stands in it now, and how many of the fixed triangles are the scenery round it.
+    std::vector<mapbake::Placement> built;
+    size_t                          scenery_tris = 0;
+    bool                            building = false; // the player is placing things, not walking
     float                                 player[3] = {};
     float                                 heading = 0; // radians about y
     float                                 pole = 200;  // height of a marker's pole, and length of the player's arrow, in world units

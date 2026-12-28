@@ -2456,7 +2456,7 @@ void DrawTownView(const TownModel &town) {
     // Standing under a roof or a ceiling, the map leaves out everything from that height up, so the inside shows.
     float cut_y = 1e30f;
     g_view_baked = textured;
-    if (textured && g_roof_cut) {
+    if (textured && g_roof_cut && !town.building) {
         const float px = town.player[0], py = town.player[1], pz = town.player[2];
         for (const TownModel::Tri &t : town.tris) {
             const float cy3 = (t.v[1] + t.v[4] + t.v[7]) / 3.0f;
@@ -2515,7 +2515,7 @@ void DrawTownView(const TownModel &town) {
         const float k = t.shade / 255.0f;
         const float lift = 0.75f + 0.5f * height; // higher ground a little lighter
         uint8_t     r, g, b;
-        if (has_picture) {
+        if (has_picture && !t.tinted) {
             r = g = b = t.shade;
         } else if (t.tinted) {
             r = static_cast<uint8_t>(t.rgb[0] * k);
@@ -2540,7 +2540,7 @@ void DrawTownView(const TownModel &town) {
         for (int c = 0; c < 3; c++) {
             gfx::Vertex2D vertex = Logical(corner[c].x, corner[c].y, r, g, b, t.uv[c * 2] * texel_w, t.uv[c * 2 + 1] * texel_h);
             vertex.z = 0.02f + 0.96f * std::clamp((corner[c].depth - dmin) / span, 0.0f, 1.0f);
-            if (!has_picture) {
+            if (!has_picture && !t.water) {
                 vertex.z = std::max(0.001f, vertex.z - 0.006f); // plain faces sit just behind a picture at the same place
             }
             out.push_back(vertex);

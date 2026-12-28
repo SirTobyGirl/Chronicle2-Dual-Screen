@@ -16,6 +16,7 @@ struct Vertex {
     float x, y, z;
     float u, v;         // the model's own texture coordinates (they may run past 1: the picture repeats)
     int   texture = -1; // index into Baked::textures, the same for a triangle's three corners
+    int   paint = -1;   // index into Model::paints, or -1 for the picture's own colours
 };
 
 // One of the map's pictures, as the game's converted data holds it (larger than 256 on a side are halved down to that).
@@ -24,8 +25,15 @@ struct Texture {
     std::vector<uint8_t> rgba; // RGBA8
 };
 
+// A surface the scene gives a colour of its own, and which of its part's colours the player's paint changes (-1: none).
+struct Paint {
+    int   colour = -1;
+    float rgb[3] = {1, 1, 1};
+};
+
 struct Model {
     std::vector<Vertex> verts; // three per triangle
+    std::vector<Paint>  paints;
 };
 
 struct Instance {
@@ -40,8 +48,19 @@ struct Part {
 };
 
 struct Placement {
+    enum Look : uint8_t {
+        Plain,
+        River,  // sunken faces are water
+        Fits,   // the piece in the player's hand, where it can stand
+        Refused // and where it cannot
+    };
+
     int   part = 0;
     float m[12] = {};
+    float paint[4][4] = {}; // the colours painted on it; a fourth number of 0 leaves a colour as it was made
+    Look  look = Plain;
+
+    bool operator==(const Placement &) const = default;
 };
 
 // Something the scene turns, a whole piece or one frame of it (a gauge's needle): its euler angles (radians) are param at the
@@ -84,6 +103,7 @@ struct Baked {
     int PartIndex(const std::string &name) const;
 };
 
+// A name with a "*" after it (a town the player builds) gets every part of its scene, not only those the scene places.
 // Asks for the map's model to be made, if it has not been. Returns it once it is ready, null while it is being made or if it
 // could not be (a map without a scene file). Cheap to call every frame.
 std::shared_ptr<const Baked> Get(const std::string &map);

@@ -3222,3 +3222,15 @@ void EditMode(CScene *scene) {
     GeoramaMouseCamera(scene);
     EditModeCore(scene);
 }
+
+bool PortEditHeldParts(PortEditHeld &held) {
+    // As DrawEditCursorParts decides whether and where to draw it.
+    if (EditNowPlaceAnime() != 0 || PutSideMode == EDIT_PUT_SIDE_SELECT || EditModeNo == EDIT_MODE_REMOVE || PartsHeight >= 300.0f) {
+        return false;
+    }
+    held.info_id = PartsInfoID;
+    std::copy_n(ePartsCurNowPos, 3, held.position);
+    held.angle = ePartsCurNowRot[1];
+    held.fits = PlacePartsFlag != 0;
+    return PartsInfoID >= 0;
+}

@@ -236,11 +236,21 @@ struct RawTri {
     int   texture; // index into the baker's texture list, or -1
     bool  fades;   // a corner's own alpha is nothing
     int   light;   // the sheet of added light it belongs to (RawModel::lights), or -1
+    int   paint;   // the painted surface it is part of, or -1
 };
 
 struct RawModel {
     std::vector<RawTri> tris;
     int                 lights = 0; // sheets the game adds to what is behind them
+};
+
+// A material of a frame that the scene paints: the material_no-th of those the frame uses.
+struct PaintedMaterial {
+    std::string frame;
+    int         material = 0;
+    int         colour = -1;
+    float       rgb[3] = {1, 1, 1};
+    auto        operator<=>(const PaintedMaterial &) const = default;
 };
 
 // How a frame is mixed with what is behind it, from the flags after "--" in its name (read as mgSetFrameAttr does).
@@ -412,7 +422,8 @@ struct Gltf {
     // hangs from them. With `only` a node, that one and what hangs from it instead, about its own origin. `texture_of` registers a
     // texture path. A frame passes its way of mixing on to what hangs from it; frames that darken what is behind them are left out.
     template <class F>
-    void Triangles(RawModel &model, F &&texture_of, int only = -1, const std::vector<int> &cuts = {}) const {
+    void Triangles(RawModel &model, F &&texture_of, int only = -1, const std::vector<int> &cuts = {},
+                   const std::vector<PaintedMaterial> &paints = {}) const {
         if (!doc.contains("scenes") || !doc.contains("nodes")) {
             return;
         }
@@ -426,6 +437,7 @@ struct Gltf {
             const Mix   own = MixOf(node.value("name", ""));
             const Mix   mix = own == Mix::Unsaid ? above : own;
             if (node.contains("mesh") && mix != Mix::Subtract) {
+                std::vector<int> materials; // the frame's, in the order it uses them
                 for (const Json &prim : doc["meshes"][node["mesh"].get<int>()]["primitives"]) {
                     const int mode = prim.value("mode", 4);
                     if (mode != 4 && mode != 5 && mode != 6) {
@@ -488,6 +500,22 @@ struct Gltf {
                             }
                         }
                     }
+                    int paint = -1;
+                    if (!paints.empty() && prim.contains("material")) {
+                        const int  id = prim["material"].get<int>();
+                        const auto used = std::find(materials.begin(), materials.end(), id);
+                        const int  number = static_cast<int>(used - materials.begin());
+                        if (used == materials.end()) {
+                            materials.push_back(id);
+                        }
+                        const std::string frame = node.value("name", "");
+                        for (size_t i = 0; i < paints.size(); i++) {
+                            if (paints[i].material == number && paints[i].frame == frame.substr(0, paints[i].frame.size()) &&
+                                (frame.size() == paints[i].frame.size() || frame.compare(paints[i].frame.size(), 2, "--") == 0)) {
+                                paint = static_cast<int>(i);
+                            }
+                        }
+                    }
                     if (alpha < 0.3) {
                         continue;
                     }
@@ -496,6 +524,7 @@ struct Gltf {
                         RawTri r;
                         r.light = light;
                         r.texture = texture;
+                        r.paint = paint;
                         r.fades = false;
                         bool ok = true;
                         for (int k = 0; k < 3; k++) {
@@ -624,7 +653,9 @@ bool ShowsBlack(const RawTri &t, const Texture &picture) {
     return false;
 }
 
-std::shared_ptr<const Baked> BakeMap(const std::string &name) {
+std::shared_ptr<const Baked> BakeMap(const std::string &asked) {
+    const bool        every_part = !asked.empty() && asked.back() == '*';
+    const std::string name = every_part ? asked.substr(0, asked.size() - 1) : asked;
     Files files;
     if (!files.Build()) {
         return nullptr;
@@ -661,8 +692,11 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
             }
         }
     }
+    if (every_part && name == "g00") {
+        placements.clear(); // the shared pieces are no place of their own
+    }
     std::vector<std::string> wanted;
-    if (placements.empty()) {
+    if (placements.empty() || every_part) {
         for (const auto &entry : parts) {
             if (entry.second->contains("pieces") && !(*entry.second)["pieces"].empty()) {
                 wanted.push_back(entry.first);
@@ -696,10 +730,11 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     baked->map = name;
 
     struct Wanted {
-        std::string      path;
-        int              only = -1; // one node of it
-        std::vector<int> cuts;      // or all but these
-        auto             operator<=>(const Wanted &) const = default;
+        std::string                  path;
+        int                          only = -1; // one node of it
+        std::vector<int>             cuts;      // or all but these
+        std::vector<PaintedMaterial> paints;    // its painted surfaces
+        auto                         operator<=>(const Wanted &) const = default;
     };
 
     std::vector<Wanted>   model_list;
@@ -730,7 +765,7 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
         Part part;
         part.name = "__floor__";
         Instance instance;
-        instance.model = ModelOf({*floor, -1, {}});
+        instance.model = ModelOf({*floor, -1, {}, {}});
         const M4 identity;
         To34(identity, instance.m);
         part.instances.push_back(instance);
@@ -750,6 +785,9 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
             if (!piece.value("show", 1) || piece.value("model", "").empty()) {
                 continue;
             }
+            if (every_part && piece.contains("time") && piece["time"].size() == 2 && piece["time"][0].get<float>() > piece["time"][1].get<float>()) {
+                continue; // what a house shows at night, in the place of what it shows by day
+            }
             std::string model;
             for (const std::string &pcp : pcp_dirs) {
                 if (files.Exists(pcp + "/" + piece["model"].get<std::string>())) {
@@ -761,7 +799,16 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
             }
             const M4 own = EulerMatrix(piece["rotation"], piece["scale"], piece["position"]);
             Instance instance;
-            Wanted   rest{model, -1, {}};
+            Wanted   rest{model, -1, {}, {}};
+            if (piece.contains("materials") && piece["materials"].contains("entries")) {
+                for (const Json &entry : piece["materials"]["entries"]) {
+                    PaintedMaterial painted{entry.value("frame", ""), entry.value("material_no", 0), entry.value("color_no", -1)};
+                    for (size_t c = 0; c < 3 && entry.contains("color") && c < entry["color"].size(); c++) {
+                        painted.rgb[c] = entry["color"][c].get<float>();
+                    }
+                    rest.paints.push_back(std::move(painted));
+                }
+            }
             To34(own, instance.m);
             const auto spin = spin_by_piece.find({pname, piece.value("name", "")});
             if (spin != spin_by_piece.end()) {
@@ -801,7 +848,7 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
                         place.m[i * 4 + 3] = local.m[i * 4 + 3];
                     }
                     Instance frame;
-                    frame.model = ModelOf({model, node, {}});
+                    frame.model = ModelOf({model, node, {}, rest.paints});
                     frame.spinner = AddSpinner(turn.spinner);
                     To34(Mul(Mul(own, turn.parent), place), frame.m);
                     part.instances.push_back(frame);
@@ -834,7 +881,7 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     for (size_t i = 0; i < model_list.size(); i++) {
         Gltf g;
         if (g.Load(files, model_list[i].path)) {
-            g.Triangles(raw[i], TextureOf, model_list[i].only, model_list[i].cuts);
+            g.Triangles(raw[i], TextureOf, model_list[i].only, model_list[i].cuts, model_list[i].paints);
         }
     }
 
@@ -871,6 +918,9 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
     baked->models.resize(raw.size());
     size_t beams = 0, glows = 0;
     for (size_t i = 0; i < raw.size(); i++) {
+        for (const PaintedMaterial &painted : model_list[i].paints) {
+            baked->models[i].paints.push_back({painted.colour, {painted.rgb[0], painted.rgb[1], painted.rgb[2]}});
+        }
         // Sheets of added light that fade to black (a lamp's glow on the floor) are left out whole; water and waterfalls, added too
         // but without black, stay.
         std::vector<int> faces(static_cast<size_t>(raw[i].lights)), black(static_cast<size_t>(raw[i].lights));
@@ -898,6 +948,7 @@ std::shared_ptr<const Baked> BakeMap(const std::string &name) {
                 v.u = t.uv[k][0];
                 v.v = t.uv[k][1];
                 v.texture = t.texture;
+                v.paint = t.paint;
                 baked->models[i].verts.push_back(v);
             }
         }
@@ -985,7 +1036,7 @@ std::shared_ptr<const Baked> BakeMaps(const std::string &names) {
             merged->placements.push_back(placement);
         }
         merged->marks.insert(merged->marks.end(), one->marks.begin(), one->marks.end());
-        merged->map += merged->map.empty() ? name : "+" + name;
+        merged->map += merged->map.empty() ? one->map : "+" + one->map;
     }
     if (merged->models.empty()) {
         return nullptr;

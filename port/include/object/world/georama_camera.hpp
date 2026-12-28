@@ -31,3 +31,13 @@ bool GeoramaMouseTurn(mgCCameraFollow &camera, float &distance, float yaw, float
  * adds the stick, follows the cursor and fits the camera to the ground as it does for the stick alone.
  */
 void GeoramaMouseCamera(CScene *scene);
+
+// The piece the player is about to place, where it floats now; false when none is shown. Read by the lower screen's map.
+struct PortEditHeld {
+    int   info_id = -1;
+    float position[3] = {};
+    float angle = 0.0f;
+    bool  fits = false; // it can be placed here
+};
+
+bool PortEditHeldParts(PortEditHeld &held);
