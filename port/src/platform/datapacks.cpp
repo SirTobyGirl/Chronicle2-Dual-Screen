@@ -29,6 +29,7 @@
 #include "log/log.hpp"
 #include "platform/archive_mount.hpp"
 #include "platform/paths.hpp"
+#include "platform/scrambled_texture.hpp"
 
 namespace datapacks {
 namespace {
@@ -695,6 +696,9 @@ bool DecodeUncached(const texture_catalog::Entry &entry, std::size_t variant_ind
             if (!ReadPng(path, width, height, pixels, reason)) {
                 Diagnostic(path.Display(), reason + "; trying lower-priority asset");
                 continue;
+            }
+            if (mip == 0 && !IsReplacement(path) && RepairScrambledTexture(width, height, pixels)) {
+                CT_LOG_DEBUG(Data, "texture {}: put in order", path.Display());
             }
             if (mip == 0) {
                 const auto     logical_width = static_cast<uint32_t>(entry.width);
