@@ -78,7 +78,7 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - Everyone builds their own Sindain, so others can walk through what only this player has. While the player builds nobody is drawn; the others see them stand.
 - The Ridepod and Monica's monster go there too, on foot in the building mode. Tried on the PC with seven walkers and their ghosts.
 
-### The opening: a wave of ghosts (the user's wish, 2026-12-29; PC only so far)
+### The opening: a wave of ghosts (the user's wish, 2026-12-29)
 
 - Two more towns for the hub: 8 the Channel Entrance (map 22), 9 Palm Brinks on the night the story begins (map 17, `m06`). **The hub has to know them first**, as
   with Sindain. A new game goes: the castle fight (130), the repair shop (86), then map 17. None of the first two is online. The tent (39, 40) was in town 1 already.
@@ -88,7 +88,9 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - Tried on the PC with a hub of its own: scene 151 played, control at 10.6 s, seven ghosts in the 4.6 s after; seven beside the square's own eleven people;
   Palm Brinks, the tent and Sindain join as before. **Not known:** the Thor's frame rate there, and whether seven loads in five seconds (20 to 75 ms each on the
   PC) are felt: if so, a longer `WAVE_NEXT`, on the hub alone.
-- **To do before a release:** real walks for the first ghosts of both (`HUB_TAKES`, `seed.py`, as for Palm Brinks); the hub, then the game.
+- Tried by the user on the Thor against this PC's hub (build 1459, "happy with the ghosts and online").
+- **No seeded ghosts** (the user, 2026-12-29): both places begin empty and players' own walks fill them. The wave is as large as there are walks, up to seven.
+- **Order:** the hub first, then the game.
 
 ### Groups, and ghosts in every empty place (2026-12-22)
 
