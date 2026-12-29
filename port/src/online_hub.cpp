@@ -580,7 +580,7 @@ void Watch() {
         g_hub.picked = 0;
         g_hub.emote = -1;
     }
-    if (g_hub.riding && here == 0) {
+    if (g_hub.riding && !RidesIn(here)) {
         g_hub.riding = false;
     }
     if (const double now = Now(); g_hub.joined != 0 && now - g_hub.beat_at > 2.0) {
@@ -776,7 +776,7 @@ void ChangeGroup(int number) {
 Ride RidepodOffer() {
     CScene           *scene = GetNowLoopNo() == LOOP_EDIT ? GetMainScene() : nullptr;
     CUserDataManager *user = GetUserDataMan();
-    if (scene == nullptr || user == nullptr || TownNow(scene) == 0) {
+    if (scene == nullptr || user == nullptr || !RidesIn(TownNow(scene))) {
         return Ride::No;
     }
     const int chara = user->GetActiveChrNo();

@@ -7,7 +7,7 @@ See also docs/ONLINE_DUNGEONS.md, the plan for the dungeons.
 It replaces a hub beside the story, planned earlier the same day. In their own game, players see others who are in the same town now.
 
 - **Title menu:** **Online Features: On/Off**, on by default, and under it what being on means. Kept in `thor-settings.txt`, never in a save.
-- **Only in six towns** is there a connection: Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab, Gundorada Workshop and Sindain, with their houses. Not in the
+- **Only in six towns** is there a connection: Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab, Gundorada Workshop and Sindain, with their houses (and since 2026-12-29 the opening's two places, below). Not in the
   other towns the player builds (the user's choice), stations but Sindain's, trains, dungeons or the story's own copies of a town. No server or no network: the game goes on as ever and says nothing.
 - **Seeing and set phrases only.** Nobody can touch another's items, quests, villagers, time of day or saves. Others are walked through.
 - **Strangers:** no text anywhere. Names are made of the game's words ("Brave Porcuss"). Anyone can be hidden (to do). Players reach only
@@ -77,6 +77,18 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - The rooms of built houses (`BuiltHouse`) are the same maps in every such town, so `TownNow` keeps the town they were entered from.
 - Everyone builds their own Sindain, so others can walk through what only this player has. While the player builds nobody is drawn; the others see them stand.
 - The Ridepod and Monica's monster go there too, on foot in the building mode. Tried on the PC with seven walkers and their ghosts.
+
+### The opening: a wave of ghosts (the user's wish, 2026-12-29; PC only so far)
+
+- Two more towns for the hub: 8 the Channel Entrance (map 22), 9 Palm Brinks on the night the story begins (map 17, `m06`). **The hub has to know them first**, as
+  with Sindain. A new game goes: the castle fight (130), the repair shop (86), then map 17. None of the first two is online. The tent (39, 40) was in town 1 already.
+- **The wave** (`WAVES` in `hub.py`): nobody until the player has moved, so none pass unseen behind a scene; then a ghost every 0.4 to 1 second until the group is
+  full, all begun so as to pass near that player. After that as in the towns.
+- No Ridepod and no monster there (`RidesIn`).
+- Tried on the PC with a hub of its own: scene 151 played, control at 10.6 s, seven ghosts in the 4.6 s after; seven beside the square's own eleven people;
+  Palm Brinks, the tent and Sindain join as before. **Not known:** the Thor's frame rate there, and whether seven loads in five seconds (20 to 75 ms each on the
+  PC) are felt: if so, a longer `WAVE_NEXT`, on the hub alone.
+- **To do before a release:** real walks for the first ghosts of both (`HUB_TAKES`, `seed.py`, as for Palm Brinks); the hub, then the game.
 
 ### Groups, and ghosts in every empty place (2026-12-22)
 

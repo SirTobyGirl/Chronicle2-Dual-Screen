@@ -145,11 +145,11 @@ class Shelf:
         while len(self.walks) > self.keep:
             self.drop(self.walks[0])
 
-    def pick(self, never: set[bytes], rather_not: set[bytes], beside: list[tuple[int, float, float]] = ()) -> tuple[Walk, float] | None:
+    def pick(self, never: set[bytes], rather_not: set[bytes], beside: list[tuple[int, float, float]] = (), always: bool = False) -> tuple[Walk, float] | None:
         """A walk and where in it to begin. Most come by one of these places: a town is large, and seems empty with everyone elsewhere."""
         allowed = [w for w in self.walks if w.number not in never]
         fresh = [w for w in allowed if w.number not in rather_not]
-        if beside and random.random() < 0.75:
+        if beside and (always or random.random() < 0.75):
             place = random.choice(beside)
             for walks in (fresh, allowed):
                 if near := [(w, at) for w in walks if (at := w.passes(*place)) is not None]:

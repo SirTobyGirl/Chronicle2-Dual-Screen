@@ -38,7 +38,7 @@ MAX_COORDINATE = 50_000.0
 ADJECTIVES, NOUNS = 32, 32  # the game's word lists for names
 NAMES = [bytes([a, n]) for a in range(ADJECTIVES) for n in range(NOUNS)]
 MOTIONS, EMOTES = 64, 16
-TOWNS = 7  # numbered from 1; players and walks of one are never in another
+TOWNS = 9  # numbered from 1; players and walks of one are never in another
 ROOM = 6  # this one is none of the story's: the install demo's waiting room, which has scores
 
 # From the game.
@@ -52,6 +52,8 @@ OWN_NAME = 255  # in place of a name's first number; the second is whose
 KEPT = {2: {1}}  # characters only some may be, by the numbers of their own names: Flotsam is SirTobyGirl's
 GHOST_FIRST = 2.0  # seconds after the first player before the first ghost
 GHOST_NEXT = 1.0, 4.0  # and between two, at random
+WAVES = 8, 9  # the opening's places: everyone goes the same way there, so ghosts set off beside whoever arrives, one after another
+WAVE_NEXT = 0.4, 1.0  # seconds between two of a wave
 
 LOOK = struct.Struct("<B8HB")  # character; armband, head, feet and clothes; the Ridepod's arm, body, pack and legs: item numbers; flair
 HELLO = struct.Struct("<BB")  # version and town, before a look
@@ -131,6 +133,7 @@ class Player:
         self.name = b"\0\0"
         self.move: bytes | None = None
         self.moved = False
+        self.wave_due = True  # until they first walk about
         self.next_emote = self.next_go = self.next_score = 0.0
         self.came = time.monotonic()
         self.wanted = b""  # the name they had in the waiting room before
@@ -210,6 +213,8 @@ class Plaza:
         self.ghosts: dict[int, Ghost] = {}
         self.shown: deque[bytes] = deque(maxlen=CAPACITY * 2)  # lately
         self.next_ghost = 0.0  # when; 0 before the first
+        self.wave: Player | None = None  # who it is for
+        self.wave_left = 0  # ghosts still to come in it
 
     def tell(self, payload: bytes, but: Player | None = None) -> None:
         for player in self.players.values():
@@ -271,20 +276,35 @@ class Plaza:
                 self.tell(self.place(ghost.id, move))
         while len(self.ghosts) > self.room_for_ghosts():
             self.dismiss(min(self.ghosts))
+        if self.town in WAVES:
+            if not any(p.move for p in self.players.values()):
+                return  # still in a scene: a wave would pass unseen
+            self.begin_wave(now)
         if not self.next_ghost:
             self.next_ghost = now + GHOST_FIRST
         if len(self.ghosts) < self.room_for_ghosts() and now >= self.next_ghost:
-            self.next_ghost = now + random.uniform(*GHOST_NEXT)
+            self.next_ghost = now + random.uniform(*(WAVE_NEXT if self.wave_left else GHOST_NEXT))
             here = {g.walk.number for g in self.ghosts.values()}
             known = self.known()
             twice = {w.number for w in shelf.walks if w.name in known}
-            beside = [(m[0], m[1], m[3]) for p in self.players.values() if p.move and (m := MOVE.unpack_from(p.move))]
-            if found := shelf.pick(here | mine | twice, set(self.shown), beside):
+            near = [self.wave] if self.wave_left and self.wave.move else self.players.values()
+            beside = [(m[0], m[1], m[3]) for p in near if p.move and (m := MOVE.unpack_from(p.move))]
+            found = shelf.pick(here | mine | twice, set(self.shown), beside, always=self.wave_left > 0)
+            self.wave_left = max(0, self.wave_left - 1)
+            if found:
                 walk, begin = found
                 ghost = Ghost(next(n for n in range(CAPACITY - 1, -1, -1) if n not in self.ghosts and n not in self.players), walk, now - begin)
                 self.ghosts[ghost.id] = ghost
                 self.shown.append(walk.number)
                 self.tell(ghost.card())
+
+    def begin_wave(self, now: float) -> None:
+        """For whoever has just arrived, once they can walk about. The ghosts already there stay."""
+        for player in self.players.values():
+            if player.move and player.wave_due:
+                player.wave_due = False
+                self.wave, self.wave_left = player, self.room_for_ghosts() - len(self.ghosts)
+                self.next_ghost = now
 
     def tick(self) -> None:
         moved = [p for p in self.players.values() if p.moved and p.move]

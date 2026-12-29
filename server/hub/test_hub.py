@@ -314,6 +314,30 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
                 out.write("[{]")
             self.assertEqual(scores.Scores(path).rows, [])
 
+    async def test_a_wave_meets_whoever_arrives_in_the_opening(self):
+        town, place = hub.WAVES[0], 22
+        for i in range(10):
+            steps = [(t / 10, hub.MOVE.pack(place, t * 15.0, 0.0, i * 10.0, 0, 2, 0)) for t in range(400)]
+            self.hub.shelves[town].add(ghosts.Walk(bytes([i, 0, 0, 1]), hub.NAMES[i], hub.LOOK.pack(*LOOKS[0]), steps))
+        a, _ = await self.join(town=town)
+        with self.assertRaises(TimeoutError):  # in a scene: nobody yet
+            async with asyncio.timeout(1.0):
+                await a.receive()
+        a.move(3000.0, 0.0, 0.0, place=place)
+        began = asyncio.get_running_loop().time()
+        for _ in range(hub.CAPACITY - 1):
+            self.assertEqual((await self.next(a, hub.S_JOIN))[4], hub.GHOST)
+        self.assertLess(asyncio.get_running_loop().time() - began, hub.WAVE_NEXT[1] * (hub.CAPACITY - 1) + 1)
+        await asyncio.sleep(0.3)  # the last one's first step
+        plaza = self.hub.groups(town)[0]
+        for ghost in plaza.ghosts.values():  # near, and on their way here
+            self.assertLess(abs(hub.MOVE.unpack(ghost.move)[1] - 3000.0), 2500.0)
+        self.assertEqual(plaza.wave_left, 0)
+        b, _ = await self.join(town=town)  # takes a ghost's place, and the others stay
+        b.move(3000.0, 0.0, 0.0, place=place)
+        await asyncio.sleep(0.5)
+        self.assertEqual((len(plaza.players), len(plaza.ghosts)), (2, hub.CAPACITY - 2))
+
     async def test_towns_are_apart(self):
         self.hurry()
         self.hub.shelves[1].add(self.a_walk())

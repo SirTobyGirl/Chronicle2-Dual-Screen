@@ -42,6 +42,8 @@ Look Checked(Look look);
 // The towns people meet in, as the hub numbers them (server/hub/PROTOCOL.md), by the game's map numbers (map/map.cfg), a
 // town's houses with it. 0 anywhere else: the other towns the player builds, the other stations, dungeons, the story's own copies of a town.
 inline constexpr int kSindain = 7;
+inline constexpr int kChannel = 8; // the way into the first dungeon
+inline constexpr int kCircus = 9;  // Palm Brinks on the night the story begins
 
 constexpr int TownOf(int map) {
     switch (map) {
@@ -49,6 +51,10 @@ constexpr int TownOf(int map) {
         case 16:
         case 71:
             return kSindain;
+        case 22:
+            return kChannel;
+        case 17:
+            return kCircus;
         case 25: // Jurak Mall
             return 2;
         case 26: // Starlight Temple, Lao Chao's Bistro, Star Items, Starlight Weapon Shop
@@ -72,6 +78,9 @@ constexpr int TownOf(int map) {
             return (map >= 10 && map <= 14) || (map >= 27 && map <= 52) || map == 89 ? 1 : 0; // Palm Brinks
     }
 }
+
+// The opening's places are for walking only: no Ridepod there, nor Monica's monster.
+constexpr bool RidesIn(int town) { return town != 0 && town != kChannel && town != kCircus; }
 
 // The rooms of the houses the player builds: the same ones in every such town, so they are of the town they were entered from.
 constexpr bool BuiltHouse(int map) { return (map >= 67 && map <= 70) || (map >= 116 && map <= 119) || (map >= 132 && map <= 139); }

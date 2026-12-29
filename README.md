@@ -93,6 +93,7 @@ breaks the game's state. Touching the bottom screen never takes the controller a
 
 In Palm Brinks, Jurak Mall, Starlight Temple, Luna Lab, Gundorada Workshop and Sindain with its station you see other
 players walking about, eight to a group. Everyone builds their own Sindain, so others may walk through your houses there.
+The night the story begins and the entrance to the Underground Channel have others too, setting off beside you.
 There is nothing to sign up for.
 
 - **Chat** is a list of set phrases, so nobody can type anything unwanted. Your name is made up for you, such as "Brave Wrench".
