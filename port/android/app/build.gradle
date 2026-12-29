@@ -39,6 +39,7 @@ android {
         targetSdk 35
         // The build number is the commit count, so every pushed commit is a newer build and the APK updater
         // (ChronicleTwoUpdater.java) can compare it with the release tag thor-build-N.
+        manifestPlaceholders = [appLabel: appSuffix ? 'Dark Chronicle - Test' : '@string/app_name'] // told apart on the home screen
         versionCode gitCommitCount()
         versionName "0.1-dual-${gitCommitCount()}"
 
