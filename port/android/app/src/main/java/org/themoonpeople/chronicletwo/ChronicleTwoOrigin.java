@@ -2,10 +2,7 @@ package org.themoonpeople.chronicletwo;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.widget.Button;
@@ -13,76 +10,58 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Who made this, for a player who got the app through another app (a catalogue or a store) and so may never have seen its GitHub
- * page. Android names the app that installed this one. Nothing shows for an APK opened from a browser or a file manager, one
- * put in over adb, or this app's own update. Shown before anything else, once for each version that came that way. Nothing is
- * sent anywhere, and nothing in the game is held back.
+ * This app is given out on its own GitHub page only. Android names the app that installed this one: when that was a catalogue or a
+ * store, the game does not start, and a notice says who made it and where to get it. Installing the APK from GitHub over the top puts
+ * it right and keeps the saves, which uninstalling would delete, so the notice says that too. An APK opened from a browser or a file
+ * manager goes through Android's own installer, and is never held up; nor is one put in over adb, or this app's own update.
+ * Nothing is sent anywhere.
  */
 final class ChronicleTwoOrigin {
     private static final String TAG = "ChronicleTwo";
-    /** Android's own hand in an install: it says nothing about where the APK came from. */
-    private static final List<String> PLAIN = Arrays.asList("com.android.packageinstaller", "com.google.android.packageinstaller",
-            "com.android.shell", "com.android.documentsui", "com.google.android.documentsui");
-
-    private static final int READ_SECONDS = 30; // before Play can be pressed
+    private static final String DOWNLOAD = ChronicleTwoPrompts.GITHUB + "/releases/latest";
+    /** Android's own hand in an install, and Obtainium, which takes the APK from the GitHub page the player gave it. */
+    private static final List<String> PLAIN = Arrays.asList("com.android.shell", "com.android.documentsui", "com.google.android.documentsui",
+            "dev.imranr.obtainium", "dev.imranr.obtainium.fdroid");
 
     private ChronicleTwoOrigin() {}
 
-    /** Shows the notice if it is due, then goes on with next. */
-    static void show(Activity activity, Runnable next) {
+    /** Goes on with next, unless another app installed this one. */
+    static void check(Activity activity, Runnable next) {
         PackageManager packages = activity.getPackageManager();
         String from = null;
-        long version = 0;
         try {
             from = packages.getInstallSourceInfo(activity.getPackageName()).getInstallingPackageName();
-            PackageInfo own = packages.getPackageInfo(activity.getPackageName(), 0);
-            version = own.getLongVersionCode();
         } catch (PackageManager.NameNotFoundException e) {
             Log.w(TAG, "origin: " + e);
         }
         Log.i(TAG, "origin: installed by " + from);
-        SharedPreferences prefs = activity.getSharedPreferences("origin", Activity.MODE_PRIVATE);
-        if (from == null || from.equals(activity.getPackageName()) || PLAIN.contains(from) || prefs.getLong("told", -1) == version) {
+        // Every maker's own installer has a name of this kind (com.google.android.packageinstaller, com.miui.packageinstaller).
+        if (from == null || from.equals(activity.getPackageName()) || from.endsWith(".packageinstaller") || PLAIN.contains(from)) {
             next.run();
             return;
         }
-        long told = version;
         AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Made by SirTobyGirl")
-                .setMessage("You installed this through " + name(packages, from) + ". This dual-screen version was made by SirTobyGirl, for the AYN Thor. "
-                        + "It is built on ChronicleTwo by TheMoonPeople.\n\n"
-                        + "Help, news and every version are on GitHub: github.com/SirTobyGirl/Chronicle2-Dual-Screen\n\n"
-                        + "It is a free fan project, not connected with Sony or Level-5. No game files are inside: "
-                        + "you need your own disc. If you paid for this app, you paid somebody who did not make it.")
-                .setPositiveButton("Play", (d, w) -> {
-                    prefs.edit().putLong("told", told).commit(); // at once: it is not asked again if the game then fails to start
-                    next.run();
-                })
-                .setNegativeButton("GitHub", null)
+                .setTitle("Please get this from SirTobyGirl's GitHub")
+                .setMessage("You installed this through " + name(packages, from) + ". This dual-screen version was made by SirTobyGirl, for the AYN Thor, "
+                        + "and only runs when it comes from its own page. It is free there.\n\n"
+                        + "1. Press Get it from GitHub and download the APK in your browser.\n"
+                        + "2. Open it and install it over this one.\n\n"
+                        + "DO NOT UNINSTALL THIS APP FIRST: that would delete your saves. Installing over it keeps them.\n\n"
+                        + "Built on ChronicleTwo by TheMoonPeople. A fan project, not connected with Sony or Level-5. You need your own disc.")
+                .setPositiveButton("Get it from GitHub", null)
+                .setNegativeButton("Close", (d, w) -> activity.finish())
                 .setNeutralButton("Support on Ko-fi", null)
                 .setCancelable(false)
                 .create();
         ChronicleTwoPrompts.show(activity, dialog);
         // Set here so that a look at either page does not close the notice.
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> ChronicleTwoPrompts.open(activity, ChronicleTwoPrompts.GITHUB));
+        Button get = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        get.setOnClickListener(v -> ChronicleTwoPrompts.open(activity, DOWNLOAD));
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> ChronicleTwoPrompts.open(activity, ChronicleTwoPrompts.KOFI));
-        Button play = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        play.setEnabled(false);
-        long ready = SystemClock.elapsedRealtime() + READ_SECONDS * 1000L;
-        play.post(new Runnable() {
-            @Override
-            public void run() {
-                if (!dialog.isShowing() || activity.isDestroyed()) return;
-                long left = ready - SystemClock.elapsedRealtime();
-                play.setEnabled(left <= 0);
-                play.setText(left > 0 ? "Play in " + (left + 999) / 1000 : "Play");
-                if (left > 0) play.postDelayed(this, (left - 1) % 1000 + 1);
-            }
-        });
-        // A controller's A is Play until the d-pad has picked a button: on a touch screen none is picked at first.
+        // A controller's A is the first of them until the d-pad has picked a button: on a touch screen none is picked at first.
         dialog.setOnKeyListener((d, key, event) -> {
             if (key != KeyEvent.KEYCODE_BUTTON_A || dialog.getWindow().getDecorView().findFocus() instanceof Button) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP && play.isEnabled()) play.performClick();
+            if (event.getAction() == KeyEvent.ACTION_UP) get.performClick();
             return true;
         });
     }
