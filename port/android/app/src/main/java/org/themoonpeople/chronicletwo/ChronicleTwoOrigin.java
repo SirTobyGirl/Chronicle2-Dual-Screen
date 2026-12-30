@@ -14,7 +14,7 @@ import java.util.List;
  * store, the game does not start, and a notice says who made it and where to get it. Installing the APK from GitHub over the top puts
  * it right and keeps the saves, which uninstalling would delete, so the notice says that too. An APK opened from a browser or a file
  * manager goes through Android's own installer, and is never held up; nor is one put in over adb, or this app's own update.
- * Nothing is sent anywhere.
+ * It holds for every update too: a catalogue also offers its updates to players who came from GitHub. Nothing is sent anywhere.
  */
 final class ChronicleTwoOrigin {
     private static final String TAG = "ChronicleTwo";
@@ -40,15 +40,17 @@ final class ChronicleTwoOrigin {
             next.run();
             return;
         }
+        String app = name(packages, from);
         AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Please get this from SirTobyGirl's GitHub")
                 // About twelve lines show on the Thor before it scrolls: the warning about the saves has to be among them.
-                .setMessage("You installed this through " + name(packages, from) + ". It was made by SirTobyGirl for the AYN Thor, on top of "
-                        + "TheMoonPeople's ChronicleTwo, and only runs from its own page.\n\n"
-                        + "Press Get it from GitHub and install that APK over this one. DO NOT UNINSTALL FIRST: that deletes your saves.\n\n"
+                .setMessage("This came through " + app + ". SirTobyGirl made it, on top of "
+                        + "TheMoonPeople's ChronicleTwo, and it only runs from its page.\n\n"
+                        + "Press Get it from GitHub and install that APK over this one. DO NOT UNINSTALL FIRST: that deletes your saves. "
+                        + "After that, update from inside the game: an update through " + app + " locks it again.\n\n"
                         + "WHY? Launchers can list a port without asking its maker. Players then don't see who made it, which device it is for "
                         + "or where to get help, and donations there can go to the launcher, not the maker.\n\n"
-                        + "A free fan project, not connected with Sony or Level-5.")
+                        + "Free, made for the AYN Thor. Not from Sony or Level-5.")
                 .setPositiveButton("Get it from GitHub", null)
                 .setNegativeButton("Close", (d, w) -> activity.finish())
                 .setNeutralButton("Support on Ko-fi", null)

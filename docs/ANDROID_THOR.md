@@ -6,6 +6,9 @@ Living log for the dual-screen Android build (see CLAUDE.md). Newest first.
 - Catalogues such as Recompa install the release's APK without the player seeing its GitHub page. `ChronicleTwoOrigin` asks Android which
   app installed this one. For a catalogue or a store the game does not start: a notice says who made it and leads to the latest release.
   **Installing the GitHub APK over the top clears it and keeps the saves; uninstalling would delete them**, and the notice says so.
+- Every update through a catalogue locks it again (the user's choice). Recompa also offers its updates to copies it did not install, and goes
+  on offering a version that the game's own updater already put in.
+- GAFT is a website that links to our releases: a browser download, never held up.
 - Never held up: Android's own installer (browser, file manager), adb, Obtainium, the app's own update.
 - Test: `adb install -i <any installed app> x.apk`. `pm set-installer` refuses. An x86_64 emulator takes the APK without its `lib/`,
   signed again: the notice comes before the libraries, and a start that is let through ends in an UnsatisfiedLinkError.
