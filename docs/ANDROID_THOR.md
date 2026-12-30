@@ -4,8 +4,8 @@ Living log for the dual-screen Android build (see CLAUDE.md). Newest first.
 
 ## Who made it, for installs through another app (2026-12-30)
 - Catalogues such as Recompa install the release's APK without the player seeing its GitHub page. `ChronicleTwoOrigin` asks Android which
-  app installed this one and, before setup or the game, shows who made it, a disclaimer, GitHub, Ko-fi and Play. Once for each version
-  installed that way. Never for a browser, a file manager, adb or the app's own update. Nothing is held back and nothing is sent.
+  app installed this one and, before setup or the game, shows who made it, a disclaimer, GitHub, Ko-fi and Play. Play counts down
+  30 seconds first (`READ_SECONDS`), the other two work at once. Once for each version installed that way. Never for a browser, a file manager, adb or the app's own update. Nothing is held back and nothing is sent.
 - Test: `adb install -i <any installed app> x.apk`. `pm set-installer` refuses. An x86_64 emulator takes the APK without its `lib/`,
   signed again: the notice comes before the libraries, and Play then ends in an UnsatisfiedLinkError.
 

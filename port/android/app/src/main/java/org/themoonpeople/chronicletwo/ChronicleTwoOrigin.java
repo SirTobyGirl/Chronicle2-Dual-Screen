@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.widget.Button;
@@ -22,6 +23,8 @@ final class ChronicleTwoOrigin {
     /** Android's own hand in an install: it says nothing about where the APK came from. */
     private static final List<String> PLAIN = Arrays.asList("com.android.packageinstaller", "com.google.android.packageinstaller",
             "com.android.shell", "com.android.documentsui", "com.google.android.documentsui");
+
+    private static final int READ_SECONDS = 30; // before Play can be pressed
 
     private ChronicleTwoOrigin() {}
 
@@ -63,10 +66,23 @@ final class ChronicleTwoOrigin {
         // Set here so that a look at either page does not close the notice.
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> ChronicleTwoPrompts.open(activity, ChronicleTwoPrompts.GITHUB));
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> ChronicleTwoPrompts.open(activity, ChronicleTwoPrompts.KOFI));
+        Button play = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        play.setEnabled(false);
+        long ready = SystemClock.elapsedRealtime() + READ_SECONDS * 1000L;
+        play.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!dialog.isShowing() || activity.isDestroyed()) return;
+                long left = ready - SystemClock.elapsedRealtime();
+                play.setEnabled(left <= 0);
+                play.setText(left > 0 ? "Play in " + (left + 999) / 1000 : "Play");
+                if (left > 0) play.postDelayed(this, (left - 1) % 1000 + 1);
+            }
+        });
         // A controller's A is Play until the d-pad has picked a button: on a touch screen none is picked at first.
         dialog.setOnKeyListener((d, key, event) -> {
             if (key != KeyEvent.KEYCODE_BUTTON_A || dialog.getWindow().getDecorView().findFocus() instanceof Button) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP) dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            if (event.getAction() == KeyEvent.ACTION_UP && play.isEnabled()) play.performClick();
             return true;
         });
     }
