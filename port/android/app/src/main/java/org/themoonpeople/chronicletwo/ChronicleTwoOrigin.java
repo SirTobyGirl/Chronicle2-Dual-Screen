@@ -42,12 +42,13 @@ final class ChronicleTwoOrigin {
         }
         AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Please get this from SirTobyGirl's GitHub")
-                .setMessage("You installed this through " + name(packages, from) + ". This dual-screen version was made by SirTobyGirl, for the AYN Thor, "
-                        + "and only runs when it comes from its own page. It is free there.\n\n"
-                        + "1. Press Get it from GitHub and download the APK in your browser.\n"
-                        + "2. Open it and install it over this one.\n\n"
-                        + "DO NOT UNINSTALL THIS APP FIRST: that would delete your saves. Installing over it keeps them.\n\n"
-                        + "Built on ChronicleTwo by TheMoonPeople. A fan project, not connected with Sony or Level-5. You need your own disc.")
+                // About twelve lines show on the Thor before it scrolls: the warning about the saves has to be among them.
+                .setMessage("You installed this through " + name(packages, from) + ". It was made by SirTobyGirl for the AYN Thor, on top of "
+                        + "TheMoonPeople's ChronicleTwo, and only runs from its own page.\n\n"
+                        + "Press Get it from GitHub and install that APK over this one. DO NOT UNINSTALL FIRST: that deletes your saves.\n\n"
+                        + "WHY? Launchers can list a port without asking its maker. Players then don't see who made it, which device it is for "
+                        + "or where to get help, and donations there can go to the launcher, not the maker.\n\n"
+                        + "A free fan project, not connected with Sony or Level-5.")
                 .setPositiveButton("Get it from GitHub", null)
                 .setNegativeButton("Close", (d, w) -> activity.finish())
                 .setNeutralButton("Support on Ko-fi", null)
