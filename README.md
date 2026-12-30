@@ -13,7 +13,7 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 ## What's new
 
 **Latest: build 1461 (30 December 2026).** The game now only starts when it comes from this page. If you installed or updated it through a launcher or a store,
-get the APK here and install it over the top. **Do not uninstall first: that deletes your saves.**
+get the APK here and install it over the top. **Do not uninstall first: that deletes your saves.** [Why?](#why-only-from-this-page)
 
 The big additions so far:
 
@@ -72,6 +72,23 @@ No PC is needed: everything is set up on the Thor.
    It carries on if you open another app or turn the screen off.
 5. The game starts. New versions download from GitHub and install themselves when you open the app, before you start
    playing.
+
+## Why only from this page?
+
+Launchers and app catalogues can list a port without asking the person who made it. When that happens:
+
+- **You don't see who made it,** or whose work it is built on.
+- **You may not see what it is for.** This build is made for the AYN Thor, and people without one end up with something that wasn't built for their device.
+- **You don't see where to get help** or report a problem.
+- **Donations can go to the launcher,** not to the people who made the port.
+
+So from build 1461 the game does not start if a launcher or store installed or updated it. It shows a notice that leads here instead. The game is free, and nothing about
+your install is sent anywhere.
+
+**To put it right:** download the APK from the [Releases page](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/latest) and install it over the top.
+**Do not uninstall first: that deletes your saves.** After that, update from inside the game, as an update through a launcher locks it again.
+
+Sites that link to this page, such as [GAFT](https://andreyvelsk.github.io/GAFT/project/chronicletwo-dual-screen), are welcome, and so is Obtainium.
 
 ## The bottom screen
 
