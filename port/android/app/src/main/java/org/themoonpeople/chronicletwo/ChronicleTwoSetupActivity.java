@@ -59,7 +59,7 @@ public final class ChronicleTwoSetupActivity extends Activity {
         super.onCreate(state);
         ChronicleTwoLights.afterCrash(this, runDir());
         // Before the libraries load: a crash in them must not stop the player from reporting it.
-        ChronicleTwoCrashReport.beforeStart(this, runDir(), this::startSetup);
+        ChronicleTwoCrashReport.beforeStart(this, runDir(), () -> ChronicleTwoOrigin.show(this, this::startSetup));
     }
 
     private void startSetup() {

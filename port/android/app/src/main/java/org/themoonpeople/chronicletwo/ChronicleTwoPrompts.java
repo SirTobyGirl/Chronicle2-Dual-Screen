@@ -30,8 +30,8 @@ final class ChronicleTwoPrompts {
     private static final int FIRST_ASK = 5;    // launches before the first question
     private static final int ASK_AGAIN = 5;    // more launches after "Ask me later"
     private static final long DELAY_MS = 10000; // after start, so the update check has had its say
-    private static final String KOFI = "https://ko-fi.com/sirtobycreations";
-    private static final String GITHUB = "https://github.com/SirTobyGirl/Chronicle2-Dual-Screen";
+    static final String KOFI = "https://ko-fi.com/sirtobycreations";
+    static final String GITHUB = "https://github.com/SirTobyGirl/Chronicle2-Dual-Screen";
     private static final String REPORT = GITHUB + "/issues/new/choose";
 
     /** Set when the update prompt showed this launch: one question per launch is enough. */
@@ -149,7 +149,7 @@ final class ChronicleTwoPrompts {
         prefs.edit().putBoolean("done", true).apply();
     }
 
-    private static void open(Activity activity, String url) {
+    static void open(Activity activity, String url) {
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (RuntimeException e) {
