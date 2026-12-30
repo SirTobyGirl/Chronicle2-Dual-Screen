@@ -44,6 +44,8 @@ LIMITS = {
     "save.json": 2 * MIB,
 }
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # nothing that reads as something else
+# The other ports: the name each sends as "app", and what it is called. They send meta.json and a report.txt with their log in it.
+PORTS = {"ico-thor": "ICO Dual Screen"}
 KINDS = {"crash", "abort", "terminate", "assert", "unimplemented", "fatal"}
 REASONS = {"CRASH", "CRASH_NATIVE", "ANR", "LOW_MEMORY", "SIGNALED", "INITIALIZATION_FAILURE", "EXCESSIVE_RESOURCE_USAGE", "OTHER"}
 
@@ -139,7 +141,7 @@ def check_meta(data: bytes) -> dict:
     numbers = {"build": (1, 10_000_000), "exit_status": (-(2**31), 2**31 - 1), "exit_time": (0, 2**53), "exit_rss_kb": (0, 2**40)}
     if not isinstance(meta, dict) or not set(meta) <= {"app"} | set(text) | set(numbers):
         raise Rejected("meta.json has unknown fields")
-    if meta.get("app") != "chronicletwo-thor" or "build" not in meta:
+    if meta.get("app") not in ("chronicletwo-thor", *PORTS) or "build" not in meta:
         raise Rejected("meta.json is not from this app")
     for key, longest in text.items():
         if key in meta and (not isinstance(meta[key], str) or len(meta[key]) > longest):
@@ -150,6 +152,28 @@ def check_meta(data: bytes) -> dict:
     if "exit_reason" in meta and meta["exit_reason"] not in REASONS:
         raise Rejected("meta.json: bad exit_reason")
     return meta
+
+
+def check_port(files: dict[str, bytes], meta: dict) -> dict:
+    """The summary of another port's report: a text that begins with its name."""
+    name = PORTS[meta["app"]]
+    if set(files) != {"meta.json", "report.txt"} or "exit_reason" not in meta:
+        raise Rejected("not all of a report, or more than one")
+    text = check_text(files["report.txt"], "report.txt")
+    if not text.startswith(f"{name} crash report\n"):
+        raise Rejected("report.txt is not a crash report")
+    title = f"{name}: {meta['exit_reason']}: {meta.get('exit_description') or 'no details from Android'}"
+    return {
+        "title": title,
+        "signature": hashlib.sha256(re.sub(r"\d+", "N", title).encode("utf-8", "replace")).hexdigest()[:16],
+        "build": meta["build"],
+        "kind": meta["exit_reason"],
+        "place": name,
+        "device": meta.get("device", ""),
+        "android": meta.get("android", ""),
+        "exit": " ".join(str(meta[k]) for k in ("exit_reason", "exit_status", "exit_description") if meta.get(k) not in (None, "")),
+        "saves": 0,
+    }
 
 
 def check_report(data: bytes) -> dict:
@@ -208,6 +232,8 @@ def check_upload(body: bytes) -> tuple[dict[str, bytes], dict]:
     if "meta.json" not in files:
         raise Rejected("meta.json is missing")
     meta = check_meta(files["meta.json"])
+    if meta["app"] in PORTS:
+        return files, check_port(files, meta)
     report = check_report(files["report.txt"]) if "report.txt" in files else {}
     if not report and "exit_reason" not in meta:
         raise Rejected("it says nothing about a crash")

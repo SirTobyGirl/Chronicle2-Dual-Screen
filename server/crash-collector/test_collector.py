@@ -110,6 +110,17 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(self.send({"meta.json": json.dumps(meta)})[0], 201)
         self.assertEqual(self.send({"meta.json": json.dumps({k: v for k, v in meta.items() if "exit" not in k})})[0], 400)
 
+    def test_another_port_is_listed_under_its_name(self):
+        meta = json.dumps({"app": "ico-thor", "build": 13170, "device": "AYN Thor", "android": "13", "exit_reason": "SIGNALED", "exit_status": 6})
+        text = "ICO Dual Screen crash report\nbuild: 13170\n<b>log</b>\n"
+        status, answer = self.send({"meta.json": meta, "report.txt": text})
+        self.assertEqual(status, 201)
+        self.assertIn("ICO Dual Screen: SIGNALED", str(self.look("/")))
+        self.assertNotIn("<b>log", str(self.look(f"/report/{answer['code']}")))
+        for bad in ({"meta.json": meta}, {"meta.json": meta, "report.txt": REPORT}, {"meta.json": meta, "report.txt": text, "config.json": "{}"},
+                    {"meta.json": meta.replace("ico-thor", "other-thor"), "report.txt": text}):
+            self.assertEqual(self.send(bad)[0], 400)
+
     def test_what_is_not_a_save_is_rejected(self):
         damaged = save_text().replace("451", "452")
         for text in ("{}", "[]", "hello", "[" * 100_000, damaged, save_text(format='"other"'), save_text(extra="1"),
