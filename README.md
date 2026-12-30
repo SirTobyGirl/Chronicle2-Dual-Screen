@@ -12,8 +12,8 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 
 ## What's new
 
-**Latest: build 1454 (29 December 2026).** Meet others from the very start: the night the story begins and the entrance to the Underground Channel are online too.
-The ghosts there are all other players', so the first ones through leave the first of them.
+**Latest: build 1461 (30 December 2026).** The game now only starts when it comes from this page. If you installed or updated it through a launcher or a store,
+get the APK here and install it over the top. **Do not uninstall first: that deletes your saves.**
 
 The big additions so far:
 
@@ -31,6 +31,7 @@ The big additions so far:
 
 | Build | Date | What it brought |
 |---|---|---|
+| [**1461**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1461) | 30 Dec 2026 | A copy installed or updated through a launcher or store does not start, and leads to this page. Installing the APK from here over it puts it right and keeps the saves. |
 | [**1454**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1454) | 29 Dec 2026 | The night the story begins and the entrance to the Underground Channel are online too, with other players' ghosts setting off beside you. |
 | [**1450**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1450) | 28 Dec 2026 | Fixed five crashes: a synthsphere on an equipped weapon, the pause menu's Items page and the Ridepod button while fishing, choosing a character as the page slides in, and closing the game while a map is drawn. Fixed the scrambled faces of Monica and Mint in four scenes. Clearer names on the lower screen. A check of the device's graphics before setup, and a newer driver offered to older Snapdragon devices (not yet tried on one). |
 | [**1435**](https://github.com/SirTobyGirl/Chronicle2-Dual-Screen/releases/tag/thor-build-1435) | 28 Dec 2026 | Monica's monster in towns, which other players see too. Sindain and its station online. The picture runs on behind the hinge. The map shows the towns you build, with everything you have placed. "Dual Screen" under the title logo. The update prompt lists every update you missed. Partners run beside you. Fixed photos that took in the lower screen, and world map markers that had slipped off their towns. The lower screen fits other shapes of screen (not yet tried on other handhelds). |
