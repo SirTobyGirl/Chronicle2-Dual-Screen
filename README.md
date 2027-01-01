@@ -12,7 +12,11 @@ port of the PlayStation 2 game. It is not an emulator: the game runs as a native
 
 ## What's new
 
-**Latest: build 1461 (30 December 2026).** The game now only starts when it comes from this page. If you installed or updated it through a launcher or a store,
+**Latest: build 1466 (1 January 2027).** Two new flairs for your online name: the Handy Stick for having [ICO Dual Screen](https://github.com/SirTobyGirl/ICO-Dual-Screen)
+on the same device, and the Dark Cloud sword for having [Dark Cloud Dual Screen](https://github.com/SirTobyGirl/Chronicle-Dual-Screen). Online Settings shows your own name and flair
+as others see them. The Diamond flair ends after 1 January 2027; if you have it, it stays yours.
+
+Since build 1461 the game only starts when it comes from this page. If you installed or updated it through a launcher or a store,
 get the APK here and install it over the top. **Do not uninstall first: that deletes your saves.** [Why?](#why-only-from-this-page)
 
 The big additions so far:

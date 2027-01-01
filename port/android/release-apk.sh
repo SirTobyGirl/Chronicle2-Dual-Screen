@@ -73,7 +73,8 @@ notes="$(mktemp)"
         echo "What's new:"
         cat "$NOTES"
     fi
-    if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" >/dev/null; then
+    # Without notes of our own only: commit subjects are for developers (the user, 2027-01-01).
+    if [ -z "$NOTES" ] && [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" >/dev/null; then
         echo
         echo "Changes since $previous:"
         git log --format='- %s' "$previous..HEAD"
