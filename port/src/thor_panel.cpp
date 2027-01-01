@@ -4124,7 +4124,20 @@ const char *SettingHelp(SettingRow row) {
         case SettingRow::Online:
             return "See other players in town, and be seen";
         case SettingRow::Flair:
-            return thor_settings::HasFlair(online::kBugHunter) || thor_settings::HasFlair(online::kThumbsUp) || thor_settings::HasFlair(online::kDiamond) ? "The mark beside your name online" : "Send a crash report to earn one";
+            switch (thor_settings::OnlineFlair()) {
+                case online::kDiamond:
+                    return "Limited: first players, to 1 Jan 2027";
+                case online::kHandyStick:
+                    return "For trying ICO Dual Screen";
+                default:
+                    break;
+            }
+            for (int flair = 1; flair < online::kFlairs; flair++) {
+                if (thor_settings::HasFlair(flair)) {
+                    return "The mark beside your name online";
+                }
+            }
+            return "For a crash report, or trying our ICO";
         case SettingRow::Group:
             return "Meet a friend: pick the same group";
         case SettingRow::Report:

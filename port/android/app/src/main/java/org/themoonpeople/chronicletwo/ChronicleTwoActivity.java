@@ -55,6 +55,7 @@ public final class ChronicleTwoActivity extends SDLActivity {
         if (secondScreen != null) secondScreen.start();
         if (saveSync != null) saveSync.startPolling();
         ChronicleTwoLights.resume(this, runDir());
+        ChronicleTwoFlair.lookForIco(this, runDir()); // here, as it may have been installed in between
     }
 
     @Override

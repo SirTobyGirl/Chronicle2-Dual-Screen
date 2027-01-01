@@ -7,13 +7,16 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <string_view>
 #include <vector>
 
 #include "gfx/gfx.hpp"
+#include "log/log.hpp"
 #include "mglib.hpp"
 #include "online_label.hpp"
 #include "online_words.hpp"
+#include "platform/datapacks.hpp"
 #include "platform/overlay.hpp"
 
 namespace online {
@@ -76,6 +79,55 @@ const std::array<std::string_view, 10> *Icon(int flair) {
 }
 
 constexpr int kIconAdvance = 11;
+constexpr int kStickSize = 14; // thinner than the marks drawn here, so as tall as the line
+constexpr int kStickCell = 8;  // of the weapons' icon sheet, as comdat.cfg.json has it for item 9, the Handy Stick
+
+// The stick is the game's own icon, read from the player's data: none of its pictures are in the app.
+gfx::TextureHandle Stick() {
+    static std::optional<gfx::TextureHandle> stick;
+    if (stick) {
+        return *stick;
+    }
+    stick = gfx::kNullTexture;
+    const auto           asset = datapacks::Asset("textures/img/allitem_1.png");
+    std::vector<uint8_t> png;
+    std::vector<uint8_t> rgba;
+    std::string          error;
+    uint32_t             width = 0;
+    uint32_t             height = 0;
+    if (!asset || !datapacks::ReadFileBytes(*asset, png) || !datapacks::DecodePng(png, width, height, rgba, error)) {
+        CT_LOG_WARN(Menu, "flair: no icon sheet {}", error);
+        return *stick;
+    }
+    // Its cell alone, without the border: 30x30 of the sheet's 256x768, or more from a redrawn one.
+    const uint32_t       scale = std::max(width / 256, 1U);
+    const uint32_t       size = 30 * scale;
+    const uint32_t       left = (((kStickCell % 8) * 32) + 1) * scale;
+    const uint32_t       top = (((kStickCell / 8) * 32) + 1) * scale;
+    std::vector<uint8_t> cell;
+    if (width < left + size || height < top + size) {
+        return *stick;
+    }
+    for (uint32_t row = 0; row < size; row++) {
+        const auto from = rgba.begin() + ((static_cast<std::ptrdiff_t>(top + row) * width) + left) * 4;
+        cell.insert(cell.end(), from, from + static_cast<std::ptrdiff_t>(size) * 4);
+    }
+    gfx::TextureDesc desc;
+    desc.width = size;
+    desc.height = size;
+    desc.logical_width = 30;
+    desc.logical_height = 30;
+    const gfx::TextureHandle texture = gfx::CreateTexture(desc);
+    if (texture != gfx::kNullTexture && gfx::UpdateTextureNow(texture, 0, 0, 0, size, size, cell.data())) {
+        stick = texture;
+    }
+    return *stick;
+}
+
+bool HasIcon(int flair) { return Icon(flair) != nullptr || (flair == kHandyStick && Stick() != gfx::kNullTexture); }
+
+int IconAdvance(int flair) { return !HasIcon(flair) ? 0 : flair == kHandyStick ? kStickSize
+                                                                               : kIconAdvance; }
 
 Colour Ink(char ink) {
     switch (ink) {
@@ -134,7 +186,8 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
     const auto                 At = [&](int origin, int cells) { return static_cast<float>(origin + (cells * pixel)); };
     std::vector<gfx::Vertex2D> back;
     std::vector<gfx::Vertex2D> letters;
-    Add(back, mapping, At(x, 0), At(y, 0), At(x, Width(text) + (Icon(flair) != nullptr ? kIconAdvance : 0)), At(y, kFontHeight + (2 * kSpace)), {0, 0, 0}, 0x50);
+    std::vector<gfx::Vertex2D> picture;
+    Add(back, mapping, At(x, 0), At(y, 0), At(x, Width(text) + IconAdvance(flair)), At(y, kFontHeight + (2 * kSpace)), {0, 0, 0}, 0x50);
     int pen = kSpace;
     if (const auto *icon = Icon(flair)) {
         for (int row = 0; row < 10; row++) {
@@ -146,6 +199,18 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
             }
         }
         pen += kIconAdvance;
+    } else if (HasIcon(flair)) {
+        const uint8_t light = 0xE0; // its brown is dark on the label
+        const float   edge[4] = {(At(x, pen - 1) - mapping.offset_x) / mapping.scale_x, (At(y, 0) - mapping.offset_y) / mapping.scale_y,
+                                 (At(x, pen - 1 + kStickSize) - mapping.offset_x) / mapping.scale_x, (At(y, kStickSize) - mapping.offset_y) / mapping.scale_y};
+        for (const int corner : {0, 1, 2, 2, 1, 3}) {
+            const bool right = (corner & 1) != 0;
+            const bool low = (corner >> 1) != 0;
+            picture.push_back(gfx::Vertex2D{
+                edge[right ? 2 : 0], edge[low ? 3 : 1], 0.0f, right ? 30.0f : 0.0f, low ? 30.0f : 0.0f, {light, light, light, static_cast<uint8_t>(faint ? 0x50 : 0x80)}
+            });
+        }
+        pen += kStickSize;
     }
     for (const char c : text) {
         const FontGlyph *glyph = Find(c);
@@ -173,6 +238,11 @@ void Line(std::string_view text, const gfx::LogicalMapping &mapping, int pixel, 
     blended.blend = true;
     const gfx::Interp2DScope moving({.key = key, .generation = std::hash<std::string_view>{}(text) + static_cast<std::size_t>(flair)});
     gfx::Draw2D(gfx::Primitive::Triangles, back, {}, blended);
+    if (!picture.empty()) {
+        gfx::TextureBinding binding;
+        binding.texture = Stick();
+        gfx::Draw2D(gfx::Primitive::Triangles, picture, binding, blended);
+    }
     if (!letters.empty()) {
         gfx::Draw2D(gfx::Primitive::Triangles, letters, {}, blended);
     }
@@ -195,7 +265,7 @@ Layout LayoutOf(const Label &label) {
     const int  wide = static_cast<int>(world.pixel_width);
     const int  middle = static_cast<int>(std::lround(label.x));
     const auto Left = [&](int width) { return std::max(kEdge, std::min(middle - (width / 2), wide - width - kEdge)); };
-    const int  name_width = label.name.empty() ? 0 : (Width(label.name) + (Icon(label.flair) != nullptr ? kIconAdvance : 0)) * out.small;
+    const int  name_width = label.name.empty() ? 0 : (Width(label.name) + IconAdvance(label.flair)) * out.small;
     const int  words_width = label.words.empty() ? 0 : Width(label.words) * out.large;
     const int  words_height = label.words.empty() ? 0 : line * out.large;
     const int  height = words_height + (label.name.empty() ? 0 : line * out.small);

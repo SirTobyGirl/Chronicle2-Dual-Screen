@@ -1,2 +1,4 @@
 - The game now only starts when it comes from this GitHub page. Launchers and stores can list a port without asking its maker, and players then miss who made it, which device it is for and where to get help.
 - Did you install or update it through one? Get the APK from this page and install it over the top, then update from inside the game. Do not uninstall first: that deletes your saves.
+- New flair: the Handy Stick. Install ICO Dual Screen on the same device, start Dark Chronicle, and the stick appears beside your online name. It is yours to keep.
+- The Diamond flair has ended. It was only for our first players, up to 1 January 2027, and can no longer be earned. If you have it, it stays yours. Thank you for being here from the start!

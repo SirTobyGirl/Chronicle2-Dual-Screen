@@ -1,5 +1,7 @@
 package org.themoonpeople.chronicletwo;
 
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.util.Log;
 import java.io.File;
 import java.io.IOException;
@@ -16,8 +18,23 @@ final class ChronicleTwoFlair {
     static final int BUG_HUNTER = 1;
     static final int THUMBS_UP = 2;
     static final int THUMBS_DOWN = 3;
+    static final int HANDY_STICK = 5; // 4 is the diamond, which the game gives
+
+    private static final String ICO = "io.github.sirtobygirl.ico"; // also under <queries> in the manifest
 
     private ChronicleTwoFlair() {}
+
+    /** Having ICO Dual Screen on the same device earns its stick. Kept when that goes again, as the others are. */
+    static void lookForIco(Context context, File runDir) {
+        if (new File(runDir, "flair-" + HANDY_STICK).exists()) return;
+        try {
+            context.getPackageManager().getPackageInfo(ICO, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            return;
+        }
+        earn(runDir, HANDY_STICK, HANDY_STICK);
+        Log.i("ChronicleTwo", "flair: ICO Dual Screen is here");
+    }
 
     static void earn(File runDir, int show, int... earned) {
         try {
