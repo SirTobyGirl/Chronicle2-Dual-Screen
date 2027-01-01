@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+#include "gfx/gfx.hpp"
+
 // Words over a character's head on the top screen.
 namespace online {
 
@@ -31,5 +33,9 @@ void DrawLabel(const Label &label);
 // Rows of words at the lower left, in up to `columns` columns below the first row, the page's titles. Each with how it looks: 0 white,
 // 1 gold, 2 grey.
 void DrawPanel(const std::vector<std::vector<std::pair<std::string, int>>> &rows, int columns);
+
+// A name and its flair as over a head, for the bottom screen: `pixel` is a font pixel's size, and the width is in font pixels.
+int  NameWidth(const std::string &name, int flair);
+void DrawName(const std::string &name, int flair, bool gold, bool faint, const gfx::LogicalMapping &mapping, int pixel, int x, int y);
 
 } // namespace online

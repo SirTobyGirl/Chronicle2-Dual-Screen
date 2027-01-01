@@ -89,10 +89,11 @@ enum Flair {
     kThumbsDown = 3,
     kDiamond = 4,    // for playing in the first season: thor_settings::Season
     kHandyStick = 5, // for having ICO Dual Screen installed: ChronicleTwoFlair.java
-    kFlairs = 6
+    kDarkCloud = 6,  // and for Dark Cloud Dual Screen, the sword of that name
+    kFlairs = 7
 };
 
-inline constexpr std::array<const char *, kFlairs> kFlairNames = {"NONE", "BUG HUNTER", "THUMBS UP", "THUMBS DOWN", "DIAMOND", "HANDY STICK"};
+inline constexpr std::array<const char *, kFlairs> kFlairNames = {"NONE", "BUG HUNTER", "THUMBS UP", "THUMBS DOWN", "DIAMOND", "HANDY STICK", "DARK CLOUD"};
 
 struct Emote {
     const char *words;

@@ -20,20 +20,22 @@ final class ChronicleTwoFlair {
     static final int THUMBS_DOWN = 3;
     static final int HANDY_STICK = 5; // 4 is the diamond, which the game gives
 
-    private static final String ICO = "io.github.sirtobygirl.ico"; // also under <queries> in the manifest
+    static final int DARK_CLOUD = 6;
 
     private ChronicleTwoFlair() {}
 
-    /** Having ICO Dual Screen on the same device earns its stick. Kept when that goes again, as the others are. */
-    static void lookForIco(Context context, File runDir) {
-        if (new File(runDir, "flair-" + HANDY_STICK).exists()) return;
-        try {
-            context.getPackageManager().getPackageInfo(ICO, 0);
-        } catch (PackageManager.NameNotFoundException e) {
-            return;
-        }
-        earn(runDir, HANDY_STICK, HANDY_STICK);
-        Log.i("ChronicleTwo", "flair: ICO Dual Screen is here");
+    /** Having one of the other Dual Screen games on the same device earns its mark. Kept when that goes again, as the others are. */
+    static void lookForGames(Context context, File runDir) { // the names are also under <queries> in the manifest
+        lookFor(context, runDir, "org.themoonpeople.chronicle", DARK_CLOUD);
+        lookFor(context, runDir, "io.github.sirtobygirl.ico", HANDY_STICK);
+    }
+
+    private static void lookFor(Context context, File runDir, String game, int flair) {
+        if (new File(runDir, "flair-" + flair).exists()) return;
+        // Signed with this app's key: Dark Cloud's name is also that of the project it is a fork of.
+        if (context.getPackageManager().checkSignatures(context.getPackageName(), game) != PackageManager.SIGNATURE_MATCH) return;
+        earn(runDir, flair, flair);
+        Log.i("ChronicleTwo", "flair: " + game + " is here");
     }
 
     static void earn(File runDir, int show, int... earned) {

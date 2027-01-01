@@ -21,6 +21,7 @@
 #include "log/log.hpp"
 #include "mainloop.hpp"
 #include "online_hub.hpp"
+#include "online_label.hpp"
 #include "online_visitor.hpp"
 #include "online_words.hpp"
 #include "partner.hpp"
@@ -4129,6 +4130,8 @@ const char *SettingHelp(SettingRow row) {
                     return "Limited: first players, to 1 Jan 2027";
                 case online::kHandyStick:
                     return "For trying ICO Dual Screen";
+                case online::kDarkCloud:
+                    return "For trying Dark Cloud Dual Screen";
                 default:
                     break;
             }
@@ -4137,7 +4140,7 @@ const char *SettingHelp(SettingRow row) {
                     return "The mark beside your name online";
                 }
             }
-            return "For a crash report, or trying our ICO";
+            return "For a crash report, or our other games";
         case SettingRow::Group:
             return "Meet a friend: pick the same group";
         case SettingRow::Report:
@@ -4200,6 +4203,31 @@ void DrawMembersPage() {
     }
 }
 
+// The player's own name and flair, which their own game shows nowhere else: as the others see them over their head.
+void DrawOwnName() {
+    const Box box{40, 500, 1160, 230};
+    Plate(box, kGoldDim, 200);
+    Text("HOW OTHERS SEE YOU", box.x + 24, box.y + 16, 3);
+    const online::Status status = online::GetStatus();
+    const bool           here = online::InHub() && !status.name.empty();
+    const char          *help = here                ? "The name changes each time you go online"
+                                : online::Enabled() ? "You get a name on reaching a town"
+                                                    : "Turn Online Features on to be seen";
+    if (here && status.known) {
+        help = "A name of your own";
+    }
+    Text(help, box.x + 24, box.y + 196, 2);
+    const std::string name = here ? status.name : "YOUR NAME";
+    const int         flair = thor_settings::OnlineFlair();
+    const float       sx = g_scale_x.load();
+    const float       sy = g_scale_y.load();
+    const int         wide = std::max(online::NameWidth(name, flair), 1);
+    const int         pixel = std::max(1, static_cast<int>(std::min(std::min(sx, sy) * 7.0f, (box.w - 48) * sx / static_cast<float>(wide))));
+    const int         x = static_cast<int>((box.x + box.w / 2) * sx) - (wide * pixel / 2);
+    const int         y = static_cast<int>((box.y + 122) * sy) - (7 * pixel); // a line is 14 font pixels tall
+    online::DrawName(name, flair, here && status.known, !here, PanelMapping(), pixel, x, y);
+}
+
 void DrawSettingsPage() {
     g_setting_groups = g_setting_groups && g_setting_online && online::InHub();
     g_setting_who = g_setting_who && g_setting_groups;
@@ -4235,6 +4263,9 @@ void DrawSettingsPage() {
         ArrowButton(SettingPrev(i), -1);
         DrawButton(SettingValue(i), value.c_str(), true);
         ArrowButton(SettingNext(i), 1);
+    }
+    if (g_setting_online) {
+        DrawOwnName();
     }
 }
 

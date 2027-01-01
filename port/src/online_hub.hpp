@@ -49,6 +49,7 @@ struct Status {
     int         here = 0; // in this plaza, the player too
     std::string name;     // what the others see over the player's head
     int         group = 0;
+    bool        known = false; // a name of their own, in gold
 };
 
 Status GetStatus();

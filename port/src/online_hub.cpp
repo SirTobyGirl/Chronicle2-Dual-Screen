@@ -96,7 +96,7 @@ struct Hub {
     std::vector<uint8_t>                            sent;
     double                                          sent_at = 0.0;
     Look                                            my_look;
-    int                                             rider = -1; // who began the ride: Max his Ridepod, Monica her monster
+    int                                             rider = -1;     // who began the ride: Max his Ridepod, Monica her monster
     bool                                            riding = false; // the player wants to: Riding() says whether they are now
     bool                                            quiet = false;  // the player's own steps are not heard, inside it
     std::unique_ptr<Visitor>                        ridepod;
@@ -104,6 +104,7 @@ struct Hub {
     double                                          beat_at = 0.0;
     bool                                            toggle = false; // the bottom screen's button
     std::string                                     my_name;
+    bool                                            my_known = false;
     int                                             group = 0;  // the plaza's number in the town
     int                                             picked = 0; // the one the player went to, found again after a lost connection; -1 for a new one
     std::vector<Group>                              groups;
@@ -292,6 +293,7 @@ void Hear(std::span<const uint8_t> in) {
                 Clear();
                 g_hub.me = in[0];
                 g_hub.my_name = Name(in[1], in[2]);
+                g_hub.my_known = Known(in[1], in[2]);
                 CT_LOG_INFO(Menu, "hub: town {}, in plaza {} as player {}, {} online", g_hub.joined, in[4] | in[5] << 8, in[0], in[6] | in[7] << 8);
                 RememberWalk(in.subspan(8));
                 g_hub.group = in[4] | in[5] << 8;
@@ -720,6 +722,7 @@ Status GetStatus() {
     status.connected = g_hub.me >= 0;
     status.here = status.connected ? 1 + static_cast<int>(std::ranges::count_if(g_hub.slot, [](const auto &visitor) { return visitor != nullptr && !visitor->Ghost() && !visitor->Going(); })) : 0;
     status.name = g_hub.my_name;
+    status.known = g_hub.my_known;
     status.group = status.connected ? g_hub.group : 0;
     return status;
 }

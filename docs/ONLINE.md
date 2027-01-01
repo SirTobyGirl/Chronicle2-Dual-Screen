@@ -121,14 +121,18 @@ A WebSocket through the server's Caddy (TLS, port 443), so no new port is opened
 - For whoever plays between the release after build 1345 and 1 January 2027 (the user's thanks to the first players): `flair-4`, given in a town or a dungeon by
   the device's clock (`thor_settings::Season`), shown until another is picked, kept for good. Older builds show no mark for it; the hub passes it on as it is.
 
-### The Handy Stick (2027-01-01)
+### The Handy Stick and the Dark Cloud (2027-01-01)
 
-- For having ICO Dual Screen on the same device (the user: for players who try it): `flair-5`, given by `ChronicleTwoFlair.lookForIco` as the game starts or comes
+- For having ICO Dual Screen on the same device (the user: for players who try it): `flair-5`, given by `ChronicleTwoFlair.lookForGames` as the game starts or comes
   back to the front, with no end date. It asks Android for the one package `io.github.sirtobygirl.ico`, named under `<queries>` in the manifest, so ICO needs no change.
   It sees that ICO is installed, not that it was played. Kept when ICO is removed, and shown until another is picked; someone who has picked a flair keeps that one.
 - The picture is the game's own icon of the Handy Stick (item 9, cell 8 of `allitem_1.png`), read from the player's data as the bottom screen's are: none of the
   game's art is in the app. There is no stone bridge or wall among the icons: the georama's Bridge Block is a model only.
 - While the diamond or the stick shows, the FLAIR row says what it was for: "Limited: first players, to 1 Jan 2027".
+- `flair-6` is the same for Dark Cloud Dual Screen (`org.themoonpeople.chronicle`): the sword named Dark Cloud, item 57, cell 57 of the same sheet. Either app counts only
+  when it is signed with this app's key, as upstream's Dark Cloud has the same package name.
+- **HOW OTHERS SEE YOU**, under the rows of the online settings (the user's wish): the player's own name and flair, drawn by the code that draws them over a head
+  (`online::DrawName`), as their own game shows the name nowhere else. In grey as YOUR NAME until they are in a town.
 - Older builds show no mark for it; the hub passes it on as it is.
 
 ### The flairs, from the real prompts (2026-12-22, on the Thor)
